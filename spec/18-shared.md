@@ -296,7 +296,7 @@ This is not cosmetic. A path picked under a stale block resolves on the machine
 that authored the `.env.shared` and resolves to **nothing** on a fresh
 installation, where the only login that ran is that app's — a declaration that
 works for its author and nobody else. The same file drives MCP generation and
-`appServiceRuntimeEnv`, so a stale block is a wrong service binding.
+shared-variable resolution, so a stale block is a wrong service binding.
 
 `removeOpsConfig()` therefore runs before **every** `ops ide login` call site:
 
