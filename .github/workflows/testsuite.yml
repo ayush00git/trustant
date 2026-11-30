@@ -20,10 +20,6 @@ on:
         description: trustant/trustant-testsuite ref to run
         required: true
         default: main
-  # TEMPORARY (issue #253 validation): workflow_dispatch only works once the
-  # file is on the default branch. Remove before opening the PR.
-  push:
-    branches: [issue-253]
 
 jobs:
   testsuite:
@@ -32,8 +28,8 @@ jobs:
     permissions:
       contents: read
     env:
-      BRANCH: ${{ inputs.branch || github.ref_name }}
-      TESTSUITE_REF: ${{ inputs.testsuite_ref || 'main' }}
+      BRANCH: ${{ inputs.branch }}
+      TESTSUITE_REF: ${{ inputs.testsuite_ref }}
       TRUSTANT_URL: http://trustant.127.0.0.1.nip.io:8910
 
     steps:
