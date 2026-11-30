@@ -1,0 +1,166 @@
+# Runs the trustant/trustant-testsuite Playwright suite against a Trustant
+# brought up on the runner from a chosen branch (issue #253, spec/testsuite-ci.md).
+#
+# The runner is a native Ubuntu 24.04 host, so it takes start.sh's native-Linux
+# path: start.sh (k3s package, ollama, kubefwd, gh) -> setup.sh (toolchain,
+# .env) -> run.sh in the background (air on :8910). Only the `default`
+# Playwright project runs: read-only API checks plus mocked UI tests. The
+# `e2e` project spends AI credits and is not run here.
+
+name: Test Suite
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Trustant branch to test
+        required: true
+        default: main
+      testsuite_ref:
+        description: trustant/trustant-testsuite ref to run
+        required: true
+        default: main
+  # TEMPORARY (issue #253 validation): workflow_dispatch only works once the
+  # file is on the default branch. Remove before opening the PR.
+  push:
+    branches: [issue-253]
+
+jobs:
+  testsuite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      BRANCH: ${{ inputs.branch || github.ref_name }}
+      TESTSUITE_REF: ${{ inputs.testsuite_ref || 'main' }}
+      TRUSTANT_URL: http://trustant.127.0.0.1.nip.io:8910
+
+    steps:
+      - name: Free Disk Space (Ubuntu)
+        uses: jlumbroso/free-disk-space@main
+        with:
+          # The truserverless .deb is ~4GB and the ollama tarball ~1.5GB, and
+          # k3s pulls its images on top. setup.sh installs its own node/go,
+          # so the hosted tool cache can go too.
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: Checkout Trustant (${{ env.BRANCH }})
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.BRANCH }}
+          # oplugins-truinst is private but in this repo's org, so the job's
+          # GITHUB_TOKEN reaches it; a plain anonymous clone would not.
+          submodules: recursive
+
+      - name: Resolve download cache key
+        id: dist
+        run: |
+          OLLAMA_VERSION="$(grep -m1 '^ARG OLLAMA_VERSION=' image/Dockerfile | cut -d= -f2 | tr -d ' ')"
+          echo "key=dist-$(dpkg --print-architecture)-$(head -n1 truserverless.txt | tr -d '[:space:]')-ollama-${OLLAMA_VERSION}" >>"$GITHUB_OUTPUT"
+
+      # start.sh skips both big downloads when they are already in dist/.
+      - name: Cache dist/ downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            dist/truserverless_*.deb
+            dist/ollama-*.tar.zst
+          key: ${{ steps.dist.outputs.key }}
+
+      - name: start.sh (native Linux provisioning)
+        run: ./start.sh </dev/null
+
+      - name: setup.sh (toolchain, .env, kubeconfig)
+        run: ./setup.sh </dev/null
+
+      - name: run.sh in the background
+        run: |
+          nohup ./run.sh </dev/null >run.log 2>&1 &
+          echo "run.sh started (pid $!)"
+
+      - name: Wait for Trustant on :8910
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS "$TRUSTANT_URL/api/version" >/dev/null 2>&1; then
+              echo "API is up after $((i * 5))s"
+              break
+            fi
+            sleep 5
+          done
+          curl -fsS "$TRUSTANT_URL/api/version" || { echo "::error::Trustant did not start"; cat run.log; exit 1; }
+          echo
+          for _ in $(seq 1 60); do
+            if [[ "$(curl -fsS "$TRUSTANT_URL/api/initstatus" | jq -r .initializing)" == "false" ]]; then
+              echo "workspace initialized"; exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::workspace still initializing"; cat run.log; exit 1
+
+      # A fresh workspace has no provider, which the smoke test
+      # `/api/configuration returns a configured provider` rejects. The
+      # default project never calls a model, so a placeholder is enough.
+      - name: Seed a placeholder provider
+        run: |
+          set -a; source .env; set +a
+          WS="$(eval echo "$WORKSPACE_DIR")/trustant.json"
+          [[ -s "$WS" ]] || echo '{}' >"$WS"
+          jq '.provider = "private" | .pi = {"default": "ci-model"}' "$WS" >"$WS.tmp" && mv "$WS.tmp" "$WS"
+          curl -fsS "$TRUSTANT_URL/api/configuration" | jq -e '.provider == "private" and .pi.default == "ci-model"' >/dev/null
+          echo "provider seeded in $WS"
+
+      - name: Checkout trustant-testsuite (${{ env.TESTSUITE_REF }})
+        uses: actions/checkout@v7
+        with:
+          repository: trustant/trustant-testsuite
+          ref: ${{ env.TESTSUITE_REF }}
+          path: testsuite
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: testsuite/package-lock.json
+
+      - name: Install test suite
+        working-directory: testsuite
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run test suite (default project)
+        working-directory: testsuite
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: results.json
+        run: npx playwright test --project=default --reporter=list,html,json
+
+      - name: Summary
+        if: always()
+        run: |
+          R=testsuite/results.json
+          if [[ -f "$R" ]]; then
+            jq -r '.stats | "### Test suite: \(.expected) passed, \(.unexpected) failed, \(.flaky) flaky, \(.skipped) skipped"' "$R" >>"$GITHUB_STEP_SUMMARY"
+            jq -r '[.. | objects | select(has("specs")) | .specs[] | select(.ok == false) | "- ❌ \(.file): \(.title)"] | .[]' "$R" >>"$GITHUB_STEP_SUMMARY" || true
+          else
+            echo "### Test suite did not run" >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload reports and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testsuite-${{ github.run_id }}
+          path: |
+            testsuite/playwright-report
+            testsuite/test-results
+            testsuite/results.json
+            run.log
+          if-no-files-found: ignore

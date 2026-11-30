@@ -260,6 +260,7 @@ Never push to any plugin repository without explicit user authorization, includi
 
 - `cd cmd/trumcp && go test ./...` tests `trumcp` (add `-race` where cgo is available).
 - `cd main && go test ./...` runs the Go unit tests (`main/*_test.go`, one or more per feature file).
+- `.github/workflows/testsuite.yml` (manual `workflow_dispatch`, input `branch`) brings Trustant up on a GitHub runner via `start.sh -n` (which runs `setup.sh`) → `run.sh &` and runs the `default` project of [trustant/trustant-testsuite](https://github.com/trustant/trustant-testsuite) — see [spec/testsuite-ci.md](spec/testsuite-ci.md).
 - [tests/](tests/) holds **manual end-to-end test scenarios** (spec markdown + a runnable script per scenario, e.g. `1-reset.sh` wipes miniops users and workspace, then runs `air`). These are not part of `go test`.
 - Some `*_test.go` files assert on the *content* of shell scripts rather than on Go behaviour — `setup_test.go` guards `setup.sh`, and `screenshot_script_test.go` guards `screenshot.sh` (including the Vite plugin it injects). They exist to stop invariants that are easy to regress and hard to notice (browser runtimes creeping into `setup.sh`, ImageMagick replacing the direct ffmpeg call, an unscoped `git commit` sweeping the user's workbench, a frame size that varies with the user's window).
 
