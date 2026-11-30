@@ -27,8 +27,11 @@ the native-Linux path of [start.md](start.md), the same as a developer Linux hos
 3. `dist/` is cached with `actions/cache`. The key is the dpkg arch, the
    `truserverless.txt` pin and the `OLLAMA_VERSION` from `image/Dockerfile`.
    `start.sh` skips both downloads on a cache hit.
-4. `./start.sh`, then `./setup.sh`, in the foreground with stdin on
-   `/dev/null`, so any prompt fails instead of hanging.
+4. `./start.sh -n` in the foreground, with stdin on `/dev/null` so any
+   prompt fails instead of hanging, and a 45-minute step timeout. On native
+   Linux, `start.sh` already runs `setup.sh` and then runs `run.sh` in the
+   foreground, which never returns. `-n` stops it before `run.sh`. Calling
+   `setup.sh` separately would run it twice.
 5. `./run.sh` runs in the background with its output in `run.log`. The job
    polls `/api/version` on the FQDN `http://trustant.127.0.0.1.nip.io:8910`
    (`localhost:8910` redirects there) and then `/api/initstatus` until

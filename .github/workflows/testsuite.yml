@@ -2,8 +2,8 @@
 # brought up on the runner from a chosen branch (issue #253, spec/testsuite-ci.md).
 #
 # The runner is a native Ubuntu 24.04 host, so it takes start.sh's native-Linux
-# path: start.sh (k3s package, ollama, kubefwd, gh) -> setup.sh (toolchain,
-# .env) -> run.sh in the background (air on :8910). Only the `default`
+# path: `start.sh -n` (k3s package, ollama, kubefwd, gh, then setup.sh) ->
+# run.sh in the background (air on :8910). Only the `default`
 # Playwright project runs: read-only API checks plus mocked UI tests. The
 # `e2e` project spends AI credits and is not run here.
 
@@ -74,11 +74,11 @@ jobs:
             dist/ollama-*.tar.zst
           key: ${{ steps.dist.outputs.key }}
 
-      - name: start.sh (native Linux provisioning)
-        run: ./start.sh </dev/null
-
-      - name: setup.sh (toolchain, .env, kubeconfig)
-        run: ./setup.sh </dev/null
+      # On native Linux start.sh runs setup.sh itself and then run.sh in the
+      # foreground; -n stops before run.sh so the next step can background it.
+      - name: start.sh -n (provisioning + setup.sh)
+        timeout-minutes: 45
+        run: ./start.sh -n </dev/null
 
       - name: run.sh in the background
         run: |
