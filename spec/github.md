@@ -92,9 +92,10 @@ It is mounted by every surface that needs repository access:
   pill through `badgeId` and keeps its Git User card coupling through the
   `onStatus` callback;
 - the **Git Push** popup, when a push needs a production repository;
-- the **Add Application** modal, in "My Application Starter" mode;
-- the **My Application Starter** warning dialog, where connecting is what grants
-  access to the user's own private starter repository.
+- the **Add Application** modal, for "My Application Starter" and **Import from
+  Lovable**;
+- the **My Application Starter** / **Import from Lovable** dialog, where
+  connecting is what grants access to the user's own private repository.
 
 Connecting is the primary authentication path in all four, because managed
 HTTPS is what the backend prefers. The dedicated SSH key is a **fallback**: each

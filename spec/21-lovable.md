@@ -1,6 +1,6 @@
 # Lovable project import
 
-Issue #246. "Lovable project repo" in Add App ([1-applist.md](1-applist.md))
+Issues #246, #263. The **Import from Lovable** button in Add App ([1-applist.md](1-applist.md))
 clones a Lovable app and converts it so it runs natively in Trustant.
 
 Lovable apps are **TanStack Start SSR** projects: a Lovable Vite preset, a
