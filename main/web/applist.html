@@ -177,19 +177,19 @@
             <div id="addAppModes" class="mb-4">
                 <div id="addAppModeButtons" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button type="button" data-add-app-mode="new" onclick="selectAddAppMode('new')"
-                        class="nu-btn flex flex-col items-center py-2">
+                        class="nu-btn min-w-0 flex flex-col items-center py-2">
                         <span class="font-medium">New application</span>
-                        <span class="text-xs opacity-80">start from a starter skeleton</span>
+                        <span class="text-[10px] leading-tight normal-case whitespace-normal text-center opacity-80">start from a starter skeleton</span>
                     </button>
                     <button type="button" data-add-app-mode="lovable" onclick="selectAddAppMode('lovable')"
-                        class="nu-btn flex flex-col items-center py-2">
+                        class="nu-btn min-w-0 flex flex-col items-center py-2">
                         <span class="font-medium">Import from Lovable</span>
-                        <span class="text-xs opacity-80">clone and convert a Lovable app</span>
+                        <span class="text-[10px] leading-tight normal-case whitespace-normal text-center opacity-80">clone and convert a Lovable app</span>
                     </button>
                     <button type="button" id="addAppTemplateButton" data-add-app-mode="template" onclick="selectAddAppMode('template')"
-                        class="hidden nu-btn flex flex-col items-center py-2">
+                        class="hidden nu-btn min-w-0 flex flex-col items-center py-2">
                         <span class="font-medium">From a template</span>
-                        <span class="text-xs opacity-80">copy a ready-made application</span>
+                        <span class="text-[10px] leading-tight normal-case whitespace-normal text-center opacity-80">copy a ready-made application</span>
                     </button>
                 </div>
                 <p id="addAppModeHint" class="text-sm text-[color:var(--nu-muted)] mt-3"></p>

@@ -232,7 +232,8 @@ strip is never shown in the other modes.
 When the index publishes no applications — or could not be loaded — **neither
 the template button nor the tab strip is rendered**. The mode switch itself is
 always visible, so Import from Lovable stays reachable. The buttons stack on
-narrow screens.
+narrow screens, and their subtitles are small, not uppercase, and wrap rather
+than overflow.
 
 Switching modes never loses the other mode's state: the starter form keeps its
 radio selection, and the starter and Lovable forms each keep their own typed
