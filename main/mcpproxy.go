@@ -47,6 +47,10 @@ import (
 // The openserverless MCP runs through tsx and can take a while to boot.
 var mcpProxyConnectTimeout = 90 * time.Second
 
+// mcpProxyRetryInterval is how long a server that is down is left alone
+// before a /mcp request starts it again.
+var mcpProxyRetryInterval = time.Minute
+
 type proxiedMCPServer struct {
 	session *mcp.ClientSession
 	cmd     *exec.Cmd
@@ -62,6 +66,8 @@ type mcpProxyManager struct {
 	stubbed   bool
 	servers   map[string]*proxiedMCPServer
 	status    map[string]string
+	entries   map[string]mcpServerEntry        // the config of the last restart
+	failed    map[string]time.Time             // servers that are down, and when they were last tried
 	register  func(*mcp.Tool, mcp.ToolHandler) // test seam; default mcpServer.AddTool
 	remove    func(...string)
 	cfgPath   func(projectDir string) (string, error)
@@ -133,9 +139,30 @@ func (m *mcpProxyManager) maybeSync() {
 	m.ensureStubs()
 	app, mtime, cfg := m.wantedState()
 	m.mu.Lock()
-	if m.syncing || (app == m.app && mtime.Equal(m.mtime)) {
+	if m.syncing {
 		m.mu.Unlock()
 		return
+	}
+	full := app != m.app || !mtime.Equal(m.mtime)
+	var retry map[string]mcpServerEntry
+	if !full {
+		// Same app and config: start again the servers that failed to start or
+		// whose session ended, each at most once per mcpProxyRetryInterval.
+		for name, at := range m.failed {
+			entry, ok := m.entries[name]
+			if !ok || time.Since(at) < mcpProxyRetryInterval {
+				continue
+			}
+			if retry == nil {
+				retry = map[string]mcpServerEntry{}
+			}
+			retry[name] = entry
+			m.failed[name] = time.Now()
+		}
+		if retry == nil {
+			m.mu.Unlock()
+			return
+		}
 	}
 	m.syncing = true
 	m.app, m.mtime = app, mtime
@@ -148,8 +175,34 @@ func (m *mcpProxyManager) maybeSync() {
 			m.syncing = false
 			m.mu.Unlock()
 		}()
-		m.restart(app, cfg)
+		if full {
+			m.restart(app, cfg)
+			return
+		}
+		var wg sync.WaitGroup
+		for name, entry := range retry {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				m.startOne(app, filepath.Join(WorkbenchDir, app), name, entry)
+			}()
+		}
+		wg.Wait()
 	}()
+}
+
+// fail records that a server is down, so maybeSync starts it again later.
+func (m *mcpProxyManager) fail(name, status string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.status == nil {
+		m.status = map[string]string{}
+	}
+	if m.failed == nil {
+		m.failed = map[string]time.Time{}
+	}
+	m.status[name] = status
+	m.failed[name] = time.Now()
 }
 
 // syncNow is maybeSync without the goroutine (tests).
@@ -200,6 +253,7 @@ func (m *mcpProxyManager) stopAll() {
 	servers := m.servers
 	m.servers = nil
 	m.status = nil
+	m.entries, m.failed = nil, nil
 	m.mu.Unlock()
 	for _, p := range servers {
 		p.close()
@@ -354,6 +408,9 @@ func (m *mcpProxyManager) restart(app, cfg string) {
 		m.setStatus("_config", "invalid "+cfg+": "+err.Error())
 		return
 	}
+	m.mu.Lock()
+	m.entries = config.MCPServers
+	m.mu.Unlock()
 	projectDir := filepath.Join(WorkbenchDir, app)
 	var wg sync.WaitGroup
 	for _, name := range sortedKeys(config.MCPServers) {
@@ -397,13 +454,13 @@ func (m *mcpProxyManager) startOne(app, projectDir, name string, entry mcpServer
 	switch entry.Type {
 	case "http", "streamable-http", "remote":
 		if entry.URL == "" {
-			m.setStatus(name, "error: no url")
+			m.fail(name, "error: no url")
 			return
 		}
 		transport = &mcp.StreamableClientTransport{Endpoint: entry.URL}
 	default:
 		if entry.Command == "" {
-			m.setStatus(name, "error: no command")
+			m.fail(name, "error: no command")
 			return
 		}
 		cmd = exec.Command(entry.Command, entry.Args...)
@@ -421,7 +478,7 @@ func (m *mcpProxyManager) startOne(app, projectDir, name string, entry mcpServer
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
 		killProxyProcessGroup(cmd)
-		m.setStatus(name, "error: "+err.Error())
+		m.fail(name, "error: "+err.Error())
 		return
 	}
 	p := &proxiedMCPServer{session: session, cmd: cmd}
@@ -429,7 +486,7 @@ func (m *mcpProxyManager) startOne(app, projectDir, name string, entry mcpServer
 	for tool, err := range session.Tools(ctx, nil) {
 		if err != nil {
 			p.close()
-			m.setStatus(name, "error listing tools: "+err.Error())
+			m.fail(name, "error listing tools: "+err.Error())
 			return
 		}
 		tools = append(tools, tool)
@@ -452,8 +509,25 @@ func (m *mcpProxyManager) startOne(app, projectDir, name string, entry mcpServer
 		m.servers = map[string]*proxiedMCPServer{}
 	}
 	m.servers[name] = p
+	delete(m.failed, name)
 	m.mu.Unlock()
 	m.setStatus(name, fmt.Sprintf("ok (%d tools)", len(p.tools)))
+
+	// A server that exits or drops its session must not stay listed as ok:
+	// its tools go back to stubs and maybeSync starts it again.
+	go func() {
+		session.Wait()
+		m.mu.Lock()
+		if m.servers[name] != p { // stopped on purpose (stopAll)
+			m.mu.Unlock()
+			return
+		}
+		delete(m.servers, name)
+		m.mu.Unlock()
+		p.close()
+		m.fail(name, "down: the server stopped")
+		m.installStubs(map[string][]cachedMCPTool{name: m.loadCache()[name]})
+	}()
 }
 
 func (m *mcpProxyManager) registerProxyTool(server string, session *mcp.ClientSession, tool *mcp.Tool) string {

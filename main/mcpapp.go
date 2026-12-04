@@ -38,6 +38,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	pathpkg "path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -270,6 +271,7 @@ func newestSource(root string) time.Time {
 			newest = t
 		}
 	}
+	functions := filepath.Join(root, "packages") // deployed on write, never bundled
 	filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -277,7 +279,7 @@ func newestSource(root string) time.Time {
 		if path == root {
 			return nil // its mtime moves when the build creates .trustant/
 		}
-		if d.IsDir() && mcpAppSkipped[d.Name()] {
+		if d.IsDir() && (mcpAppSkipped[d.Name()] || path == functions) {
 			return fs.SkipDir
 		}
 		if info, err := d.Info(); err == nil {
@@ -564,6 +566,13 @@ func appFetch(ctx context.Context, a mcpFetchArgs) (map[string]any, error) {
 	rel, err := url.Parse(a.Path)
 	if err != nil || rel.Host != "" || rel.Scheme != "" {
 		return nil, fmt.Errorf("invalid path %q", a.Path)
+	}
+	// Clean first: /api/my/../x would pass the prefix check and resolve to /x.
+	if clean := pathpkg.Clean(rel.Path); clean != strings.TrimSuffix(rel.Path, "/") {
+		if strings.HasSuffix(rel.Path, "/") && clean != "/" {
+			clean += "/"
+		}
+		rel.Path, rel.RawPath = clean, ""
 	}
 	if rel.Path != "/api/my" && !strings.HasPrefix(rel.Path, "/api/my/") {
 		return map[string]any{"status": http.StatusNotFound, "statusText": "Not Found",

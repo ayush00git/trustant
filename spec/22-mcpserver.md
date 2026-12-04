@@ -119,10 +119,12 @@ The app root cannot be deleted. Some files are read-only:
 | Tool | Arguments | Result |
 |---|---|---|
 | `files_list` | `path?`, `recursive?` | entries with type and size; one level unless `recursive` (at most 2000; `node_modules`, `.git`, `dist`, `build` and similar skipped) |
-| `files_read` | `path`, `offset?`, `limit?` | text by lines; binary files as base64 (1 MB limit) |
+| `files_read` | `path`, `offset?`, `limit?` | text by lines; binary files as base64 (1 MB limit); refuses the secret files |
 | `files_write` | `path`, `content`, `base64?`, `deploy?` | written (5 MB max), plus the deploy report (§5) |
 | `files_delete` | `path` | deleted, plus the undeploy report (§5) |
 | `files_search` | `pattern`, `path?`, `regex?` | at most 200 matches as `path:line: text` |
+
+**Secret files.** `.env` and `.env.production` hold the app's development and production passwords and service credentials. `files_list` shows them, `files_read` refuses them and `files_search` skips them, so a secret (the production password typed in the publish view) never reaches the model through a file tool. The variable names are in `.env.dist`; `app_status` gives the hosts.
 
 ## 5. Functions: one action, one deploy (`mcpdeploy.go`)
 
@@ -132,7 +134,10 @@ The layout is `packages/<pkg>/<name>.<ext>` for a single-file action and `packag
   - On success it appends `Deployed <pkg>/<name>` and the action's URL `$OPS_HOST/api/my/<pkg>/<name>`.
   - On failure it returns `isError` with the tail of the output.
   - `deploy: false` skips the deploy, to save repeated deploys while writing several files of one action.
-- **Delete.** Deleting a whole action runs `ops ide undeploy packages/<pkg>/<name>`. Deleting one file of a multi-file action redeploys that action.
+- **Delete.** Deleting a whole action runs `ops action delete <pkg>/<name>`. Deleting one file of a multi-file action redeploys that action.
+  - Never `ops ide undeploy <action>`: that task ends with `ops util clean`, which empties the user's whole static web bucket.
+  - Deleting a package folder (`packages/<pkg>`, or `packages`) deletes every action recorded for it in `.trustant/deploys.json`.
+- **During a publish.** While a provision or publish job runs (§7a), a deploy or undeploy is refused with an error, and so is `app_select` of another app: the publish logs `ops` into production without the lifecycle lock, and a login here would send the rest of its deploy to the development user. The file is still written.
 - **Package `.env`.** A change to `packages/.env` or a package's `.env` redeploys every action of that package (or of all packages), one by one: `ops ide deploy <dir>` takes only an action, not a package.
 - **Failure.** `ops ide deploy <action>` reports a missing action with `❌` and exit 0, so `❌` in the output also counts as a failure. The file stays written.
 - **`action_deploy {action}`** deploys an action (`<pkg>/<name>` or its path), or a whole package (`<pkg>`), by hand.
@@ -196,7 +201,7 @@ The shim is a classic script and does nothing outside an iframe.
   - If the reload fails, a banner tells the user to ask the agent to run `app_show`.
 - **`app_fetch {method, path, headers, body}`** replaces the app's Vite proxy, with no Vite running.
   - `/api/my/...` goes to `OPS_HOST`, or `OPSDEV_HOST` when that is unset, both read from the workbench `.env`. Neither is normally there (`ops ide devel` exports them to Vite), so the default is what `ops ide login` computes for `OPSDEV_HOST`: `<scheme>://<OPS_USER or the app name>.<host of OPS_APIHOST>`, e.g. `http://mcpapp.miniops.me`. It does not depend on the global `~/.ops` state. The `Host` header is set to the target's own host (Vite's `changeOrigin`).
-  - Any other path → 404 `not an API path`. The path must start with a single `/`.
+  - Any other path → 404 `not an API path`. The path must start with a single `/`. The path is cleaned first, so `/api/my/../x` is a 404 too.
   - Hop-by-hop headers, `Host`, `Content-Length` and `Accept-Encoding` are dropped.
   - Limits: 60 s, 10 MiB request body, 8 MiB response.
   - It returns `{status, statusText, headers, body (base64)}`.
@@ -209,6 +214,8 @@ The servers listed in the private launch config (`~/.config/trustant/runtime/<ap
   - Each runs in its own process group, killed as a group; on Linux also with `Pdeathsig`.
   - They start in parallel, each limited to 90 s.
   - A server that fails is reported in `app_status`; the others keep working.
+  - A server whose process exits or whose session ends is reported as `down`, and its tools become stubs again.
+  - A failed or `down` server is started again on a later `/mcp` request, at most once a minute.
 - **Tool names.** Each tool is registered as `<server>__<tool>` (sanitized, at most 64 characters), with the description prefixed by `[<server>]`. Calls are forwarded unchanged, and credentials stay on the host.
 - **Stub tools.** Tool metadata is cached in `~/.config/trustant/runtime/mcp-tools.json`.
   - Until init is `ready`, or while a server is down, its tools stay listed as stubs that return an error.

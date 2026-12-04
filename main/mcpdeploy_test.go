@@ -123,7 +123,7 @@ func TestFilesWriteDeploysOneAction(t *testing.T) {
 	callText(t, cs, "files_delete", map[string]any{"path": "packages/hello/multi/requirements.txt"})
 	callText(t, cs, "files_delete", map[string]any{"path": "packages/hello/multi", "recursive": true})
 	got := opsLog()
-	if len(got) != 4 || got[2] != "ide deploy packages/hello/multi AUTH_CHECK=mcpapp:key" || got[3] != "ide undeploy packages/hello/multi AUTH_CHECK=mcpapp:key" {
+	if len(got) != 4 || got[2] != "ide deploy packages/hello/multi AUTH_CHECK=mcpapp:key" || got[3] != "action delete hello/multi AUTH_CHECK=mcpapp:key" {
 		t.Fatalf("delete: %q", got)
 	}
 

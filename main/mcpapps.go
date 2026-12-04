@@ -104,6 +104,10 @@ func selectMCPApp(name string) error {
 	if !mcpAppExists(name) {
 		return fmt.Errorf("there is no app named %q: apps_list shows the apps", name)
 	}
+	if job := mcpPublish.runningJob(); job != "" && name != mcpApp() {
+		// Init of another app logs ops in again, under the running publish.
+		return fmt.Errorf("a %s is running: choose another app when publish_status reports it finished", job)
+	}
 	cfg, err := loadWorkspaceConfig()
 	if err != nil {
 		return fmt.Errorf("failed to load the configuration: %w", err)

@@ -97,6 +97,16 @@ func (j *mcpPublishJob) snapshot(withOutput bool) map[string]any {
 	return out
 }
 
+// runningJob describes the job in progress ("publish of myapp"), or "".
+func (j *mcpPublishJob) runningJob() string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if !j.running {
+		return ""
+	}
+	return j.kind + " of " + j.app
+}
+
 // start runs fn in the background as the job of app; it refuses while another
 // job runs.
 func (j *mcpPublishJob) start(app, kind string, fn func(ctx context.Context, hooks *apiHooks) (*mcpAPIResult, error)) error {

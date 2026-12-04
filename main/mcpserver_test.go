@@ -82,6 +82,11 @@ func mcpTestEnv(t *testing.T) (app string, appDir string) {
 	savedCache := mcpProxies.cachePath
 	mcpProxies.cachePath = func() (string, error) { return cache, nil }
 	t.Cleanup(func() { mcpProxies.cachePath = savedCache })
+	// Never the developer's own ~/.config/trustant/runtime/<app>/mcp.json:
+	// the tests would start that machine's real MCP servers.
+	savedCfg := mcpProxies.cfgPath
+	mcpProxies.cfgPath = func(string) (string, error) { return filepath.Join(root, "mcp.json"), nil }
+	t.Cleanup(func() { mcpProxies.cfgPath = savedCfg })
 	savedTokens := mcpTokens
 	mcpTokens = &mcpTokenStore{}
 	t.Cleanup(func() { mcpTokens = savedTokens })

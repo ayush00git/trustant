@@ -183,6 +183,11 @@ func runOps(ctx context.Context, root, auth string, args ...string) (string, err
 // asMCPApp runs fn with ops logged in as the current app, holding the lifecycle lock;
 // when it had to log in, the login of the app open in the UI is restored.
 func (d *mcpDeployer) asMCPApp(fn func() (string, error)) (string, error) {
+	// A publish logs ops into production without the lifecycle lock: logging
+	// back in here would send the rest of its deploy to the development user.
+	if job := mcpPublish.runningJob(); job != "" {
+		return "", fmt.Errorf("a %s is running: functions cannot be deployed until publish_status reports it finished", job)
+	}
 	unlock := lockRuntimeLifecycle("MCP deploy")
 	defer unlock()
 	d.mu.Lock()
@@ -224,17 +229,50 @@ func (d *mcpDeployer) deploy(ctx context.Context, t actionTarget) (string, error
 	})
 }
 
-// undeploy removes one action from OpenServerless.
-func (d *mcpDeployer) undeploy(ctx context.Context, action string) (string, error) {
+// undeploy removes actions from OpenServerless, each given as
+// packages/<pkg>/<name>[.ext] or <pkg>/<name>. It runs `ops action delete`,
+// not `ops ide undeploy <action>`: that task ends with `ops util clean`,
+// which empties the user's whole static web bucket.
+func (d *mcpDeployer) undeploy(ctx context.Context, actions ...string) (string, error) {
 	root := mcpAppRoot()
 	return d.asMCPApp(func() (string, error) {
-		out, err := runOps(ctx, root, d.auth, "ide", "undeploy", action)
-		if err != nil {
-			return "", fmt.Errorf("undeploying %s failed: %v\n%s", actionName(action), err, tailLines(out, 30))
+		var report []string
+		for _, action := range actions {
+			name := actionName(action)
+			out, err := runOps(ctx, root, d.auth, "action", "delete", name)
+			if err != nil {
+				return strings.Join(report, "\n"), fmt.Errorf("undeploying %s failed: %v\n%s", name, err, tailLines(out, 30))
+			}
+			d.forget(root, action)
+			report = append(report, "Undeployed "+name)
 		}
-		d.forget(root, action)
-		return "Undeployed " + actionName(action), nil
+		return strings.Join(report, "\n"), nil
 	})
+}
+
+// deployedUnder lists the recorded actions (<pkg>/<name>) of a deleted
+// package folder, or of every package when pkg is "*".
+func deployedUnder(root, pkg string) []string {
+	var out []string
+	for name := range loadDeployRecords(root) {
+		if pkg == "*" || strings.HasPrefix(name, pkg+"/") {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// deletedPackage is the package a deleted path was ("*" for packages itself).
+func deletedPackage(rel string) (string, bool) {
+	parts := strings.Split(filepath.ToSlash(filepath.Clean(rel)), "/")
+	switch {
+	case len(parts) == 1 && parts[0] == "packages":
+		return "*", true
+	case len(parts) == 2 && parts[0] == "packages" && !strings.HasPrefix(parts[1], "."):
+		return parts[1], true
+	}
+	return "", false
 }
 
 func loadDeployRecords(root string) map[string]deployRecord {
@@ -448,6 +486,23 @@ func actionStatus() []map[string]any {
 // deployAfterChange deploys what a files_write/files_delete at rel affects
 // and returns the report line(s) to append, flagging a failure.
 func deployAfterChange(ctx context.Context, rel string, deleted bool) (string, bool) {
+	if pkg, ok := deletedPackage(rel); ok && deleted {
+		// A whole package folder is gone: undeploy what was deployed from it.
+		if _, err := os.Stat(filepath.Join(mcpAppRoot(), filepath.FromSlash(filepath.Clean(rel)))); os.IsNotExist(err) {
+			actions := deployedUnder(mcpAppRoot(), pkg)
+			if len(actions) == 0 {
+				return "", false
+			}
+			out, err := mcpDeploys.undeploy(ctx, actions...)
+			if err != nil {
+				if out != "" {
+					return out + "\n" + err.Error(), true
+				}
+				return err.Error(), true
+			}
+			return out, false
+		}
+	}
 	t, ok := actionFor(rel)
 	if !ok {
 		return "", false

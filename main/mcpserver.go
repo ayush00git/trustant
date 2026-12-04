@@ -687,6 +687,16 @@ var mcpReadOnlyPaths = map[string]bool{
 
 var mcpReadOnlyPrefixes = []string{".git/", ".trustant/", "node_modules/", ".acp-data/", ".claude/"}
 
+// mcpSecretFiles hold the app's development and production passwords and
+// service credentials. They are listed but never read or searched, so a secret
+// (the production password typed in the publish view) cannot reach the model
+// through a file tool. The variable names are in .env.dist.
+var mcpSecretFiles = map[string]bool{".env": true, ".env.production": true}
+
+func mcpSecretFile(rel string) bool {
+	return mcpSecretFiles[filepath.ToSlash(filepath.Clean(rel))]
+}
+
 func mcpReadOnly(rel string) bool {
 	clean := filepath.ToSlash(filepath.Clean(rel))
 	if mcpReadOnlyPaths[clean] {
@@ -834,9 +844,15 @@ func registerMCPFileTools(s *mcp.Server) {
 			if bad := mcpNotReady(ctx); bad != nil {
 				return bad, nil, nil
 			}
+			if mcpSecretFile(a.Path) {
+				return mcpError("%s holds the app's credentials and cannot be read: .env.dist lists the variables, app_status the hosts", a.Path), nil, nil
+			}
 			target, err := resolveWorkbenchPath(mcpAppRoot(), a.Path)
 			if err != nil {
 				return mcpError("%s: %s", a.Path, err), nil, nil
+			}
+			if real := mcpRealAppRoot(); mcpSecretFile(relSlash(real, target)) {
+				return mcpError("%s holds the app's credentials and cannot be read", a.Path), nil, nil
 			}
 			info, err := os.Stat(target)
 			if err != nil {
@@ -1005,6 +1021,9 @@ func searchFiles(ctx context.Context, root, start string, match func(string) boo
 			return nil
 		}
 		rel, _ := filepath.Rel(root, path)
+		if mcpSecretFile(rel) {
+			return nil
+		}
 		for i, line := range strings.Split(string(data), "\n") {
 			if match(line) {
 				if len(matches) >= mcpMaxSearchMatches {

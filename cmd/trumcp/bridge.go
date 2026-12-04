@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -51,6 +52,9 @@ trustant://instructions/contract before writing code.`
 )
 
 var retryInterval = 10 * time.Second // test seam
+
+// progressGrace is how long a finished call still relays its progress.
+const progressGrace = 2 * time.Second
 
 // bridge mirrors Trustant's MCP server on the stdio one.
 type bridge struct {
@@ -365,7 +369,7 @@ func forward[R any](ctx context.Context, b *bridge, call func(*mcp.ClientSession
 		if errors.Is(err, mcp.ErrSessionMissing) || errors.Is(err, mcp.ErrConnectionClosed) {
 			b.drop(s)
 		}
-		if errors.Is(err, mcp.ErrSessionMissing) && attempt == 0 {
+		if (errors.Is(err, mcp.ErrSessionMissing) || neverSent(err)) && attempt == 0 {
 			continue
 		}
 		var u *unavailable
@@ -374,6 +378,13 @@ func forward[R any](ctx context.Context, b *bridge, call func(*mcp.ClientSession
 		}
 		return zero, &unavailable{msg: fmt.Sprintf("the connection to Trustant was lost during the request, which may or may not have completed: %v", err), reached: true}
 	}
+}
+
+// neverSent reports a call the SDK refused before writing it, because the
+// session was already closing (Trustant restarted and the SDK noticed first).
+// The SDK does not export that error, only its text.
+func neverSent(err error) bool {
+	return errors.Is(err, mcp.ErrConnectionClosed) && strings.Contains(err.Error(), "client is closing")
 }
 
 // --- Mirror -------------------------------------------------------------------
@@ -491,9 +502,11 @@ func (b *bridge) callTool(ctx context.Context, req *mcp.CallToolRequest) (*mcp.C
 		b.progress.Store(id, func(p *mcp.ProgressNotificationParams) {
 			q := *p
 			q.ProgressToken = tok
-			req.Session.NotifyProgress(ctx, &q)
+			req.Session.NotifyProgress(context.WithoutCancel(ctx), &q)
 		})
-		defer b.progress.Delete(id)
+		// Not at once: the SDK delivers notifications on their own goroutine,
+		// so the last progress of a call can arrive just after its result.
+		defer time.AfterFunc(progressGrace, func() { b.progress.Delete(id) })
 	}
 	res, err := forward(ctx, b, func(s *mcp.ClientSession) (*mcp.CallToolResult, error) {
 		return s.CallTool(ctx, params)
