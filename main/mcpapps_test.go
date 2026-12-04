@@ -74,11 +74,11 @@ func fakeCatalog(t *testing.T) {
 	saved := mcpLoadCatalog
 	mcpLoadCatalog = func() ([]starter, map[string][]application, string) {
 		return []starter{
-				{Name: "React", Repo: "trustable-ai/trureact", Templates: "trustable-ai/trureact-templates"},
-				{Name: "Python", Repo: "trustable-ai/trupy", Templates: "trustable-ai/templates"},
-			}, map[string][]application{
-				"Chat": {{Name: "chatbot", Title: "Chat Bot", Repo: "acme/chatbot"}},
-			}, ""
+			{Name: "React", Repo: "trustable-ai/trureact", Templates: "trustable-ai/trureact-templates"},
+			{Name: "Python", Repo: "trustable-ai/trupy", Templates: "trustable-ai/templates"},
+		}, map[string][]application{
+			"Chat": {{Name: "chatbot", Title: "Chat Bot", Repo: "acme/chatbot"}},
+		}, ""
 	}
 	t.Cleanup(func() { mcpLoadCatalog = saved })
 }

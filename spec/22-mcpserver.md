@@ -141,7 +141,7 @@ The layout is `packages/<pkg>/<name>.<ext>` for a single-file action and `packag
 - **Package `.env`.** A change to `packages/.env` or a package's `.env` redeploys every action of that package (or of all packages), one by one: `ops ide deploy <dir>` takes only an action, not a package.
 - **Failure.** `ops ide deploy <action>` reports a missing action with `❌` and exit 0, so `❌` in the output also counts as a failure. The file stays written.
 - **`action_deploy {action}`** deploys an action (`<pkg>/<name>` or its path), or a whole package (`<pkg>`), by hand.
-- **`action_list`** lists the actions with the time of their last deploy and whether the source is newer.
+- **`action_list`** lists the actions with the time of their last deploy and whether the source is newer. The `<name>.zip` that `ops ide deploy` builds next to a folder action is not an action: it is never listed or deployed (`ops ide deploy` of a zip left behind by a deleted folder would bring the action back), and undeploying an action whose folder is gone removes it.
 - **`action_invoke {action, method?, body?}`** calls `$OPS_HOST/api/my/<pkg>/<name>` and returns the status and body.
 - **Bookkeeping.** Deploys run one at a time, and each is recorded in `.trustant/deploys.json`.
 

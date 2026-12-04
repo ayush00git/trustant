@@ -38,6 +38,7 @@ func TestActionFor(t *testing.T) {
 		"packages/.git/x/y":                  nil,
 		"src/App.tsx":                        nil,
 		"packagesx/a/b.py":                   nil,
+		"packages/hello/multi.zip":           nil,
 	} {
 		got, ok := actionFor(path)
 		if want == nil {
@@ -195,5 +196,27 @@ func TestActionInvoke(t *testing.T) {
 	out, isErr := callText(t, cs, "action_invoke", map[string]any{"action": "hello/world", "body": `{"a":1}`})
 	if isErr || got != "POST /api/my/hello/world application/json" || !strings.Contains(out, `{\"ok\":true}`) {
 		t.Fatalf("%s | %s", got, out)
+	}
+}
+
+// TestBuildZipsAreNotActions: ops ide deploy leaves <name>.zip next to a
+// folder action; listing it doubled the action, and a zip left behind by a
+// deleted folder was redeployed, bringing the action back.
+func TestBuildZipsAreNotActions(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "packages", "v1", "contacts"), 0755)
+	for _, f := range []string{"v1/contacts/__main__.py", "v1/contacts.zip", "v1/myip.zip", "v1/hello.py"} {
+		os.WriteFile(filepath.Join(root, "packages", filepath.FromSlash(f)), []byte("x"), 0644)
+	}
+	if got := strings.Join(listActions(root), " "); got != "packages/v1/contacts packages/v1/hello.py" {
+		t.Fatalf("listActions: %s", got)
+	}
+	removeBuildZip(root, "v1/myip")
+	removeBuildZip(root, "v1/contacts")
+	if _, err := os.Stat(filepath.Join(root, "packages/v1/myip.zip")); !os.IsNotExist(err) {
+		t.Fatal("the zip of a deleted folder stays")
+	}
+	if _, err := os.Stat(filepath.Join(root, "packages/v1/contacts.zip")); err != nil {
+		t.Fatal("the zip of an existing folder was removed")
 	}
 }

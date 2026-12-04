@@ -87,8 +87,8 @@ func actionFor(rel string) (actionTarget, bool) {
 	if len(parts) == 3 && name == ".env" {
 		return actionTarget{Package: pkg}, true
 	}
-	if strings.HasPrefix(name, ".") {
-		return actionTarget{}, false
+	if strings.HasPrefix(name, ".") || (len(parts) == 3 && strings.HasSuffix(name, ".zip")) {
+		return actionTarget{}, false // a build zip is not an action
 	}
 	return actionTarget{Action: "packages/" + pkg + "/" + name}, true
 }
@@ -114,7 +114,7 @@ func listActionsIn(root, pkg string) []string {
 		}
 		entries, _ := os.ReadDir(filepath.Join(root, "packages", p.Name()))
 		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), ".") {
+			if strings.HasPrefix(e.Name(), ".") || isBuildZip(e) {
 				continue
 			}
 			out = append(out, "packages/"+p.Name()+"/"+e.Name())
@@ -125,6 +125,14 @@ func listActionsIn(root, pkg string) []string {
 }
 
 func listActions(root string) []string { return listActionsIn(root, "*") }
+
+// isBuildZip: packages/<pkg>/<name>.zip is what ops ide deploy builds from the
+// folder <name>/ (gitignored), not an action. Its own scanner never deploys
+// one, but `ops ide deploy <the zip>` does, so listing a zip left behind by a
+// deleted folder would bring the deleted action back.
+func isBuildZip(e os.DirEntry) bool {
+	return !e.IsDir() && strings.HasSuffix(e.Name(), ".zip")
+}
 
 // ---------------------------------------------------------------------------
 // Running ops as the current app
@@ -244,10 +252,20 @@ func (d *mcpDeployer) undeploy(ctx context.Context, actions ...string) (string, 
 				return strings.Join(report, "\n"), fmt.Errorf("undeploying %s failed: %v\n%s", name, err, tailLines(out, 30))
 			}
 			d.forget(root, action)
+			removeBuildZip(root, name)
 			report = append(report, "Undeployed "+name)
 		}
 		return strings.Join(report, "\n"), nil
 	})
+}
+
+// removeBuildZip drops the zip ops built from the folder of the undeployed
+// action <pkg>/<name>, once that folder is gone.
+func removeBuildZip(root, name string) {
+	base := filepath.Join(root, "packages", filepath.FromSlash(name))
+	if _, err := os.Stat(base); os.IsNotExist(err) {
+		os.Remove(base + ".zip")
+	}
 }
 
 // deployedUnder lists the recorded actions (<pkg>/<name>) of a deleted
@@ -397,7 +415,7 @@ func resolveActionArg(arg string) (actionTarget, error) {
 	}
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), name+".") {
+		if strings.HasPrefix(e.Name(), name+".") && !isBuildZip(e) {
 			return actionTarget{Action: "packages/" + pkg + "/" + e.Name()}, nil
 		}
 	}

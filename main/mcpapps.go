@@ -43,7 +43,7 @@ const (
 	// one was deleted: selected if it exists, created otherwise, so there is
 	// always an app and its MCP servers run.
 	mcpDefaultApp = "mcpapp"
-	mcpAppsURI   = "ui://trustant/apps.html"
+	mcpAppsURI    = "ui://trustant/apps.html"
 	// mcpDefaultStarter is used by app_create without a starter or template.
 	mcpDefaultStarter          = "trustable-ai/trureact"
 	mcpDefaultStarterTemplates = "trustable-ai/trureact-templates"
