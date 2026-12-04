@@ -13,7 +13,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-// mcpproxy.go re-exposes mcpapp's own MCP servers on the Trustant
+// mcpproxy.go re-exposes the current app's own MCP servers on the Trustant
 // MCP endpoint (spec/22-mcpserver.md). It reads the private, credential-
 // bearing config launch writes (writeManagedMCPConfigs), connects to every
 // server as an MCP client, and registers each remote tool as
@@ -58,13 +58,14 @@ type mcpProxyManager struct {
 	app       string
 	mtime     time.Time
 	syncing   bool
+	syncs     sync.WaitGroup // background restarts (tests wait for them)
 	stubbed   bool
 	servers   map[string]*proxiedMCPServer
 	status    map[string]string
 	register  func(*mcp.Tool, mcp.ToolHandler) // test seam; default mcpServer.AddTool
 	remove    func(...string)
 	cfgPath   func(projectDir string) (string, error)
-	appFn     func() string          // test seam; default mcpapp when its init is ready
+	appFn     func() string          // test seam; default the current app when its init is ready
 	cachePath func() (string, error) // test seam; default mcpToolCachePath
 }
 
@@ -87,7 +88,7 @@ func mcpToolCachePath() (string, error) {
 	return filepath.Join(home, ".config", "trustant", "runtime", "mcp-tools.json"), nil
 }
 
-const mcpStubStatus = "stub (mcpapp not ready)"
+const mcpStubStatus = "stub (app not ready)"
 
 func (m *mcpProxyManager) appName() string {
 	if m.appFn != nil {
@@ -96,12 +97,12 @@ func (m *mcpProxyManager) appName() string {
 	if mcpInit.snapshot().State != "ready" {
 		return ""
 	}
-	return mcpAppName
+	return mcpApp()
 }
 
 var mcpProxies = &mcpProxyManager{}
 
-// wantedState is what the proxies should currently reflect: mcpapp once its
+// wantedState is what the proxies should currently reflect: the current app once its
 // init is ready, and the mtime of its private MCP config. Empty app means "no
 // proxies" (stubs only).
 func (m *mcpProxyManager) wantedState() (app string, mtime time.Time, cfg string) {
@@ -124,7 +125,7 @@ func (m *mcpProxyManager) wantedState() (app string, mtime time.Time, cfg string
 	return app, mtime, cfg
 }
 
-// maybeSync restarts the proxies in the background when mcpapp's readiness or
+// maybeSync restarts the proxies in the background when the current app's readiness or
 // its MCP config changed. It is called on every /mcp request and after
 // init, so nothing is spawned while no MCP client is connected. The
 // SDK emits notifications/tools/list_changed when the tool set changes.
@@ -138,8 +139,10 @@ func (m *mcpProxyManager) maybeSync() {
 	}
 	m.syncing = true
 	m.app, m.mtime = app, mtime
+	m.syncs.Add(1)
 	m.mu.Unlock()
 	go func() {
+		defer m.syncs.Done()
 		defer func() {
 			m.mu.Lock()
 			m.syncing = false
@@ -257,7 +260,7 @@ func (m *mcpProxyManager) registerStubTool(server string, t cachedMCPTool) {
 			app, status := m.app, m.status[server]
 			m.mu.Unlock()
 			if app == "" {
-				return mcpError("%s: mcpapp is not ready yet, or this server is down: see trustant_status / app_status", name), nil
+				return mcpError("%s: the current app is not ready yet, or this server is down: see trustant_status / app_status", name), nil
 			}
 			if status == "" || status == mcpStubStatus {
 				status = "starting, retry in a few seconds"

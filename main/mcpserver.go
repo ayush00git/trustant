@@ -15,7 +15,7 @@
 
 // mcpserver.go is the Trustant MCP entry point (spec/22-mcpserver.md): an MCP
 // server at /mcp on the trustant.<domain> host through which an external agent
-// builds one app, mcpapp: it edits its files (functions are deployed on write,
+// builds the current app (mcpapps.go): it edits its files (functions are deployed on write,
 // mcpdeploy.go), shows its frontend as an MCP App (mcpapp.go), uses the app's
 // own MCP servers through proxies (mcpproxy.go), and reads the OpenServerless
 // build instructions. No TruACP, Pi or Vite runs for it (mcpinit.go).
@@ -311,9 +311,11 @@ func currentMCPBase() string {
 // Server definition
 // ---------------------------------------------------------------------------
 
-const mcpInstructions = `Trustant hosts full-stack OpenServerless apps. Through this server you build one app, mcpapp,
-in its Trustant workbench. It is prepared when the agent starts (created from a starter the first time,
-checked out, logged in): the first tool call waits for that; trustant_status shows its state.
+const mcpInstructions = `Trustant hosts full-stack OpenServerless apps. Through this server you build one app at a time, the
+current app, in its Trustant workbench. app_status shows it. If there is none (or the user wants another
+one), call apps_list: it shows the user a view where they pick an app or create a new one from a starter or
+a template (app_select / app_create do the same directly). Choosing an app prepares it (checked out, logged
+in, tools installed): the first tool call waits for that.
 
 Layout: packages/<pkg>/<name>.<ext> or packages/<pkg>/<name>/ are the functions (OpenServerless actions),
 src/ is the React frontend.
@@ -326,11 +328,13 @@ src/ is the React frontend.
   page and shows it to the user as an MCP App. The page's fetch() to /api/my/... goes through Trustant to the
   deployed functions (app_fetch).
 - The app's own MCP servers are proxied as <server>__<tool> (postgres__*, redis__*, s3__*, ...).
-- app_save commits the work; app_publish publishes it to a production OpenServerless (license required).
+- app_save commits the work. app_publish opens the publish view, where the user installs the license,
+  creates the app on the licensed host or enters a production apihost, and publishes; never ask the user
+  for a license, token or password in the conversation. publish_status reports the outcome.
 
 Before writing code read the resources trustant://instructions/openserverless and
 trustant://instructions/contract (or use the build_fullstack_app prompt): they are the rules
-every Trustant app must follow. trustant://app/agents is mcpapp's AGENTS.md.`
+every Trustant app must follow. trustant://app/agents is the current app's AGENTS.md.`
 
 func newTrustantMCPServer() *mcp.Server {
 	version := appVersion
@@ -344,6 +348,8 @@ func newTrustantMCPServer() *mcp.Server {
 	registerMCPActionTools(s)
 	registerMCPResources(s)
 	registerMCPAppTools(s)
+	registerMCPAppsTools(s)
+	registerMCPPublishTools(s)
 	return s
 }
 
@@ -373,6 +379,17 @@ const mcpOutputLimit = 200
 // the caller already passed the bearer check. stream asks the handler for
 // server-sent events, which are relayed as MCP progress notifications.
 func callAPI(ctx context.Context, req *mcp.CallToolRequest, method, path string, body any, stream bool) (*mcpAPIResult, error) {
+	return callAPIHooked(ctx, req, method, path, body, stream, nil)
+}
+
+// apiHooks receive a streaming call's progress and output as they happen
+// (the publish view's background jobs).
+type apiHooks struct {
+	progress func(stage, total float64, message string)
+	output   func(line string)
+}
+
+func callAPIHooked(ctx context.Context, req *mcp.CallToolRequest, method, path string, body any, stream bool, hooks *apiHooks) (*mcpAPIResult, error) {
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -396,6 +413,7 @@ func callAPI(ctx context.Context, req *mcp.CallToolRequest, method, path string,
 		httpReq.Header.Set("Accept", "text/event-stream")
 	}
 	rec := newMCPEventRecorder(ctx, req)
+	rec.hooks = hooks
 	mcpAPIHandler.ServeHTTP(rec, httpReq)
 	return rec.result(), nil
 }
@@ -415,6 +433,7 @@ type mcpEventRecorder struct {
 	final   []byte
 	output  []string
 	step    float64
+	hooks   *apiHooks
 }
 
 func newMCPEventRecorder(ctx context.Context, req *mcp.CallToolRequest) *mcpEventRecorder {
@@ -476,12 +495,18 @@ func (e *mcpEventRecorder) handleEvent(block string) {
 		}
 		if json.Unmarshal([]byte(payload), &p) == nil {
 			e.notify(p.Stage, p.Total, p.Message)
+			if e.hooks != nil && e.hooks.progress != nil {
+				e.hooks.progress(p.Stage, p.Total, p.Message)
+			}
 		}
 	case "output":
 		var o struct {
 			Line string `json:"line"`
 		}
 		if json.Unmarshal([]byte(payload), &o) == nil {
+			if e.hooks != nil && e.hooks.output != nil {
+				e.hooks.output(o.Line)
+			}
 			e.output = append(e.output, o.Line)
 			if len(e.output) > mcpOutputLimit {
 				e.output = e.output[len(e.output)-mcpOutputLimit:]
@@ -578,7 +603,7 @@ func apiToolResult(r *mcpAPIResult) *mcp.CallToolResult {
 	return res
 }
 
-// mcpNotReady waits for mcpapp's init and returns the error to give the
+// mcpNotReady waits for the current app's init and returns the error to give the
 // agent if it is not ready.
 func mcpNotReady(ctx context.Context) *mcp.CallToolResult {
 	if err := mcpInit.ready(ctx); err != nil {
@@ -597,16 +622,10 @@ type mcpSaveArgs struct {
 	Message string `json:"message,omitempty" jsonschema:"commit message"`
 }
 
-type mcpPublishArgs struct {
-	Apihost  string `json:"apihost,omitempty" jsonschema:"production OpenServerless apihost"`
-	User     string `json:"user,omitempty" jsonschema:"production user"`
-	Password string `json:"password,omitempty" jsonschema:"production password"`
-}
-
 func registerMCPLifecycleTools(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{Name: "app_status", Description: "Status of mcpapp: init state, apihost and OPS_HOST, its functions with their deploy state, the frontend bundle, its proxied MCP servers and git status."},
+	mcp.AddTool(s, &mcp.Tool{Name: "app_status", Description: "Status of the current app: init state, apihost and OPS_HOST, its functions with their deploy state, the frontend bundle, its proxied MCP servers and git status."},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
-			status := map[string]any{"app": mcpAppName, "init": mcpInit.snapshot()}
+			status := map[string]any{"app": mcpApp(), "init": mcpInit.snapshot()}
 			if mcpInit.snapshot().State != "ready" {
 				return mcpText(status), nil, nil
 			}
@@ -616,15 +635,15 @@ func registerMCPLifecycleTools(s *mcp.Server) {
 				status["ops_host"] = host
 			}
 			status["actions"] = actionStatus()
-			status["bundle"] = bundleStatus(mcpAppName)
+			status["bundle"] = bundleStatus(mcpApp())
 			status["mcp_servers"] = mcpProxies.statusSnapshot()
-			if r, err := callAPI(ctx, req, http.MethodGet, "/api/git/status/"+mcpAppName, nil, false); err == nil {
+			if r, err := callAPI(ctx, req, http.MethodGet, "/api/git/status/"+mcpApp(), nil, false); err == nil {
 				status["git"] = r.Body
 			}
 			return mcpText(status), nil, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "app_save", Description: "Commit mcpapp's changes into its Trustant repository (the UI's Save), so the UI and publishing see them."},
+	mcp.AddTool(s, &mcp.Tool{Name: "app_save", Description: "Commit the current app's changes into its Trustant repository (the UI's Save), so the UI and publishing see them."},
 		func(ctx context.Context, req *mcp.CallToolRequest, a mcpSaveArgs) (*mcp.CallToolResult, any, error) {
 			if bad := mcpNotReady(ctx); bad != nil {
 				return bad, nil, nil
@@ -633,25 +652,7 @@ func registerMCPLifecycleTools(s *mcp.Server) {
 			if msg == "" {
 				msg = "Saved from MCP"
 			}
-			r, err := callAPI(ctx, req, http.MethodPost, "/api/git/save", map[string]any{"name": mcpAppName, "message": msg}, false)
-			if err != nil {
-				return nil, nil, err
-			}
-			return apiToolResult(r), nil, nil
-		})
-
-	mcp.AddTool(s, &mcp.Tool{Name: "app_publish", Description: "Publish mcpapp to a production OpenServerless. Requires a valid Trustant license covering the apihost; missing settings come back as needs_config."},
-		func(ctx context.Context, req *mcp.CallToolRequest, a mcpPublishArgs) (*mcp.CallToolResult, any, error) {
-			if bad := mcpNotReady(ctx); bad != nil {
-				return bad, nil, nil
-			}
-			body := map[string]any{"name": mcpAppName}
-			for k, v := range map[string]string{"apihost": a.Apihost, "user": a.User, "password": a.Password} {
-				if v != "" {
-					body[k] = v
-				}
-			}
-			r, err := callAPI(ctx, req, http.MethodPost, "/api/publish/remote", body, true)
+			r, err := callAPI(ctx, req, http.MethodPost, "/api/git/save", map[string]any{"name": mcpApp(), "message": msg}, false)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -779,7 +780,7 @@ func mcpFileResult(ctx context.Context, msg, rel string, deleted, deploy bool) *
 }
 
 func registerMCPFileTools(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{Name: "files_list", Description: "List mcpapp's files and folders with their size (node_modules and .git are skipped)."},
+	mcp.AddTool(s, &mcp.Tool{Name: "files_list", Description: "List the current app's files and folders with their size (node_modules and .git are skipped)."},
 		func(ctx context.Context, req *mcp.CallToolRequest, a mcpListArgs) (*mcp.CallToolResult, any, error) {
 			if bad := mcpNotReady(ctx); bad != nil {
 				return bad, nil, nil
@@ -828,7 +829,7 @@ func registerMCPFileTools(s *mcp.Server) {
 			return mcpText(map[string]any{"files": files, "truncated": truncated}), nil, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "files_read", Description: "Read a file of mcpapp: text by lines (offset/limit), a binary file as base64 (1 MB max)."},
+	mcp.AddTool(s, &mcp.Tool{Name: "files_read", Description: "Read a file of the current app: text by lines (offset/limit), a binary file as base64 (1 MB max)."},
 		func(ctx context.Context, req *mcp.CallToolRequest, a mcpReadArgs) (*mcp.CallToolResult, any, error) {
 			if bad := mcpNotReady(ctx); bad != nil {
 				return bad, nil, nil
@@ -872,7 +873,7 @@ func registerMCPFileTools(s *mcp.Server) {
 			return mcpText(strings.Join(lines[from:to], "")), nil, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "files_write", Description: "Create or overwrite a file of mcpapp (5 MB max). A file under packages/ is a function: it is deployed at once and the result gives its URL (deploy:false skips it). Generated files (.mcp.json, .env*, CLAUDE.md, ...), .git, .trustant and node_modules are read-only; in AGENTS.md and .gitignore the Trustant-managed block is always preserved."},
+	mcp.AddTool(s, &mcp.Tool{Name: "files_write", Description: "Create or overwrite a file of the current app (5 MB max). A file under packages/ is a function: it is deployed at once and the result gives its URL (deploy:false skips it). Generated files (.mcp.json, .env*, CLAUDE.md, ...), .git, .trustant and node_modules are read-only; in AGENTS.md and .gitignore the Trustant-managed block is always preserved."},
 		func(ctx context.Context, req *mcp.CallToolRequest, a mcpWriteArgs) (*mcp.CallToolResult, any, error) {
 			if bad := mcpNotReady(ctx); bad != nil {
 				return bad, nil, nil
@@ -918,7 +919,7 @@ func registerMCPFileTools(s *mcp.Server) {
 			return mcpFileResult(ctx, fmt.Sprintf("wrote %s (%d bytes)", a.Path, len(content)), a.Path, false, deploy), nil, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "files_delete", Description: "Delete a file (or, with recursive, a folder) of mcpapp. Deleting a whole function undeploys it; deleting one file of a multi-file function redeploys it."},
+	mcp.AddTool(s, &mcp.Tool{Name: "files_delete", Description: "Delete a file (or, with recursive, a folder) of the current app. Deleting a whole function undeploys it; deleting one file of a multi-file function redeploys it."},
 		func(ctx context.Context, req *mcp.CallToolRequest, a mcpDeleteArgs) (*mcp.CallToolResult, any, error) {
 			if bad := mcpNotReady(ctx); bad != nil {
 				return bad, nil, nil
@@ -946,7 +947,7 @@ func registerMCPFileTools(s *mcp.Server) {
 			return mcpFileResult(ctx, "deleted "+a.Path, a.Path, true, true), nil, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "files_search", Description: "Search mcpapp's text files; returns path:line: text matches (max 200)."},
+	mcp.AddTool(s, &mcp.Tool{Name: "files_search", Description: "Search the current app's text files; returns path:line: text matches (max 200)."},
 		func(ctx context.Context, req *mcp.CallToolRequest, a mcpSearchArgs) (*mcp.CallToolResult, any, error) {
 			if bad := mcpNotReady(ctx); bad != nil {
 				return bad, nil, nil
@@ -1049,7 +1050,7 @@ func registerMCPResources(s *mcp.Server) {
 			})
 	}
 
-	s.AddResource(&mcp.Resource{URI: "trustant://app/agents", Name: "app-agents-md", Description: "mcpapp's AGENTS.md (managed block plus app-local notes).", MIMEType: "text/markdown"},
+	s.AddResource(&mcp.Resource{URI: "trustant://app/agents", Name: "app-agents-md", Description: "the current app's AGENTS.md (managed block plus app-local notes).", MIMEType: "text/markdown"},
 		func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 			data, err := os.ReadFile(filepath.Join(mcpAppRoot(), "AGENTS.md"))
 			if err != nil {
@@ -1058,7 +1059,7 @@ func registerMCPResources(s *mcp.Server) {
 			return markdownResource("trustant://app/agents", string(data)), nil
 		})
 
-	s.AddResourceTemplate(&mcp.ResourceTemplate{URITemplate: "trustant://app/skills/{name}", Name: "app-skill", Description: "A skill of mcpapp (.agents/skills/<name>/SKILL.md). List them with files_list path=.agents/skills.", MIMEType: "text/markdown"},
+	s.AddResourceTemplate(&mcp.ResourceTemplate{URITemplate: "trustant://app/skills/{name}", Name: "app-skill", Description: "A skill of the current app (.agents/skills/<name>/SKILL.md). List them with files_list path=.agents/skills.", MIMEType: "text/markdown"},
 		func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 			uri := req.Params.URI
 			name := strings.TrimPrefix(uri, "trustant://app/skills/")

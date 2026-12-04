@@ -64,9 +64,12 @@ func mcpTestEnv(t *testing.T) (app string, appDir string) {
 	WorkspaceDir = filepath.Join(root, "workspace")
 	WorkbenchDir = filepath.Join(root, "workbench")
 	t.Cleanup(func() { WorkspaceDir, WorkbenchDir = savedWS, savedWB })
-	app = mcpAppName
+	app = mcpLegacyApp
+	savedCurrent := mcpCurrent
+	mcpCurrent = &mcpCurrentApp{name: app, loaded: true}
+	t.Cleanup(func() { mcpCurrent = savedCurrent })
 	appDir = mcpAppRoot()
-	for _, d := range []string{WorkspaceDir, appDir} {
+	for _, d := range []string{WorkspaceDir, filepath.Join(WorkspaceDir, "workspace", app), appDir} {
 		if err := os.MkdirAll(d, 0755); err != nil {
 			t.Fatal(err)
 		}
@@ -90,6 +93,9 @@ func mcpTestEnv(t *testing.T) (app string, appDir string) {
 	savedAPI := mcpAPIHandler
 	mcpAPIHandler = mux
 	t.Cleanup(func() { mcpAPIHandler = savedAPI })
+	// Registered last, so it runs first: no init run or proxy restart started
+	// by the test reads the globals the cleanups above restore.
+	t.Cleanup(func() { mcpInit.runs.Wait(); mcpProxies.syncs.Wait() })
 	return app, appDir
 }
 
@@ -239,15 +245,15 @@ func TestMCPToolsResourcesAndFiles(t *testing.T) {
 		}
 		tools[tool.Name] = true
 	}
-	for _, want := range []string{"app_status", "app_save", "app_publish", "app_show", "action_deploy", "action_list",
-		"action_invoke", "files_list", "files_read", "files_write", "files_delete", "files_search"} {
+	for _, want := range []string{"app_status", "app_save", "app_publish", "publish_status", "app_show", "action_deploy", "action_list",
+		"action_invoke", "files_list", "files_read", "files_write", "files_delete", "files_search", "apps_list", "app_select", "app_create"} {
 		if !tools[want] {
 			t.Errorf("missing tool %s", want)
 		}
 	}
-	for _, gone := range []string{"apps_list", "app_create", "app_launch", "app_stop", "app_view", "app_logs", "ui_location"} {
+	for _, gone := range []string{"app_launch", "app_stop", "app_view", "app_logs", "ui_location"} {
 		if tools[gone] {
-			t.Errorf("tool %s must not exist: the MCP server works on mcpapp only", gone)
+			t.Errorf("tool %s must not exist: the MCP server starts no runtime", gone)
 		}
 	}
 

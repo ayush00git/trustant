@@ -141,7 +141,7 @@ func (b *bridge) newServer(instructions string) {
 			SubscribeHandler: b.subscribe, UnsubscribeHandler: b.unsubscribe})
 	b.server.AddTool(&mcp.Tool{
 		Name:        statusTool,
-		Description: "Whether the Trustant VM is available (and what to do if not), and the state of the mcpapp initialization.",
+		Description: "Whether the Trustant VM is available (and what to do if not), and the state of the current app's initialization (no_app: call apps_list).",
 		InputSchema: map[string]any{"type": "object"},
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, b.status)
@@ -329,7 +329,7 @@ func (b *bridge) maintain(ctx context.Context) {
 	}
 }
 
-// startInit asks Trustant, once per process, to prepare mcpapp (POST
+// startInit asks Trustant, once per process, to prepare the current app (POST
 // /api/v1/init). It is repeated only until Trustant takes it.
 func (b *bridge) startInit(ctx context.Context) {
 	if b.initialized || b.live() == nil {
@@ -341,7 +341,7 @@ func (b *bridge) startInit(ctx context.Context) {
 	}
 	b.initialized = true
 	if code >= 400 {
-		log.Printf("this Trustant cannot initialize mcpapp (HTTP %d)", code)
+		log.Printf("this Trustant cannot initialize the current app (HTTP %d)", code)
 	}
 }
 

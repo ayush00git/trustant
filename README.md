@@ -220,7 +220,7 @@ inside the VM to re-verify the toolchain).
 
 ### Connect an agent (MCP)
 
-Trustant is also an MCP server at `/mcp`: Claude Code, Claude Desktop or Codex build one app, `mcpapp`, in your Trustant. No TruACP, Pi or Vite runs for it: the agent edits the files, every function it writes is deployed at once (`ops ide deploy packages/<pkg>/<name>`), and the `app_show` tool shows the frontend inside the agent as an MCP App (one bundled page, full screen), whose calls to `/api/my/...` reach the deployed functions through Trustant. The app's own MCP servers (`postgres__*`, `s3__*`, ...) are available too. Agents launch `trumcp` ([cmd/trumcp](cmd/trumcp/)) on your machine, outside the VM:
+Trustant is also an MCP server at `/mcp`: Claude Code, Claude Desktop or Codex build your Trustant apps, one at a time: the `apps_list` tool shows a view where you choose the app or create a new one from a starter or a template, and `app_publish` shows a view where you install the license, create the app on your licensed host (or enter an apihost) and publish it — the license, token and password are typed there, never in the conversation. No TruACP, Pi or Vite runs for it: the agent edits the files, every function it writes is deployed at once (`ops ide deploy packages/<pkg>/<name>`), and the `app_show` tool shows the frontend inside the agent as an MCP App (one bundled page, full screen), whose calls to `/api/my/...` reach the deployed functions through Trustant. The app's own MCP servers (`postgres__*`, `s3__*`, ...) are available too. Agents launch `trumcp` ([cmd/trumcp](cmd/trumcp/)) on your machine, outside the VM:
 
 ```bash
 trumcp --all            # register in Claude Code, Claude Desktop and Codex (or pick: -c, -d, -x)
@@ -230,7 +230,7 @@ trumcp --clean          # deregister (all, or only the ones given)
 ./util/mcptest.sh -u    # deregister (all, or with -c, -d, -x)
 ```
 
-`trumcp` finds the VM from `current.ip`, connects to port 80 (`--port 8910` in development), manages the bearer token (`token.mcp` next to `current.ip`; no agent config holds it), and reports clearly when the VM is not available. On its first connection Trustant prepares `mcpapp` (created from the default starter the first time). See [spec/22-mcpserver.md](spec/22-mcpserver.md).
+`trumcp` finds the VM from `current.ip`, connects to port 80 (`--port 8910` in development), manages the bearer token (`token.mcp` next to `current.ip`; no agent config holds it), and reports clearly when the VM is not available. On its first connection Trustant prepares the current app (an existing `mcpapp` is current until you choose another). See [spec/22-mcpserver.md](spec/22-mcpserver.md).
 
 ## Environment (`main/.env`)
 
@@ -298,7 +298,7 @@ All endpoints are JSON under `/api/*`, registered in [main.go](main/main.go):
 | `/api/credits`, `/api/topup` | credits.go | Credits & top-up (ai-proxy) |
 | `/api/sshkey` | — | SSH key handling |
 | `/api/redeploy`, `/api/activations/poll` | — | Deploy & activation polling |
-| `/mcp`, `GET/PUT /api/v1/token`, `GET/POST /api/v1/init` | mcpserver.go, mcpinit.go | MCP entry point for external agents (bearer token), working on `mcpapp` |
+| `/mcp`, `GET/PUT /api/v1/token`, `GET/POST /api/v1/init` | mcpserver.go, mcpinit.go | MCP entry point for external agents (bearer token), working on the current app (`mcp.current_app`) |
 
 ### Publishing authorization
 

@@ -798,6 +798,8 @@ break a consumer until the next refresh.
 
 ## Current app tracking
 
+The `mcp.current_app` field in the workspace `trustant.json` is the app the MCP server works on, chosen in its apps view; it is independent of `current` (see [22-mcpserver.md](22-mcpserver.md#3a-the-current-app-and-the-apps-view-mcpappsgo-mcpview-appshtml)).
+
 The `current` field in the workspace `trustant.json` stores the name of the currently launched app. It is set when an app is launched (`writeCurrentApp`) and cleared when the launch is stopped (`removeCurrentFile`). The `workbench/current` file is also maintained for backward compatibility.
 
 ## TruServerless CLI card

@@ -1,8 +1,8 @@
-# 22 — MCP server (`mcpapp`)
+# 22 — MCP server (the current app)
 
-An external agent (Claude Code, Claude Desktop, Codex) builds **one OpenServerless app, `mcpapp`**, through an MCP server in Trustant. The agent is the coding assistant, so Trustant starts **no TruACP, no Pi and no Vite dev server** for it. It writes files. Every function it writes is deployed on its own. The frontend is bundled into one HTML page and shown inside the agent as an **MCP App**, with `fetch` turned into tool calls.
+An external agent (Claude Code, Claude Desktop, Codex) builds **one OpenServerless app at a time, the current app**, through an MCP server in Trustant. The user chooses it, or creates it from a starter or a template, in an MCP App view (§3a), and publishes it from another view (§7a). The agent is the coding assistant, so Trustant starts **no TruACP, no Pi and no Vite dev server** for it. It writes files. Every function it writes is deployed on its own. The frontend is bundled into one HTML page and shown inside the agent as an **MCP App**, with `fetch` turned into tool calls.
 
-Issue #266. Code: `main/mcpserver.go` (endpoint, token, file and lifecycle tools, resources), `main/mcpinit.go`, `main/mcpdeploy.go`, `main/mcpapp.go` (+ `mcpapp-shim.js`, `mcpapp-vite.config.mjs`), `main/mcpproxy*.go`, `cmd/trumcp/`, `util/mcptest.sh`.
+Issues #266 and #268. Code: `main/mcpapps.go` (current app, app list view), `main/mcppublish.go` (publish view), `main/mcpview-*.html` + `mcpview-bridge.js`, `main/mcpserver.go` (endpoint, token, file and lifecycle tools, resources), `main/mcpinit.go`, `main/mcpdeploy.go`, `main/mcpapp.go` (+ `mcpapp-shim.js`, `mcpapp-vite.config.mjs`), `main/mcpproxy*.go`, `cmd/trumcp/`, `util/mcptest.sh`.
 
 ## 1. Transport and token
 
@@ -55,14 +55,14 @@ The agents launch it over stdio on the host. It is pure Go (darwin, linux, windo
 
 ## 3. Startup: `/api/v1/init` (`mcpinit.go`)
 
-The MCP server always works on the app `mcpapp`. That app is independent of the one open in the UI (`WORKBENCH_DIR/current`), and the UI never stops it.
+The MCP server works on the **current app** (§3a). It is independent of the one open in the UI (`WORKBENCH_DIR/current`), and the UI never stops it. Below, "the app" is the current app.
 
-`POST /api/v1/init` answers 202 and runs the steps below in the background; a concurrent call joins the run in progress. `GET` returns `{state, message, error}`, where `state` is `idle`, `creating`, `initializing`, `ready` or `failed`. Tools wait up to 10 minutes for `ready`, then return the error. Every step is idempotent:
+`POST /api/v1/init` answers 202 and runs the steps below in the background for the current app; a concurrent call joins the run in progress. `GET` returns `{state, app, message, error}`, where `state` is `no_app`, `idle`, `initializing`, `ready` or `failed`. Tools wait up to 10 minutes for `ready`, then return the error. Every step is idempotent:
 
-1. **Create.** If `$WORKSPACE_DIR/workspace/mcpapp` is missing, create it from `trustable-ai/trureact` (templates `trustable-ai/trureact-templates`), as `POST /api/repo` does.
-2. **Check out.** If `$WORKBENCH_DIR/mcpapp` is missing, clone it. Then apply the managed `.gitignore`, the `AGENTS.md`/`CLAUDE.md` links and the skills, as a launch does.
+1. **Exists.** Init **never creates** an app. If `$WORKSPACE_DIR/workspace/<app>` is missing (deleted in the UI), init fails: "the app <app> no longer exists in Trustant: call apps_list to choose another one".
+2. **Check out.** If `$WORKBENCH_DIR/<app>` is missing, clone it. Then apply the managed `.gitignore`, the `AGENTS.md`/`CLAUDE.md` links and the skills, as a launch does.
 3. **Environment.** Regenerate `.env`/`.env.production` and resolve imports and `.env.shared`. An unresolved required variable makes init fail, naming the variable.
-4. **Account.** Make sure the OpenWhisk user `mcpapp` exists, then run `ops ide login` in the workbench. Remember mcpapp's `AUTH` (from `~/.wskprops`): every `ops` call of mcpapp gets it as `AUTH_CHECK` in its environment, so `ops ide deploy` refuses to deploy as another user. It is not written to `.env`, which init and launch regenerate.
+4. **Account.** Make sure the app's OpenWhisk user exists, then run `ops ide login` in the workbench. Remember the app's `AUTH` (from `~/.wskprops`): every `ops` call of the app gets it as `AUTH_CHECK` in its environment, so `ops ide deploy` refuses to deploy as another user. It is not written to `.env`, which init and launch regenerate.
 5. **Tools.** Generate `.mcp.json`, `AGENTS.md`, the contract and the agent links (as a launch does), then run `npm install` when `node_modules/.package-lock.json` is missing or older than `package.json` or `package-lock.json`. The app's MCP servers start once init is `ready` (§6.5). The CLI wrappers a launch writes for Pi (`rclone`, `psql`, `redis-cli`) are not written: they are global and serve the in-VM agent only.
 6. **Deploy.** If `packages/` holds actions, run `ops ide deploy --packages` once.
 
@@ -73,17 +73,39 @@ Init does **not**:
 - touch ports 4096 or 5173;
 - write a pgid file or `current`.
 
-The launch steps it needs are factored out of `handleLaunchGet` into functions the full launch shares: `prepareWorkbench`, `ensureAppAccount`, `opsIDELogin`, `generateLaunchProjectFiles` (`launch.go`). `/api/repo` (create) runs before the lifecycle lock, since it may take it; every later step and every `ops` call holds it, because `ops` login state is global.
+The launch steps it needs are factored out of `handleLaunchGet` into functions the full launch shares: `prepareWorkbench`, `ensureAppAccount`, `opsIDELogin`, `generateLaunchProjectFiles` (`launch.go`). `/api/repo` (create, from `app_create`) runs before the lifecycle lock, since it may take it; every init step and every `ops` call holds it, because `ops` login state is global.
 
-**Sharing `ops` with the UI.** Before an mcpapp `ops` call, if `~/.wskprops` holds another `AUTH` (the UI launched another app meanwhile), mcpapp logs in again first; afterwards the login of the app open in the UI (`WORKBENCH_DIR/current`) is restored, as `refreshSharedPool` does. Init restores it too. A watcher deploy of the UI's app that runs in that window could still use mcpapp's login; that window is a few seconds.
+**Sharing `ops` with the UI.** Before an `ops` call of the app, if `~/.wskprops` holds another `AUTH` (the UI launched another app meanwhile), the app logs in again first; afterwards the login of the app open in the UI (`WORKBENCH_DIR/current`) is restored, as `refreshSharedPool` does. Init restores it too. A watcher deploy of the UI's app that runs in that window could still use the MCP app's login; that window is a few seconds.
 
-**Tools wait for init.** Every tool except `app_status`, `app_version`, `app_bundle` and `app_fetch` waits for `ready` (§3). An idle or failed init is started again by the next tool call, so fixing the cause (e.g. setting a variable in the UI) is enough. `app_version` and `app_bundle` never wait: the view polls them.
+**Tools wait for init.** Every tool except `app_status`, `app_version`, `app_bundle`, `app_fetch`, the app tools of §3a and the publish view's tools of §7a waits for `ready` (§3). With no current app they answer `No current app: call apps_list to choose one or create a new one.` at once. An idle or failed init is started again by the next tool call, so fixing the cause (e.g. setting a variable in the UI) is enough. `app_version` and `app_bundle` never wait: the view polls them.
 
-The UI lists `mcpapp` like any other app, and launching it there does the normal full launch.
+The UI lists the app like any other, and launching it there does the normal full launch.
+
+## 3a. The current app and the apps view (`mcpapps.go`, `mcpview-apps.html`)
+
+- **Persisted** in the workspace `trustant.json` as `mcp.current_app`, and read back at startup when that app still exists.
+- **Migration.** When `mcp.current_app` is unset (or names a deleted app) and an app `mcpapp` exists (#266 created it by itself), it is the current app. Otherwise there is none (`no_app`).
+- **Switching** (`app_select`, or creating one): persist the name, reset init (a generation counter makes a run still going for the previous app no longer count), forget the deploy login, let the proxies follow (§6.5: the previous app's `<server>__<tool>` disappear, `list_changed`), start init for the new app, and tell the app view (`notifications/resources/updated`).
+
+| Tool / resource | Visible to | Does |
+|---|---|---|
+| `apps_list` | model, app | `_meta.ui.resourceUri = ui://trustant/apps.html`. `{apps: [{name, repo, current, production_url}], current, note?}` from `GET /api/repo` |
+| `app_select {name}` | model, app | makes an existing app current; `{current, init}` (does not wait for init) |
+| `app_create {name, starter?, template?}` | model, app | validates the name (`^[a-zA-Z][a-zA-Z0-9]{5,19}$`, not taken), resolves `starter` (name or repo) to `{name, repo, templates}` or `template` (name, title or repo of a catalog application) to `{name, repo}` from the starter index, as the Add App dialog sends them; neither means `trustable-ai/trureact` with its templates; both is an error. `POST /api/repo` in process, then selects it. Returns `{created, repo, current, warning?, missing_env?, note?}` |
+| `apps_catalog` | app | `{starters, templates: [{group, applications}], ui_url, warning?}` from `/api/starters` |
+| `ui://trustant/apps.html` | — | the view, with the bridge inlined and the same CSP `_meta` as the app view |
+
+The view (plain HTML/JS; `mcpview-bridge.js` does the `ui/*` handshake in inline mode, tool calls, `ui/message`, `ui/open-link` and size reports):
+
+- lists the apps with a **Use** button (the current one is marked), and a **New application** button;
+- with **no apps** it opens the form directly;
+- the form follows `applist.html` ([1-applist.md](1-applist.md) "Adding an application"): the **New application** / **From a template** switch (hidden when the index has no applications), the starter radio list, the group tabs and application cards, the name with the same rule and messages, prefilled from the chosen starter or template and made unique;
+- "Lovable project repo" and "My Application Starter" are not offered: a link opens the Trustant UI for them;
+- after a create or a switch it sends `ui/message` to the agent ("I chose / created <name> … Continue working on it."). `missing_env` is shown and passed on: init fails naming the variables until they are set in the UI.
 
 ## 4. File tools
 
-All paths are relative to `$WORKBENCH_DIR/mcpapp` and stay inside it:
+All paths are relative to `$WORKBENCH_DIR/<current app>` (symlinks resolved) and stay inside it:
 - no `..` and no absolute paths;
 - symlinks must resolve inside the workbench;
 - writes also resolve the deepest existing ancestor.
@@ -173,7 +195,7 @@ The shim is a classic script and does nothing outside an iframe.
   - `document.open` removes the page's listeners, so the new shim attaches them again (`__trustant.attach`).
   - If the reload fails, a banner tells the user to ask the agent to run `app_show`.
 - **`app_fetch {method, path, headers, body}`** replaces the app's Vite proxy, with no Vite running.
-  - `/api/my/...` goes to `OPS_HOST`, or `OPSDEV_HOST` when that is unset, both read from the workbench `.env`. Neither is normally there (`ops ide devel` exports them to Vite), so the default is what `ops ide login` computes for `OPSDEV_HOST`: `<scheme>://<OPS_USER or mcpapp>.<host of OPS_APIHOST>`, e.g. `http://mcpapp.miniops.me`. It does not depend on the global `~/.ops` state. The `Host` header is set to the target's own host (Vite's `changeOrigin`).
+  - `/api/my/...` goes to `OPS_HOST`, or `OPSDEV_HOST` when that is unset, both read from the workbench `.env`. Neither is normally there (`ops ide devel` exports them to Vite), so the default is what `ops ide login` computes for `OPSDEV_HOST`: `<scheme>://<OPS_USER or the app name>.<host of OPS_APIHOST>`, e.g. `http://mcpapp.miniops.me`. It does not depend on the global `~/.ops` state. The `Host` header is set to the target's own host (Vite's `changeOrigin`).
   - Any other path → 404 `not an API path`. The path must start with a single `/`.
   - Hop-by-hop headers, `Host`, `Content-Length` and `Accept-Encoding` are dropped.
   - Limits: 60 s, 10 MiB request body, 8 MiB response.
@@ -181,7 +203,7 @@ The shim is a classic script and does nothing outside an iframe.
 
 ### 6.5 The app's own MCP servers (`mcpproxy*.go`)
 
-The servers listed in the private launch config (`~/.config/trustant/runtime/mcpapp/mcp.json`) are re-exposed: postgres, redis, milvus, mongodb, s3, openserverless and others.
+The servers listed in the private launch config (`~/.config/trustant/runtime/<app>/mcp.json`) are re-exposed: postgres, redis, milvus, mongodb, s3, openserverless and others.
 
 - **Starting.** Trustant starts each one as an MCP client: over stdio in the workbench with the app's env, or over Streamable HTTP.
   - Each runs in its own process group, killed as a group; on Linux also with `Pdeathsig`.
@@ -196,13 +218,37 @@ The servers listed in the private launch config (`~/.config/trustant/runtime/mcp
 
 - **`app_status`**: init state, apihost and `OPS_HOST`, the actions with their deploy state, the bundle `{version, stale, error?}`, the state of the MCP servers, and git status.
 - **`app_save {message}`**: commit in the workbench and push to the workspace bare repo.
-- **`app_publish`**: calls `/api/publish/remote` (license-gated).
+- **`app_publish`**: opens the publish view (§7a). It takes no arguments.
 
-These call the existing `/api` handlers in process (`callAPI`, against `http.DefaultServeMux`; SSE becomes progress notifications plus the final result). An HTTP status ≥ 400, or an `error` key in the JSON, marks the result as an error. The license prefixes are passed through verbatim.
+`app_status` and `app_save` call the existing `/api` handlers in process (`callAPI`, against `http.DefaultServeMux`; SSE becomes progress notifications plus the final result). An HTTP status ≥ 400, or an `error` key in the JSON, marks the result as an error. The license prefixes are passed through verbatim.
+
+## 7a. Publishing (`mcppublish.go`, `mcpview-publish.html`)
+
+**Secrets never pass through the model.** The license, the provisioning token and the production password are typed in the view and reach app-only tools only. No model-visible tool takes one (a test checks every model-visible input schema for `password`, `token` and `license`), and no result carries one.
+
+| Tool / resource | Visible to | Does |
+|---|---|---|
+| `app_publish` | model | `_meta.ui.resourceUri = ui://trustant/publish.html`; waits for init; returns the current state (license validity, production target without password) and "the user completes publishing in the view" |
+| `publish_status` | model | the last job: `{app, kind, state: none\|running\|done\|failed, stage, total, message, result?, error?, production_url?}` |
+| `publish_state` | app | `{app, license: {present, valid, reason, sub, exp, hosts, license_host}, provisioning_token_set, production: {apihost, user, password_set, configured, url}, job}` |
+| `license_set {license}` | app | `POST /api/license`; an invalid license is the tool error (`Invalid license: …`) |
+| `publish_provision {token?}` | app | starts a job: `POST /api/publish/provision {name, token?}` (streamed) |
+| `publish_run {apihost?, user?, password?}` | app | starts a job: waits for init, then `POST /api/publish/remote` (streamed) |
+| `publish_progress` | app | the job with its last 60 output lines (polled every second by the view) |
+
+**Jobs.** One provision or publish runs at a time (another is refused), detached from the tool call, 30-minute limit. The SSE progress and output events of the handler update the job (`callAPIHooked`). The terminal payload is kept without `password`, `token`, `provisioning_token`, `license` and `output`; its `error` (with the `License required:` / `Host not licensed:` prefixes intact) fails the job.
+
+**The view** walks the gates of [6-publish.md](6-publish.md):
+
+1. **License.** Valid: shows subject, expiry and hosts. Missing or invalid: shows the reason and a field for `lic_…` → `license_set`.
+2. **Production target** (once the license is valid). Configured: shows apihost, user and URL, with **Change**. Otherwise, with a `license_host`: **Create App on <host>** → `publish_provision`. With no stored token, or on `needs_token`, it shows the applist token text ("Please add your provisioning Token for <host>. …") and a field, then retries with the token; `token_invalid` adds "The token was rejected by <host>." `exists` shows "The user <user> already exists on <host>. Publishing will override the existing app." Always available: apihost / user / password fields (the `needs_config` form).
+3. **Publish** → `publish_run` (with the typed fields, if any): progress bar, stage message, output, then the message and production URL, and `ui/message` to the agent ("I published <app> to <url>"). A license error goes back to step 1; `needs_config` opens the fields; `pending_imports` says to publish once from the Trustant UI, which has the import popup.
 
 ## 8. Instructions and resources
 
 - **Instructions.** The `initialize` result carries short instructions:
+  - there is one current app: `apps_list` when there is none or the user wants another;
+  - `app_publish` opens the publish view; never ask for a license, token or password in the conversation;
   - `packages/` holds the functions and `src/` the frontend;
   - writing a function deploys it, at its URL;
   - call `app_show` after frontend changes;
@@ -216,6 +262,7 @@ These call the existing `/api` handlers in process (`callAPI`, against `http.Def
 ## 9. Out of scope
 
 - TruACP, Pi and Vite for MCP;
-- choosing among the apps: it is always `mcpapp`;
+- deleting apps, importing a Lovable project or creating from a custom starter repository (the Trustant UI does these);
+- git push and the import popup of a publish with `pending_imports`;
 - a browser proxy, UI location tracking, or a split view;
 - screenshots or a browser runtime in the VM.

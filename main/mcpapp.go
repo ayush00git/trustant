@@ -16,7 +16,7 @@
 package main
 
 // The frontend as an MCP App (spec/22-mcpserver.md §6): app_show bundles
-// mcpapp's frontend into one HTML file, served as the ui:// resource an MCP App
+// the current app's frontend into one HTML file, served as the ui:// resource an MCP App
 // host (Claude) renders; the injected shim routes the app's fetch() through
 // app_fetch, which calls the deployed functions directly (no Vite), and
 // reloads the view when the bundle version changes.
@@ -225,8 +225,8 @@ func (b *appBundler) watch() {
 				return
 			}
 			cur := b.snapshot()
-			app := mcpAppName
-			if cur == nil || cur.App != app || mcpInit.snapshot().State != "ready" {
+			app := mcpApp()
+			if app == "" || cur == nil || cur.App != app || mcpInit.snapshot().State != "ready" {
 				continue // nothing shown yet
 			}
 			if stale, newest := b.stale(app); stale && time.Since(newest) >= settle {
@@ -663,7 +663,7 @@ func bundleStatus(app string) map[string]any {
 func registerMCPAppTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "app_show",
-		Description: "Show mcpapp's frontend to the user as an MCP App (full screen). Builds the frontend into one HTML file " +
+		Description: "Show the current app's frontend to the user as an MCP App (full screen). Builds the frontend into one HTML file " +
 			"(vite build, everything inlined); the page's fetch() calls to /api/my/... reach the deployed functions through the app_fetch tool. " +
 			"Call it again after every change to the frontend (sources, package.json, dependencies) to show the new version. " +
 			"Returns the bundle version and size, or the build error.",
@@ -672,7 +672,7 @@ func registerMCPAppTools(s *mcp.Server) {
 		if bad := mcpNotReady(ctx); bad != nil {
 			return bad, nil, nil
 		}
-		app := mcpAppName
+		app := mcpApp()
 		b := mcpBundle.ensure(ctx, app)
 		if b.Version == "" {
 			return mcpError("building %s failed:\n%s", app, b.Err), nil, nil
@@ -690,10 +690,10 @@ func registerMCPAppTools(s *mcp.Server) {
 		return mcpText(out), nil, nil
 	})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "app_version", Description: "Version of mcpapp's bundle (for the app view's live reload).", Meta: appOnly()},
+	mcp.AddTool(s, &mcp.Tool{Name: "app_version", Description: "Version of the current app's bundle (for the app view's live reload).", Meta: appOnly()},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
 			// Polled every 2 s by the view: never waits for init.
-			app := mcpAppName
+			app := mcpApp()
 			if mcpInit.snapshot().State != "ready" {
 				return structuredResult(map[string]any{"app": app, "version": "", "stale": true}), nil, nil
 			}
@@ -703,9 +703,9 @@ func registerMCPAppTools(s *mcp.Server) {
 			return structuredResult(out), nil, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "app_bundle", Description: "mcpapp's bundled page (for the app view's live reload).", Meta: appOnly()},
+	mcp.AddTool(s, &mcp.Tool{Name: "app_bundle", Description: "the current app's bundled page (for the app view's live reload).", Meta: appOnly()},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
-			app := mcpAppName
+			app := mcpApp()
 			cur := mcpBundle.snapshot()
 			if cur == nil || cur.App != app || cur.Version == "" {
 				return mcpError("no bundle for %s: call app_show", app), nil, nil
@@ -713,7 +713,7 @@ func registerMCPAppTools(s *mcp.Server) {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(cur.HTML)}}}, nil, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "app_fetch", Description: "Send an HTTP request of the app view to mcpapp's deployed functions, /api/my/... only (its fetch() replacement).", Meta: appOnly()},
+	mcp.AddTool(s, &mcp.Tool{Name: "app_fetch", Description: "Send an HTTP request of the app view to the current app's deployed functions, /api/my/... only (its fetch() replacement).", Meta: appOnly()},
 		func(ctx context.Context, req *mcp.CallToolRequest, a mcpFetchArgs) (*mcp.CallToolResult, any, error) {
 			out, err := appFetch(ctx, a)
 			if err != nil {
@@ -723,15 +723,18 @@ func registerMCPAppTools(s *mcp.Server) {
 		})
 
 	s.AddResource(&mcp.Resource{URI: mcpAppURI, Name: "app-view", Title: "Trustant app",
-		Description: "mcpapp's frontend as one HTML page (MCP App view of app_show).", MIMEType: mcpAppMIME, Meta: mcpAppMeta()},
+		Description: "the current app's frontend as one HTML page (MCP App view of app_show).", MIMEType: mcpAppMIME, Meta: mcpAppMeta()},
 		func(ctx context.Context, _ *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 			var page []byte
-			if st := mcpInit.snapshot(); st.State != "ready" {
-				page = placeholderPage(mcpAppName + " is not ready yet (" + st.State + "): the view reloads by itself.")
-			} else if b := mcpBundle.ensure(ctx, mcpAppName); b.Version != "" {
+			app := mcpApp()
+			if st := mcpInit.snapshot(); st.State == "no_app" {
+				page = placeholderPage("No app is chosen yet: ask the agent to call apps_list. The view reloads by itself.")
+			} else if st.State != "ready" {
+				page = placeholderPage(app + " is not ready yet (" + st.State + "): the view reloads by itself.")
+			} else if b := mcpBundle.ensure(ctx, app); b.Version != "" {
 				page = b.HTML
 			} else {
-				page = placeholderPage("Building " + mcpAppName + " failed: " + b.Err)
+				page = placeholderPage("Building " + app + " failed: " + b.Err)
 			}
 			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: mcpAppURI, MIMEType: mcpAppMIME, Text: string(page), Meta: mcpAppMeta()}}}, nil
 		})

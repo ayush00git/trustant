@@ -16,7 +16,7 @@
 package main
 
 // mcpdeploy.go: one function, one deploy (spec/22-mcpserver.md §5). There is
-// no `ops ide devel` watcher for mcpapp, so a files_write under packages/
+// no `ops ide devel` watcher for the current app, so a files_write under packages/
 // deploys that action alone with `ops ide deploy packages/<pkg>/<name>`.
 
 import (
@@ -127,7 +127,7 @@ func listActionsIn(root, pkg string) []string {
 func listActions(root string) []string { return listActionsIn(root, "*") }
 
 // ---------------------------------------------------------------------------
-// Running ops as mcpapp
+// Running ops as the current app
 // ---------------------------------------------------------------------------
 
 type deployRecord struct {
@@ -137,7 +137,7 @@ type deployRecord struct {
 
 type mcpDeployer struct {
 	mu   sync.Mutex // one deploy at a time; guards auth
-	auth string     // mcpapp's AUTH after its login
+	auth string     // the current app's AUTH after its login
 }
 
 var mcpDeploys = &mcpDeployer{}
@@ -162,8 +162,8 @@ func currentOpsAuth() string {
 	return ""
 }
 
-// runOps runs ops in the mcpapp workbench with the app's service env, pinned
-// with AUTH_CHECK to mcpapp's own user so it never deploys into another one.
+// runOps runs ops in the current app's workbench with the app's service env, pinned
+// with AUTH_CHECK to the current app's own user so it never deploys into another one.
 func runOps(ctx context.Context, root, auth string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, mcpOpsCommand, args...)
 	cmd.Dir = root
@@ -180,7 +180,7 @@ func runOps(ctx context.Context, root, auth string, args ...string) (string, err
 	return text, err
 }
 
-// asMCPApp runs fn with ops logged in as mcpapp, holding the lifecycle lock;
+// asMCPApp runs fn with ops logged in as the current app, holding the lifecycle lock;
 // when it had to log in, the login of the app open in the UI is restored.
 func (d *mcpDeployer) asMCPApp(fn func() (string, error)) (string, error) {
 	unlock := lockRuntimeLifecycle("MCP deploy")
@@ -188,7 +188,7 @@ func (d *mcpDeployer) asMCPApp(fn func() (string, error)) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.auth == "" || currentOpsAuth() != d.auth {
-		if err := mcpLoginForApp(mcpAppName, false); err != nil {
+		if err := mcpLoginForApp(mcpApp(), false); err != nil {
 			return "", err
 		}
 		d.auth = currentOpsAuth()
@@ -288,10 +288,10 @@ func actionSourceTime(root, action string) time.Time {
 // The app's OpenServerless host
 // ---------------------------------------------------------------------------
 
-// mcpAppEnv is the workbench .env of mcpapp.
+// mcpAppEnv is the workbench .env of the current app.
 func mcpAppEnv() map[string]string { return parseEnvFile(filepath.Join(mcpAppRoot(), ".env")) }
 
-// opsHost is where /api/my is served for mcpapp, as the app's vite.config.ts
+// opsHost is where /api/my is served for the current app, as the app's vite.config.ts
 // proxies it: OPS_HOST, else OPSDEV_HOST, else what `ops ide login` computes
 // for OPSDEV_HOST: <scheme>://<user>.<host of OPS_APIHOST>.
 func opsHost() (string, error) {
@@ -304,11 +304,11 @@ func opsHost() (string, error) {
 	api := strings.TrimSpace(env["OPS_APIHOST"])
 	u, err := url.Parse(api)
 	if api == "" || err != nil || u.Host == "" {
-		return "", fmt.Errorf("no OPS_APIHOST in %s/.env: is %s initialized?", mcpAppName, mcpAppName)
+		return "", fmt.Errorf("no OPS_APIHOST in %s/.env: is %s initialized?", mcpApp(), mcpApp())
 	}
 	user := strings.TrimSpace(env["OPS_USER"])
 	if user == "" {
-		user = mcpAppName
+		user = mcpApp()
 	}
 	return u.Scheme + "://" + user + "." + u.Host, nil
 }
@@ -367,7 +367,7 @@ func resolveActionArg(arg string) (actionTarget, error) {
 }
 
 func registerMCPActionTools(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{Name: "action_deploy", Description: "Deploy one function (action) of mcpapp, or a whole package, with ops ide deploy. files_write under packages/ already does this; use it after writes with deploy:false."},
+	mcp.AddTool(s, &mcp.Tool{Name: "action_deploy", Description: "Deploy one function (action) of the current app, or a whole package, with ops ide deploy. files_write under packages/ already does this; use it after writes with deploy:false."},
 		func(ctx context.Context, req *mcp.CallToolRequest, a mcpActionArgs) (*mcp.CallToolResult, any, error) {
 			if bad := mcpNotReady(ctx); bad != nil {
 				return bad, nil, nil
@@ -383,7 +383,7 @@ func registerMCPActionTools(s *mcp.Server) {
 			return mcpText(out), nil, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "action_list", Description: "List mcpapp's functions (actions) with their URL, the time of their last deploy and whether the source changed since."},
+	mcp.AddTool(s, &mcp.Tool{Name: "action_list", Description: "List the current app's functions (actions) with their URL, the time of their last deploy and whether the source changed since."},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
 			if bad := mcpNotReady(ctx); bad != nil {
 				return bad, nil, nil
@@ -391,7 +391,7 @@ func registerMCPActionTools(s *mcp.Server) {
 			return mcpText(map[string]any{"actions": actionStatus()}), nil, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "action_invoke", Description: "Call a deployed function of mcpapp over HTTP ($OPS_HOST/api/my/<pkg>/<name>) and return its status and body, to test it without the frontend."},
+	mcp.AddTool(s, &mcp.Tool{Name: "action_invoke", Description: "Call a deployed function of the current app over HTTP ($OPS_HOST/api/my/<pkg>/<name>) and return its status and body, to test it without the frontend."},
 		func(ctx context.Context, req *mcp.CallToolRequest, a mcpInvokeArgs) (*mcp.CallToolResult, any, error) {
 			if bad := mcpNotReady(ctx); bad != nil {
 				return bad, nil, nil

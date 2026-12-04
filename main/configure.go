@@ -147,6 +147,10 @@ type trustantConfig struct {
 	Notebook      *NotebookConfig         `json:"notebook,omitempty"`
 	Apps          map[string]*AppConfig   `json:"apps,omitempty"`
 	Current       string                  `json:"current,omitempty"`
+	// MCP is the MCP entry point's own state: the app it works on, chosen by
+	// the user in the apps view, independent of the UI's Current. See
+	// spec/22-mcpserver.md.
+	MCP *mcpWorkspaceConfig `json:"mcp,omitempty"`
 	// PredefinedEnv is a palette of name/value pairs the user maintains on the
 	// Configure page. It is NEVER applied to an application on its own: the only
 	// path into an app is the "Use predefined values" button in the
