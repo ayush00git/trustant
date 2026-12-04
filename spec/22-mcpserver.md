@@ -89,7 +89,7 @@ The UI lists the app like any other, and launching it there does the normal full
 
 | Tool / resource | Visible to | Does |
 |---|---|---|
-| `apps_list` | model, app | `_meta.ui.resourceUri = ui://trustant/apps.html`. `{apps: [{name, repo, current, production_url}], current, note?}` from `GET /api/repo` |
+| `apps_list` | model, app | `_meta.ui.resourceUri = ui://trustant/apps.html`. `{apps: [{name, repo, current, production_url, invalid?}], current, note?}` from `GET /api/repo`; `invalid` marks a name `namePattern` rejects (an older version created `myapp`): the view disables its Use button and `app_select` refuses it with that reason |
 | `app_select {name}` | model, app | makes an existing app current; `{current, init}` (does not wait for init) |
 | `app_create {name, starter?, template?}` | model, app | validates the name (`^[a-zA-Z][a-zA-Z0-9]{5,19}$`, not taken), resolves `starter` (name or repo) to `{name, repo, templates}` or `template` (name, title or repo of a catalog application) to `{name, repo}` from the starter index, as the Add App dialog sends them; neither means `trustable-ai/trureact` with its templates; both is an error. `POST /api/repo` in process, then selects it. Returns `{created, repo, current, warning?, missing_env?, note?}` |
 | `apps_catalog` | app | `{starters, templates: [{group, applications}], ui_url, warning?}` from `/api/starters` |

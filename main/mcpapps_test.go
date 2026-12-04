@@ -362,3 +362,15 @@ func TestMCPViewsAreServed(t *testing.T) {
 		}
 	}
 }
+
+// TestMCPSelectInvalidName: an app an older version created with a name
+// namePattern now rejects (myapp, #252) is refused with the reason, not as
+// missing.
+func TestMCPSelectInvalidName(t *testing.T) {
+	mcpTestEnv(t)
+	os.MkdirAll(filepath.Join(WorkspaceDir, "workspace", "myapp"), 0755)
+	err := selectMCPApp("myapp")
+	if err == nil || !strings.Contains(err.Error(), "name is not valid") {
+		t.Fatalf("%v", err)
+	}
+}

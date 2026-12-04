@@ -34,6 +34,7 @@
   input[type=text] { font:inherit; width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:7px; }
   .msg { margin-top:8px; font-size:13px; }
   .msg.err { color:var(--err); } .msg.ok { color:var(--ok); }
+  .sub.err { color:var(--err); }
   .actions { display:flex; gap:8px; margin-top:12px; align-items:center; }
   a { color:var(--accent); cursor:pointer; }
   .hidden { display:none !important; }
@@ -111,8 +112,11 @@
       var row = document.createElement("div");
       row.className = "row" + (a.current ? " current" : "");
       row.innerHTML = '<div class="grow"><div class="name">' + esc(a.name) + '</div><div class="sub">' + esc(a.repo) +
-        (a.production_url ? " · published at " + esc(a.production_url) : "") + "</div></div>";
-      if (a.current) {
+        (a.production_url ? " · published at " + esc(a.production_url) : "") +
+        (a.invalid ? '</div><div class="sub err">Cannot be used: ' + esc(a.invalid) : "") + "</div></div>";
+      if (a.invalid) {
+        var off = document.createElement("button"); off.textContent = "Use"; off.disabled = true; row.appendChild(off);
+      } else if (a.current) {
         var tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "Current"; row.appendChild(tag);
       } else {
         var b = document.createElement("button"); b.textContent = "Use";

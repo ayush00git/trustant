@@ -167,6 +167,9 @@ func ensureMCPCurrentApp(ctx context.Context, progress func(state, msg string), 
 // the new one in the background.
 func selectMCPApp(name string) error {
 	if !mcpAppExists(name) {
+		if !namePattern.MatchString(name) {
+			return fmt.Errorf("%q cannot be used: %s", name, invalidNameText)
+		}
 		return fmt.Errorf("there is no app named %q: apps_list shows the apps", name)
 	}
 	if job := mcpPublish.runningJob(); job != "" && name != mcpApp() {
@@ -193,7 +196,12 @@ type mcpAppEntry struct {
 	Repo          string `json:"repo"`
 	Current       bool   `json:"current"`
 	ProductionURL string `json:"production_url,omitempty"`
+	// Invalid says why the app cannot be used: a name an older version
+	// accepted but namePattern rejects, so every /api handler refuses it.
+	Invalid string `json:"invalid,omitempty"`
 }
+
+const invalidNameText = "the name is not valid: app names are 6 to 20 letters or digits, starting with a letter"
 
 // productionURL is <scheme>://<user>.<host of apihost>, as the app list shows.
 func productionURL(apihost, user string) string {
@@ -221,6 +229,9 @@ func listMCPApps(ctx context.Context) ([]mcpAppEntry, error) {
 	for _, a := range apps {
 		out = append(out, mcpAppEntry{Name: a.Name, Repo: a.Repo, Current: a.Name == current,
 			ProductionURL: productionURL(a.ApiHost, a.OpsUser)})
+		if !namePattern.MatchString(a.Name) {
+			out[len(out)-1].Invalid = invalidNameText
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	return out, nil
