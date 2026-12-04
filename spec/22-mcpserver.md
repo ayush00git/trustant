@@ -127,7 +127,7 @@ This uses the MCP Apps extension (`@modelcontextprotocol/ext-apps`, protocol `20
 | Tool / resource | Visible to | Does |
 |---|---|---|
 | `app_show` | model | `_meta.ui.resourceUri` and the legacy `_meta["ui/resourceUri"]` = `ui://trustant/app.html`. Builds when stale; returns `{version, bytes, build_time, warnings?}` or the build error (`isError`) |
-| `ui://trustant/app.html` | — | MIME `text/html;profile=mcp-app`; the current bundle, or a placeholder page |
+| `ui://trustant/app.html` | — | MIME `text/html;profile=mcp-app`; the current bundle, or a placeholder page. `_meta.ui.csp.resourceDomains` = `["data:", "blob:"]` on the resource and its contents: hosts default `img-src`/`font-src` to `'none'` (MCP Inspector 2.x), which would block the inlined images |
 | `app_version` | app | `{version, stale, error?}`; starts a background rebuild when stale |
 | `app_bundle` | app | the page as text, for live reload |
 | `app_fetch` | app | one HTTP request on the app's behalf (§6.4) |

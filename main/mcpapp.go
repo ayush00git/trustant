@@ -633,6 +633,13 @@ func withAppReminder(msg, rel string) string {
 	return msg
 }
 
+// mcpAppMeta declares the view's CSP: everything is inlined, so images, fonts
+// and media arrive as data: (or blob:) URIs. Hosts build img-src/font-src from
+// resourceDomains and default to 'none' without it (MCP Inspector 2.x does).
+func mcpAppMeta() mcp.Meta {
+	return mcp.Meta{"ui": map[string]any{"csp": map[string]any{"resourceDomains": []string{"data:", "blob:"}}}}
+}
+
 func appOnly() mcp.Meta { return mcp.Meta{"ui": map[string]any{"visibility": []string{"app"}}} }
 
 func structuredResult(v map[string]any) *mcp.CallToolResult {
@@ -716,7 +723,7 @@ func registerMCPAppTools(s *mcp.Server) {
 		})
 
 	s.AddResource(&mcp.Resource{URI: mcpAppURI, Name: "app-view", Title: "Trustant app",
-		Description: "mcpapp's frontend as one HTML page (MCP App view of app_show).", MIMEType: mcpAppMIME},
+		Description: "mcpapp's frontend as one HTML page (MCP App view of app_show).", MIMEType: mcpAppMIME, Meta: mcpAppMeta()},
 		func(ctx context.Context, _ *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 			var page []byte
 			if st := mcpInit.snapshot(); st.State != "ready" {
@@ -726,7 +733,7 @@ func registerMCPAppTools(s *mcp.Server) {
 			} else {
 				page = placeholderPage("Building " + mcpAppName + " failed: " + b.Err)
 			}
-			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: mcpAppURI, MIMEType: mcpAppMIME, Text: string(page)}}}, nil
+			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: mcpAppURI, MIMEType: mcpAppMIME, Text: string(page), Meta: mcpAppMeta()}}}, nil
 		})
 }
 
