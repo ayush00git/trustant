@@ -346,6 +346,7 @@ func (m *mcpProxyManager) loadCache() map[string][]cachedMCPTool {
 		log.Printf("[mcp proxy] ignoring invalid %s: %s", path, err)
 		return nil
 	}
+	delete(cache, mcpViteServer) // cached by an earlier version
 	return cache
 }
 
@@ -394,6 +395,16 @@ type mcpServerEntry struct {
 	URL     string            `json:"url"`
 }
 
+// mcpViteServer is the server configure.go adds for an AgenticReact app: it
+// lives inside the Vite dev server, which the MCP entry point never starts.
+const mcpViteServer = "agentireact"
+
+// viteOnly says a server of .mcp.json is served by the app's Vite dev server
+// (localhost:5173): it cannot run here, so it is neither proxied nor stubbed.
+func viteOnly(name string, e mcpServerEntry) bool {
+	return name == mcpViteServer || devServerURL(e.URL)
+}
+
 func (m *mcpProxyManager) restart(app, cfg string) {
 	m.stopAll()
 	if app == "" || cfg == "" {
@@ -409,6 +420,11 @@ func (m *mcpProxyManager) restart(app, cfg string) {
 	if err := json.Unmarshal(data, &config); err != nil {
 		m.setStatus("_config", "invalid "+cfg+": "+err.Error())
 		return
+	}
+	for name, entry := range config.MCPServers {
+		if viteOnly(name, entry) {
+			delete(config.MCPServers, name)
+		}
 	}
 	projectDir := filepath.Join(WorkbenchDir, app)
 	runtime, err := writeProxyRuntimeManifest(app, projectDir, cfg, sortedKeys(config.MCPServers))
@@ -495,11 +511,6 @@ func (m *mcpProxyManager) startOne(app, projectDir, name string, entry mcpServer
 	case "http", "streamable-http", "remote":
 		if entry.URL == "" {
 			m.fail(name, "error: no url")
-			return
-		}
-		if devServerURL(entry.URL) {
-			// Not a failure and never retried: there is no dev server here.
-			m.setStatus(name, "not available: served by the app's dev server, which the MCP entry point does not start")
 			return
 		}
 		transport = &mcp.StreamableClientTransport{Endpoint: entry.URL}

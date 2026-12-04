@@ -272,14 +272,39 @@ func TestMCPProxyRuntimeManifestIsTheAppsOwn(t *testing.T) {
 		len(manifest.Workbenches) != 1 || manifest.Workbenches[0].Workspace != real || manifest.Workbenches[0].App != "mcpapp" {
 		t.Fatalf("manifest: %s", raw)
 	}
-	st := m.statusSnapshot()
-	if !strings.HasPrefix(st["agentireact"], "not available") {
-		t.Fatalf("agentireact: %q", st["agentireact"])
+	if st, ok := m.statusSnapshot()["agentireact"]; ok {
+		t.Fatalf("the dev server's MCP must be hidden, got status %q", st)
 	}
 	m.mu.Lock()
 	_, retried := m.failed["agentireact"]
 	m.mu.Unlock()
 	if retried {
 		t.Fatal("the dev server's MCP must not be retried")
+	}
+	for name := range registered {
+		if strings.HasPrefix(name, "agentireact__") {
+			t.Fatalf("%s registered", name)
+		}
+	}
+}
+
+// TestMCPProxyHidesViteServers: agentireact is served by the app's Vite dev
+// server, which the MCP entry point never starts, so it is not proxied.
+func TestMCPProxyHidesViteServers(t *testing.T) {
+	for name, e := range map[string]mcpServerEntry{
+		"agentireact": {Type: "remote", URL: "http://localhost:5173/mcp"},
+		"other":       {Type: "http", URL: "http://127.0.0.1:5173/mcp"},
+	} {
+		if !viteOnly(name, e) {
+			t.Errorf("%s must be hidden", name)
+		}
+	}
+	for name, e := range map[string]mcpServerEntry{
+		"postgres": {Command: "postgres-mcp"},
+		"remote":   {Type: "http", URL: "http://localhost:9000/mcp"},
+	} {
+		if viteOnly(name, e) {
+			t.Errorf("%s must be proxied", name)
+		}
 	}
 }

@@ -215,7 +215,7 @@ The servers listed in the private launch config (`~/.config/trustant/runtime/<ap
   - They start in parallel, each limited to 90 s.
   - A server that fails is reported in `app_status`; the others keep working.
   - **Runtime manifest.** A server configured with `TRUSTANT_RUNTIME_CONFIG` (`trustant-react-mcp`) is given the app's own manifest, `~/.config/trustant/runtime/<app>/mcp-runtime.json`, naming only this app's workbench. The launch's `~/.config/trustant/pi-runtime.json` names the app open in the UI: with it the React server refuses to start here, and crashes when that other workbench was removed.
-  - **Dev-server servers.** A server at the app's dev server (`localhost:5173`, Agentic React) is reported as `not available`, not as an error, and is never retried: no dev server runs for the MCP entry point.
+  - **Dev-server servers are hidden.** A server at the app's dev server (`localhost:5173`, or named `agentireact`, Agentic React's) cannot be used here, since no dev server runs for the MCP entry point: it is not proxied, not listed in `app_status`, and its tools are not registered, not even as stubs (an earlier version's cache entry is ignored).
   - A server whose process exits or whose session ends is reported as `down`, and its tools become stubs again.
   - A failed or `down` server is started again on a later `/mcp` request, at most once a minute.
 - **Tool names.** Each tool is registered as `<server>__<tool>` (sanitized, at most 64 characters), with the description prefixed by `[<server>]`. Calls are forwarded unchanged, and credentials stay on the host.
