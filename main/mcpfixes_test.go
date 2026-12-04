@@ -308,3 +308,15 @@ func TestMCPProxyHidesViteServers(t *testing.T) {
 		}
 	}
 }
+
+// The proxy must not probe the app's servers with server/discover: the
+// Python MCP servers log a validation error for it on every start.
+func TestMCPProxyUsesTheInitializeHandshake(t *testing.T) {
+	src, err := os.ReadFile("mcpproxy.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "ProtocolVersion: mcpProxyProtocolVersion") || mcpProxyProtocolVersion >= "2026-07-28" {
+		t.Fatalf("the proxy must connect with a protocol version before server/discover, got %q", mcpProxyProtocolVersion)
+	}
+}

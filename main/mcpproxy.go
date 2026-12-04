@@ -489,6 +489,10 @@ func devServerURL(raw string) bool {
 	return u.Port() == "5173" && (host == "localhost" || host == "127.0.0.1" || host == "::1")
 }
 
+// mcpProxyProtocolVersion is the protocol the proxy speaks to the app's
+// servers: the latest one before server/discover.
+const mcpProxyProtocolVersion = "2025-11-25"
+
 var proxyToolNameUnsafe = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 
 // proxyToolName is <server>__<tool>, restricted to the characters and length
@@ -537,7 +541,11 @@ func (m *mcpProxyManager) startOne(app, projectDir, name string, entry mcpServer
 	}
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "trustant-proxy", Version: appVersion}, nil)
-	session, err := client.Connect(ctx, transport, nil)
+	// The classic initialize handshake: with the SDK's default (2026-07-28)
+	// it first probes with server/discover, which the app's servers (Python
+	// MCP SDK, pydantic) reject with a long validation error on stderr before
+	// falling back to initialize anyway.
+	session, err := client.Connect(ctx, transport, &mcp.ClientSessionOptions{ProtocolVersion: mcpProxyProtocolVersion})
 	if err != nil {
 		killProxyProcessGroup(cmd)
 		m.fail(name, "error: "+err.Error())
