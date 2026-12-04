@@ -32,6 +32,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,6 +69,7 @@ type mcpProxyManager struct {
 	status    map[string]string
 	entries   map[string]mcpServerEntry        // the config of the last restart
 	failed    map[string]time.Time             // servers that are down, and when they were last tried
+	runtime   string                           // the app's own runtime manifest (writeProxyRuntimeManifest)
 	register  func(*mcp.Tool, mcp.ToolHandler) // test seam; default mcpServer.AddTool
 	remove    func(...string)
 	cfgPath   func(projectDir string) (string, error)
@@ -408,10 +410,14 @@ func (m *mcpProxyManager) restart(app, cfg string) {
 		m.setStatus("_config", "invalid "+cfg+": "+err.Error())
 		return
 	}
-	m.mu.Lock()
-	m.entries = config.MCPServers
-	m.mu.Unlock()
 	projectDir := filepath.Join(WorkbenchDir, app)
+	runtime, err := writeProxyRuntimeManifest(app, projectDir, cfg, sortedKeys(config.MCPServers))
+	if err != nil {
+		log.Printf("[mcp proxy] cannot write the runtime manifest of %s: %s", app, err)
+	}
+	m.mu.Lock()
+	m.entries, m.runtime = config.MCPServers, runtime
+	m.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, name := range sortedKeys(config.MCPServers) {
 		entry := config.MCPServers[name]
@@ -431,6 +437,40 @@ func (m *mcpProxyManager) setStatus(name, value string) {
 		m.status = map[string]string{}
 	}
 	m.status[name] = value
+}
+
+// writeProxyRuntimeManifest writes the runtime manifest the proxied servers of
+// app read (TRUSTANT_RUNTIME_CONFIG), next to its private MCP config. The
+// launch's own manifest (~/.config/trustant/pi-runtime.json) names the app
+// open in the UI, not this one: with it, trustant-react-mcp refuses to start
+// here, and crashes when that other workbench was removed.
+func writeProxyRuntimeManifest(app, projectDir, cfg string, servers []string) (string, error) {
+	workspace, err := filepath.EvalSymlinks(projectDir)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(filepath.Dir(cfg), "mcp-runtime.json")
+	manifest := trustantPiRuntimeManifest{
+		Version: trustantPiRuntimeManifestVersion,
+		Workbenches: []trustantPiRuntimeWorkbench{{
+			App: app, Workspace: workspace, RequiredMCPServers: servers, MCPConfig: cfg,
+		}},
+	}
+	if err := writeJSONAtomic(path, manifest, 0600); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// devServerURL reports an MCP server served by the app's own dev server
+// (Agentic React at Vite's port), which never runs for the MCP entry point.
+func devServerURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	return u.Port() == "5173" && (host == "localhost" || host == "127.0.0.1" || host == "::1")
 }
 
 var proxyToolNameUnsafe = regexp.MustCompile(`[^A-Za-z0-9_-]`)
@@ -457,6 +497,11 @@ func (m *mcpProxyManager) startOne(app, projectDir, name string, entry mcpServer
 			m.fail(name, "error: no url")
 			return
 		}
+		if devServerURL(entry.URL) {
+			// Not a failure and never retried: there is no dev server here.
+			m.setStatus(name, "not available: served by the app's dev server, which the MCP entry point does not start")
+			return
+		}
 		transport = &mcp.StreamableClientTransport{Endpoint: entry.URL}
 	default:
 		if entry.Command == "" {
@@ -468,6 +513,12 @@ func (m *mcpProxyManager) startOne(app, projectDir, name string, entry mcpServer
 		cmd.Env = os.Environ()
 		for _, k := range sortedKeys(entry.Env) {
 			cmd.Env = append(cmd.Env, k+"="+entry.Env[k])
+		}
+		m.mu.Lock()
+		runtime := m.runtime
+		m.mu.Unlock()
+		if _, ok := entry.Env["TRUSTANT_RUNTIME_CONFIG"]; ok && runtime != "" {
+			cmd.Env = append(cmd.Env, "TRUSTANT_RUNTIME_CONFIG="+runtime) // the last one wins
 		}
 		cmd.Stderr = &proxyStderr{server: name}
 		prepareProxyCommand(cmd)

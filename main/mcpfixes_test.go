@@ -223,3 +223,63 @@ func TestMCPProxyRestartsAStoppedServer(t *testing.T) {
 		t.Fatalf("call after the restart: %q %v", text, isErr)
 	}
 }
+
+// The launch's runtime manifest names the app open in the UI. A proxied
+// server of the MCP app must get one that names its own workbench, and the
+// Agentic React server of the dev server is not an error.
+func TestMCPProxyRuntimeManifestIsTheAppsOwn(t *testing.T) {
+	_, appDir := mcpTestEnv(t)
+	cfg := filepath.Join(t.TempDir(), "mcp.json")
+	exe, _ := os.Executable()
+	data, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
+		"fake": map[string]any{"type": "stdio", "command": exe, "args": []string{"-test.run=^$"},
+			"env": map[string]string{"TRUSTANT_FAKE_MCP_SERVER": "1", "TRUSTANT_RUNTIME_CONFIG": "/stale/pi-runtime.json"}},
+		"agentireact": map[string]any{"type": "http", "url": "http://localhost:5173/mcp"},
+	}})
+	if err := os.WriteFile(cfg, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	registered := map[string]mcp.ToolHandler{}
+	cache := filepath.Join(t.TempDir(), "mcp-tools.json")
+	m := &mcpProxyManager{
+		cfgPath:   func(string) (string, error) { return cfg, nil },
+		cachePath: func() (string, error) { return cache, nil },
+		register:  func(tool *mcp.Tool, h mcp.ToolHandler) { mu.Lock(); registered[tool.Name] = h; mu.Unlock() },
+		remove:    func(...string) {},
+	}
+	m.syncNow()
+	t.Cleanup(m.stopAll)
+
+	mu.Lock()
+	h := registered["fake__runtime"]
+	mu.Unlock()
+	if h == nil {
+		t.Fatalf("fake__runtime not registered: %v", m.statusSnapshot())
+	}
+	res, err := h(context.Background(), &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "fake__runtime", Arguments: json.RawMessage(`{}`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := res.Content[0].(*mcp.TextContent).Text
+	if path != filepath.Join(filepath.Dir(cfg), "mcp-runtime.json") {
+		t.Fatalf("the server got the manifest %q", path)
+	}
+	var manifest trustantPiRuntimeManifest
+	raw, _ := os.ReadFile(path)
+	real, _ := filepath.EvalSymlinks(appDir)
+	if json.Unmarshal(raw, &manifest) != nil || manifest.Version != trustantPiRuntimeManifestVersion ||
+		len(manifest.Workbenches) != 1 || manifest.Workbenches[0].Workspace != real || manifest.Workbenches[0].App != "mcpapp" {
+		t.Fatalf("manifest: %s", raw)
+	}
+	st := m.statusSnapshot()
+	if !strings.HasPrefix(st["agentireact"], "not available") {
+		t.Fatalf("agentireact: %q", st["agentireact"])
+	}
+	m.mu.Lock()
+	_, retried := m.failed["agentireact"]
+	m.mu.Unlock()
+	if retried {
+		t.Fatal("the dev server's MCP must not be retried")
+	}
+}

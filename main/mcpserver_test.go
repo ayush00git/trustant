@@ -52,6 +52,10 @@ func runFakeMCPServer() {
 		func(_ context.Context, _ *mcp.CallToolRequest, a echoArgs) (*mcp.CallToolResult, any, error) {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "echo:" + a.Text + ":" + os.Getenv("FAKE_SECRET")}}}, nil, nil
 		})
+	mcp.AddTool(s, &mcp.Tool{Name: "runtime", Description: "the runtime manifest path"},
+		func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: os.Getenv("TRUSTANT_RUNTIME_CONFIG")}}}, nil, nil
+		})
 	s.Run(context.Background(), &mcp.StdioTransport{})
 }
 
