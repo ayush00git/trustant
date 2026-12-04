@@ -207,7 +207,8 @@ type mcpPublishRunArgs struct {
 func mcpViewApp() (string, *mcp.CallToolResult) {
 	app := mcpApp()
 	if app == "" {
-		return "", mcpError("%s", errNoApp)
+		mcpInit.start() // it selects or creates mcpapp
+		return "", mcpError("Trustant is preparing %s: try again in a moment", mcpDefaultApp)
 	}
 	return app, nil
 }

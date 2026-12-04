@@ -145,7 +145,7 @@ func (b *bridge) newServer(instructions string) {
 			SubscribeHandler: b.subscribe, UnsubscribeHandler: b.unsubscribe})
 	b.server.AddTool(&mcp.Tool{
 		Name:        statusTool,
-		Description: "Whether the Trustant VM is available (and what to do if not), and the state of the current app's initialization (no_app: call apps_list).",
+		Description: "Whether the Trustant VM is available (and what to do if not), and the state of the current app's initialization.",
 		InputSchema: map[string]any{"type": "object"},
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, b.status)

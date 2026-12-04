@@ -312,10 +312,11 @@ func currentMCPBase() string {
 // ---------------------------------------------------------------------------
 
 const mcpInstructions = `Trustant hosts full-stack OpenServerless apps. Through this server you build one app at a time, the
-current app, in its Trustant workbench. app_status shows it. If there is none (or the user wants another
-one), call apps_list: it shows the user a view where they pick an app or create a new one from a starter or
-a template (app_select / app_create do the same directly). Choosing an app prepares it (checked out, logged
-in, tools installed): the first tool call waits for that.
+current app, in its Trustant workbench: mcpapp (created the first time) unless the user chose another one.
+app_status shows it. To work on another app, call apps_list: it shows the user a view where they pick an app
+or create a new one from a starter or a template (app_select / app_create do the same directly). The app is
+prepared when the agent starts and when it changes (checked out, logged in, tools installed): the first
+tool call waits for that.
 
 Layout: packages/<pkg>/<name>.<ext> or packages/<pkg>/<name>/ are the functions (OpenServerless actions),
 src/ is the React frontend.

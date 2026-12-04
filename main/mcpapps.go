@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -38,9 +39,10 @@ import (
 )
 
 const (
-	// mcpLegacyApp is the app the MCP server used to create by itself (#266):
-	// when no app was ever chosen and it exists, it is the current app.
-	mcpLegacyApp = "mcpapp"
+	// mcpDefaultApp is the current app when none was chosen, or the chosen
+	// one was deleted: selected if it exists, created otherwise, so there is
+	// always an app and its MCP servers run.
+	mcpDefaultApp = "mcpapp"
 	mcpAppsURI   = "ui://trustant/apps.html"
 	// mcpDefaultStarter is used by app_create without a starter or template.
 	mcpDefaultStarter          = "trustable-ai/trureact"
@@ -67,7 +69,8 @@ type mcpCurrentApp struct {
 
 var mcpCurrent = &mcpCurrentApp{}
 
-// mcpApp is the current app, or "" when none is chosen yet.
+// mcpApp is the current app, or "" until init made sure of one
+// (ensureMCPCurrentApp).
 func mcpApp() string {
 	c := mcpCurrent
 	c.mu.Lock()
@@ -91,10 +94,72 @@ func loadMCPCurrentApp() string {
 	if cfg, err := loadWorkspaceConfig(); err == nil && cfg.MCP != nil && mcpAppExists(cfg.MCP.CurrentApp) {
 		return cfg.MCP.CurrentApp
 	}
-	if mcpAppExists(mcpLegacyApp) {
-		return mcpLegacyApp
+	if mcpAppExists(mcpDefaultApp) {
+		return mcpDefaultApp
 	}
 	return ""
+}
+
+// setMCPCurrentApp persists name as the current app and caches it, and
+// returns the previous one.
+func setMCPCurrentApp(name string) (string, error) {
+	cfg, err := loadWorkspaceConfig()
+	if err != nil {
+		return "", fmt.Errorf("failed to load the configuration: %w", err)
+	}
+	if cfg.MCP == nil {
+		cfg.MCP = &mcpWorkspaceConfig{}
+	}
+	if cfg.MCP.CurrentApp != name {
+		cfg.MCP.CurrentApp = name
+		if err := saveWorkspaceConfig(cfg); err != nil {
+			return "", fmt.Errorf("failed to save the configuration: %w", err)
+		}
+	}
+	mcpCurrent.mu.Lock()
+	prev := mcpCurrent.name
+	mcpCurrent.name, mcpCurrent.loaded = name, true
+	mcpCurrent.mu.Unlock()
+	return prev, nil
+}
+
+// ensureMCPCurrentApp makes sure there is a current app, so the MCP server
+// always has one to log in to and its proxied MCP servers run: the stored one
+// if it still exists, else mcpapp, selected if it exists and created from the
+// default starter otherwise. current reports whether this init run still
+// counts (an app_select may take over); when it no longer does, nothing is
+// persisted and "" is returned.
+func ensureMCPCurrentApp(ctx context.Context, progress func(state, msg string), current func() bool) (string, error) {
+	if app := mcpApp(); app != "" && mcpAppExists(app) {
+		return app, nil
+	}
+	if !mcpAppExists(mcpDefaultApp) {
+		progress("creating", "creating "+mcpDefaultApp+" from "+mcpDefaultStarter)
+		body, err := mcpCreateBody(mcpDefaultApp, "", "")
+		if err != nil {
+			return "", err
+		}
+		r, err := callAPI(ctx, nil, http.MethodPost, "/api/repo", body, false)
+		if err != nil {
+			return "", fmt.Errorf("cannot create %s: %w", mcpDefaultApp, err)
+		}
+		if r.failed() || !mcpAppExists(mcpDefaultApp) {
+			return "", fmt.Errorf("cannot create %s: %s", mcpDefaultApp, apiErrorText(r))
+		}
+	}
+	if !current() {
+		return "", nil
+	}
+	prev, err := setMCPCurrentApp(mcpDefaultApp)
+	if err != nil {
+		return "", err
+	}
+	if prev != mcpDefaultApp {
+		log.Printf("MCP: the current app is now %s", mcpDefaultApp)
+		mcpDeploys.setAuth("")
+		notifyAppBundle(ctx)
+	}
+	return mcpDefaultApp, nil
 }
 
 // selectMCPApp makes name the current app: persisted, then the previous app's
@@ -108,23 +173,10 @@ func selectMCPApp(name string) error {
 		// Init of another app logs ops in again, under the running publish.
 		return fmt.Errorf("a %s is running: choose another app when publish_status reports it finished", job)
 	}
-	cfg, err := loadWorkspaceConfig()
+	prev, err := setMCPCurrentApp(name)
 	if err != nil {
-		return fmt.Errorf("failed to load the configuration: %w", err)
+		return err
 	}
-	if cfg.MCP == nil {
-		cfg.MCP = &mcpWorkspaceConfig{}
-	}
-	if cfg.MCP.CurrentApp != name {
-		cfg.MCP.CurrentApp = name
-		if err := saveWorkspaceConfig(cfg); err != nil {
-			return fmt.Errorf("failed to save the configuration: %w", err)
-		}
-	}
-	mcpCurrent.mu.Lock()
-	prev := mcpCurrent.name
-	mcpCurrent.name, mcpCurrent.loaded = name, true
-	mcpCurrent.mu.Unlock()
 	if prev != name {
 		mcpInit.reset()
 		mcpDeploys.setAuth("")

@@ -68,7 +68,7 @@ func mcpTestEnv(t *testing.T) (app string, appDir string) {
 	WorkspaceDir = filepath.Join(root, "workspace")
 	WorkbenchDir = filepath.Join(root, "workbench")
 	t.Cleanup(func() { WorkspaceDir, WorkbenchDir = savedWS, savedWB })
-	app = mcpLegacyApp
+	app = mcpDefaultApp
 	savedCurrent := mcpCurrent
 	mcpCurrent = &mcpCurrentApp{name: app, loaded: true}
 	t.Cleanup(func() { mcpCurrent = savedCurrent })

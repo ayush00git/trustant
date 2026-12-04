@@ -51,7 +51,7 @@ func mcpAppRoot() string {
 }
 
 type mcpInitState struct {
-	State   string `json:"state"` // no_app, idle, initializing, ready, failed
+	State   string `json:"state"` // idle, creating, initializing, ready, failed
 	App     string `json:"app,omitempty"`
 	Message string `json:"message,omitempty"`
 	Error   string `json:"error,omitempty"`
@@ -75,16 +75,10 @@ func newMCPInitializer() *mcpInitializer {
 // Test seam.
 var mcpInitSteps = initMCPAppSteps
 
-// errNoApp is what every app tool answers while no app is current.
-var errNoApp = errors.New("No current app: call apps_list to choose one or create a new one.")
-
 func (m *mcpInitializer) snapshot() mcpInitState {
 	app := mcpApp()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if app == "" {
-		return mcpInitState{State: "no_app", Message: errNoApp.Error()}
-	}
 	s := m.state
 	s.App = app
 	return s
@@ -118,13 +112,10 @@ func (m *mcpInitializer) reset() {
 }
 
 // start runs init of the current app in the background, detached from the
-// request. Concurrent calls join the run in progress; a call after it ended
-// runs it again (every step is idempotent).
+// request, making sure first that there is one (ensureMCPCurrentApp).
+// Concurrent calls join the run in progress; a call after it ended runs it
+// again (every step is idempotent).
 func (m *mcpInitializer) start() mcpInitState {
-	app := mcpApp()
-	if app == "" {
-		return m.snapshot()
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.running {
@@ -148,15 +139,25 @@ func (m *mcpInitializer) start() mcpInitState {
 		}()
 		ctx, cancel := context.WithTimeout(context.Background(), mcpInitTimeout)
 		defer cancel()
-		m.run(ctx, gen, app)
+		m.run(ctx, gen)
 	}()
 	return m.state
 }
 
-func (m *mcpInitializer) run(ctx context.Context, gen int, app string) {
-	if !mcpAppExists(app) {
-		m.setGen(gen, mcpInitState{State: "failed", Error: "the app " + app + " no longer exists in Trustant: call apps_list to choose another one"})
+func (m *mcpInitializer) run(ctx context.Context, gen int) {
+	app, err := ensureMCPCurrentApp(ctx, func(state, msg string) {
+		m.setGen(gen, mcpInitState{State: state, Message: msg})
+	}, func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return gen == m.gen
+	})
+	if err != nil {
+		m.setGen(gen, mcpInitState{State: "failed", Error: err.Error()})
 		return
+	}
+	if app == "" {
+		return // an app_select took over
 	}
 	m.setGen(gen, mcpInitState{State: "initializing", Message: "checking out, logging in, installing tools"})
 	if err := mcpInitSteps(ctx, app, func(msg string) {
@@ -172,12 +173,8 @@ func (m *mcpInitializer) run(ctx context.Context, gen int, app string) {
 // ready waits until init of the current app is ready, for at most
 // mcpInitWaitDuration. An idle or failed init is started (again) first, so a
 // fixed cause is picked up by the next tool call. It returns the init error,
-// if any, or errNoApp.
+// if any.
 func (m *mcpInitializer) ready(ctx context.Context) error {
-	app := mcpApp()
-	if app == "" {
-		return errNoApp
-	}
 	m.mu.Lock()
 	s, running := m.state, m.running
 	m.mu.Unlock()
@@ -196,7 +193,7 @@ func (m *mcpInitializer) ready(ctx context.Context) error {
 		case s.State == "ready":
 			return nil
 		case s.State == "failed" && !running:
-			return fmt.Errorf("%s is not ready: %s", app, s.Error)
+			return fmt.Errorf("%s is not ready: %s", mcpAppLabel(), s.Error)
 		case s.State == "idle" && !running:
 			m.start() // reset by an app_select meanwhile
 		}
@@ -206,9 +203,17 @@ func (m *mcpInitializer) ready(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-deadline:
-			return fmt.Errorf("%s is still initializing (%s): try again in a minute", app, s.Message)
+			return fmt.Errorf("%s is still initializing (%s): try again in a minute", mcpAppLabel(), s.Message)
 		}
 	}
+}
+
+// mcpAppLabel names the current app in messages, also before it exists.
+func mcpAppLabel() string {
+	if app := mcpApp(); app != "" {
+		return app
+	}
+	return mcpDefaultApp
 }
 
 // initMCPAppSteps runs the shared launch steps for the current app, holding

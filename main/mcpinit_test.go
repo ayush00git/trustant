@@ -24,8 +24,6 @@ import (
 	"go/token"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -64,22 +62,6 @@ func TestMCPInitRunsStepsThenReady(t *testing.T) {
 	mcpInit.ready(ctx)
 	if steps.Load() != 2 {
 		t.Fatalf("steps=%d: a restart reruns the steps", steps.Load())
-	}
-}
-
-// TestMCPInitNeverCreates guards #268: an app that no longer exists fails
-// init instead of being created again.
-func TestMCPInitNeverCreates(t *testing.T) {
-	app, _ := mcpTestEnv(t)
-	mcpInit = newMCPInitializer()
-	initSeams(t, func(context.Context, string, func(string)) error { return nil })
-	os.RemoveAll(filepath.Join(WorkspaceDir, "workspace", app))
-	err := mcpInit.ready(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "no longer exists") {
-		t.Fatalf("want a 'no longer exists' error, got %v", err)
-	}
-	if _, statErr := os.Stat(filepath.Join(WorkspaceDir, "workspace", app)); !os.IsNotExist(statErr) {
-		t.Fatal("init must not create the app")
 	}
 }
 

@@ -57,9 +57,9 @@ The agents launch it over stdio on the host. It is pure Go (darwin, linux, windo
 
 The MCP server works on the **current app** (§3a). It is independent of the one open in the UI (`WORKBENCH_DIR/current`), and the UI never stops it. Below, "the app" is the current app.
 
-`POST /api/v1/init` answers 202 and runs the steps below in the background for the current app; a concurrent call joins the run in progress. `GET` returns `{state, app, message, error}`, where `state` is `no_app`, `idle`, `initializing`, `ready` or `failed`. Tools wait up to 10 minutes for `ready`, then return the error. Every step is idempotent:
+`POST /api/v1/init` answers 202 and runs the steps below in the background for the current app; a concurrent call joins the run in progress. `GET` returns `{state, app, message, error}`, where `state` is `idle`, `creating`, `initializing`, `ready` or `failed`. Tools wait up to 10 minutes for `ready`, then return the error. Every step is idempotent:
 
-1. **Exists.** Init **never creates** an app. If `$WORKSPACE_DIR/workspace/<app>` is missing (deleted in the UI), init fails: "the app <app> no longer exists in Trustant: call apps_list to choose another one".
+1. **Current app.** There is always one, so the app's MCP servers always run (§3a): the stored `mcp.current_app` if `$WORKSPACE_DIR/workspace/<app>` exists; otherwise `mcpapp`, selected as the current app if it exists; otherwise `mcpapp` is created from `trustable-ai/trureact` (templates `trustable-ai/trureact-templates`) through `POST /api/repo` in process, as the Add App dialog does (state `creating`), and selected. A failed creation fails init and is retried by the next tool call. A current app deleted in the UI so falls back to `mcpapp`.
 2. **Check out.** If `$WORKBENCH_DIR/<app>` is missing, clone it. Then apply the managed `.gitignore`, the `AGENTS.md`/`CLAUDE.md` links and the skills, as a launch does.
 3. **Environment.** Regenerate `.env`/`.env.production` and resolve imports and `.env.shared`. An unresolved required variable makes init fail, naming the variable.
 4. **Account.** Make sure the app's OpenWhisk user exists, then run `ops ide login` in the workbench. Remember the app's `AUTH` (from `~/.wskprops`): every `ops` call of the app gets it as `AUTH_CHECK` in its environment, so `ops ide deploy` refuses to deploy as another user. It is not written to `.env`, which init and launch regenerate.
@@ -73,18 +73,18 @@ Init does **not**:
 - touch ports 4096 or 5173;
 - write a pgid file or `current`.
 
-The launch steps it needs are factored out of `handleLaunchGet` into functions the full launch shares: `prepareWorkbench`, `ensureAppAccount`, `opsIDELogin`, `generateLaunchProjectFiles` (`launch.go`). `/api/repo` (create, from `app_create`) runs before the lifecycle lock, since it may take it; every init step and every `ops` call holds it, because `ops` login state is global.
+The launch steps it needs are factored out of `handleLaunchGet` into functions the full launch shares: `prepareWorkbench`, `ensureAppAccount`, `opsIDELogin`, `generateLaunchProjectFiles` (`launch.go`). `/api/repo` (create, from `app_create` or step 1) runs before the lifecycle lock, since it may take it; every init step and every `ops` call holds it, because `ops` login state is global.
 
 **Sharing `ops` with the UI.** Before an `ops` call of the app, if `~/.wskprops` holds another `AUTH` (the UI launched another app meanwhile), the app logs in again first; afterwards the login of the app open in the UI (`WORKBENCH_DIR/current`) is restored, as `refreshSharedPool` does. Init restores it too. A watcher deploy of the UI's app that runs in that window could still use the MCP app's login; that window is a few seconds.
 
-**Tools wait for init.** Every tool except `app_status`, `app_version`, `app_bundle`, `app_fetch`, the app tools of §3a and the publish view's tools of §7a waits for `ready` (§3). With no current app they answer `No current app: call apps_list to choose one or create a new one.` at once. An idle or failed init is started again by the next tool call, so fixing the cause (e.g. setting a variable in the UI) is enough. `app_version` and `app_bundle` never wait: the view polls them.
+**Tools wait for init.** Every tool except `app_status`, `app_version`, `app_bundle`, `app_fetch`, the app tools of §3a and the publish view's tools of §7a waits for `ready` (§3). Before the first init there may be no current app yet: they wait while init selects or creates `mcpapp`. An idle or failed init is started again by the next tool call, so fixing the cause (e.g. setting a variable in the UI) is enough. `app_version` and `app_bundle` never wait: the view polls them.
 
 The UI lists the app like any other, and launching it there does the normal full launch.
 
 ## 3a. The current app and the apps view (`mcpapps.go`, `mcpview-apps.html`)
 
 - **Persisted** in the workspace `trustant.json` as `mcp.current_app`, and read back at startup when that app still exists.
-- **Migration.** When `mcp.current_app` is unset (or names a deleted app) and an app `mcpapp` exists (#266 created it by itself), it is the current app. Otherwise there is none (`no_app`).
+- **Default.** When `mcp.current_app` is unset or names a deleted app, the current app is `mcpapp`, created by init when missing (§3). So there is always a current app, logged in, with its MCP servers running.
 - **Switching** (`app_select`, or creating one): persist the name, reset init (a generation counter makes a run still going for the previous app no longer count), forget the deploy login, let the proxies follow (§6.5: the previous app's `<server>__<tool>` disappear, `list_changed`), start init for the new app, and tell the app view (`notifications/resources/updated`).
 
 | Tool / resource | Visible to | Does |

@@ -736,10 +736,8 @@ func registerMCPAppTools(s *mcp.Server) {
 		func(ctx context.Context, _ *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 			var page []byte
 			app := mcpApp()
-			if st := mcpInit.snapshot(); st.State == "no_app" {
-				page = placeholderPage("No app is chosen yet: ask the agent to call apps_list. The view reloads by itself.")
-			} else if st.State != "ready" {
-				page = placeholderPage(app + " is not ready yet (" + st.State + "): the view reloads by itself.")
+			if st := mcpInit.snapshot(); st.State != "ready" {
+				page = placeholderPage(mcpAppLabel() + " is not ready yet (" + st.State + "): the view reloads by itself.")
 			} else if b := mcpBundle.ensure(ctx, app); b.Version != "" {
 				page = b.HTML
 			} else {
