@@ -1,0 +1,497 @@
+// Copyright 2025-2026 Nuvolaris Inc
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+// mcpproxy.go re-exposes mcpapp's own MCP servers on the Trustant
+// MCP endpoint (spec/22-mcpserver.md). It reads the private, credential-
+// bearing config launch writes (writeManagedMCPConfigs), connects to every
+// server as an MCP client, and registers each remote tool as
+// <server>__<tool>. Credentials stay on this host: the external agent only
+// ever sees the tools.
+//
+// Tool names are stable: every tool a server ever exposed is remembered in a
+// catalog cache (mcpToolCachePath) and stays registered as a stub while no
+// app is active or its server is down, so clients that ignore
+// notifications/tools/list_changed (Codex) still see the same tool list.
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// mcpProxyConnectTimeout bounds one server's start + initialize + tools/list.
+// The openserverless MCP runs through tsx and can take a while to boot.
+var mcpProxyConnectTimeout = 90 * time.Second
+
+type proxiedMCPServer struct {
+	session *mcp.ClientSession
+	cmd     *exec.Cmd
+	tools   []string
+}
+
+type mcpProxyManager struct {
+	mu        sync.Mutex
+	app       string
+	mtime     time.Time
+	syncing   bool
+	stubbed   bool
+	servers   map[string]*proxiedMCPServer
+	status    map[string]string
+	register  func(*mcp.Tool, mcp.ToolHandler) // test seam; default mcpServer.AddTool
+	remove    func(...string)
+	cfgPath   func(projectDir string) (string, error)
+	appFn     func() string          // test seam; default mcpapp when its init is ready
+	cachePath func() (string, error) // test seam; default mcpToolCachePath
+}
+
+// cachedMCPTool is one tool of a proxied server as last seen live.
+type cachedMCPTool struct {
+	Name        string               `json:"name"`
+	Title       string               `json:"title,omitempty"`
+	Description string               `json:"description,omitempty"`
+	InputSchema any                  `json:"inputSchema,omitempty"`
+	Annotations *mcp.ToolAnnotations `json:"annotations,omitempty"`
+}
+
+// mcpToolCachePath is the tool catalog of every proxied server ever started,
+// next to the per-app private MCP configs. It holds only tool metadata.
+func mcpToolCachePath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config", "trustant", "runtime", "mcp-tools.json"), nil
+}
+
+const mcpStubStatus = "stub (mcpapp not ready)"
+
+func (m *mcpProxyManager) appName() string {
+	if m.appFn != nil {
+		return m.appFn()
+	}
+	if mcpInit.snapshot().State != "ready" {
+		return ""
+	}
+	return mcpAppName
+}
+
+var mcpProxies = &mcpProxyManager{}
+
+// wantedState is what the proxies should currently reflect: mcpapp once its
+// init is ready, and the mtime of its private MCP config. Empty app means "no
+// proxies" (stubs only).
+func (m *mcpProxyManager) wantedState() (app string, mtime time.Time, cfg string) {
+	app = m.appName()
+	if app == "" {
+		return "", time.Time{}, ""
+	}
+	var err error
+	pathFn := m.cfgPath
+	if pathFn == nil {
+		pathFn = managedMCPConfigPath
+	}
+	cfg, err = pathFn(filepath.Join(WorkbenchDir, app))
+	if err != nil {
+		return app, time.Time{}, ""
+	}
+	if info, err := os.Stat(cfg); err == nil {
+		mtime = info.ModTime()
+	}
+	return app, mtime, cfg
+}
+
+// maybeSync restarts the proxies in the background when mcpapp's readiness or
+// its MCP config changed. It is called on every /mcp request and after
+// init, so nothing is spawned while no MCP client is connected. The
+// SDK emits notifications/tools/list_changed when the tool set changes.
+func (m *mcpProxyManager) maybeSync() {
+	m.ensureStubs()
+	app, mtime, cfg := m.wantedState()
+	m.mu.Lock()
+	if m.syncing || (app == m.app && mtime.Equal(m.mtime)) {
+		m.mu.Unlock()
+		return
+	}
+	m.syncing = true
+	m.app, m.mtime = app, mtime
+	m.mu.Unlock()
+	go func() {
+		defer func() {
+			m.mu.Lock()
+			m.syncing = false
+			m.mu.Unlock()
+		}()
+		m.restart(app, cfg)
+	}()
+}
+
+// syncNow is maybeSync without the goroutine (tests).
+func (m *mcpProxyManager) syncNow() {
+	m.ensureStubs()
+	app, mtime, cfg := m.wantedState()
+	m.mu.Lock()
+	m.app, m.mtime = app, mtime
+	m.mu.Unlock()
+	m.restart(app, cfg)
+}
+
+func (m *mcpProxyManager) statusSnapshot() map[string]string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string]string, len(m.status))
+	for k, v := range m.status {
+		out[k] = v
+	}
+	return out
+}
+
+func (m *mcpProxyManager) addTool(t *mcp.Tool, h mcp.ToolHandler) {
+	if m.register != nil {
+		m.register(t, h)
+		return
+	}
+	s, _ := trustantMCPServer()
+	s.AddTool(t, h)
+}
+
+func (m *mcpProxyManager) removeTools(names ...string) {
+	if len(names) == 0 {
+		return
+	}
+	if m.remove != nil {
+		m.remove(names...)
+		return
+	}
+	s, _ := trustantMCPServer()
+	s.RemoveTools(names...)
+}
+
+// stopAll closes every proxied server. Its tools are not removed: they are
+// re-registered as stubs, so the tool list stays the same while no app runs.
+func (m *mcpProxyManager) stopAll() {
+	m.mu.Lock()
+	servers := m.servers
+	m.servers = nil
+	m.status = nil
+	m.mu.Unlock()
+	for _, p := range servers {
+		p.close()
+	}
+	cache := m.loadCache()
+	for name, p := range servers {
+		if _, ok := cache[name]; !ok {
+			m.removeTools(p.tools...) // never cached (cache unwritable): nothing to stub
+		}
+	}
+	m.installStubs(cache)
+}
+
+// ensureStubs registers the cached tools once, before the first tools/list.
+func (m *mcpProxyManager) ensureStubs() {
+	m.mu.Lock()
+	if m.stubbed {
+		m.mu.Unlock()
+		return
+	}
+	m.stubbed = true
+	m.mu.Unlock()
+	m.installStubs(m.loadCache())
+}
+
+// installStubs registers every cached tool whose server is not live.
+func (m *mcpProxyManager) installStubs(cache map[string][]cachedMCPTool) {
+	for _, server := range sortedKeys(cache) {
+		m.mu.Lock()
+		_, live := m.servers[server]
+		if !live {
+			if m.status == nil {
+				m.status = map[string]string{}
+			}
+			if _, ok := m.status[server]; !ok {
+				m.status[server] = mcpStubStatus
+			}
+		}
+		m.mu.Unlock()
+		if live {
+			continue
+		}
+		for _, t := range cache[server] {
+			m.registerStubTool(server, t)
+		}
+	}
+}
+
+func (m *mcpProxyManager) registerStubTool(server string, t cachedMCPTool) {
+	name := proxyToolName(server, t.Name)
+	schema := t.InputSchema
+	if schema == nil {
+		schema = map[string]any{"type": "object"}
+	}
+	m.addTool(&mcp.Tool{Name: name, Title: t.Title, Description: "[" + server + "] " + t.Description, InputSchema: schema, Annotations: t.Annotations},
+		func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			m.mu.Lock()
+			app, status := m.app, m.status[server]
+			m.mu.Unlock()
+			if app == "" {
+				return mcpError("%s: mcpapp is not ready yet, or this server is down: see trustant_status / app_status", name), nil
+			}
+			if status == "" || status == mcpStubStatus {
+				status = "starting, retry in a few seconds"
+			}
+			return mcpError("%s: the %s MCP server of app %s is not available (%s); see app_status", name, server, app, status), nil
+		})
+}
+
+func (m *mcpProxyManager) cacheFile() (string, error) {
+	if m.cachePath != nil {
+		return m.cachePath()
+	}
+	return mcpToolCachePath()
+}
+
+func (m *mcpProxyManager) loadCache() map[string][]cachedMCPTool {
+	path, err := m.cacheFile()
+	if err != nil {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var cache map[string][]cachedMCPTool
+	if err := json.Unmarshal(data, &cache); err != nil {
+		log.Printf("[mcp proxy] ignoring invalid %s: %s", path, err)
+		return nil
+	}
+	return cache
+}
+
+// saveCache records the tools a server exposes now. Tools it no longer
+// exposes stay in the cache, so a name once listed never disappears.
+func (m *mcpProxyManager) saveCache(server string, tools []*mcp.Tool) {
+	path, err := m.cacheFile()
+	if err != nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock() // serializes the read-modify-write between servers
+	cache := m.loadCache()
+	if cache == nil {
+		cache = map[string][]cachedMCPTool{}
+	}
+	seen := map[string]bool{}
+	var list []cachedMCPTool
+	for _, t := range tools {
+		seen[t.Name] = true
+		list = append(list, cachedMCPTool{Name: t.Name, Title: t.Title, Description: t.Description, InputSchema: t.InputSchema, Annotations: t.Annotations})
+	}
+	for _, old := range cache[server] {
+		if !seen[old.Name] {
+			list = append(list, old)
+		}
+	}
+	cache[server] = list
+	if err := writeJSONAtomic(path, cache, 0600); err != nil {
+		log.Printf("[mcp proxy] cannot write %s: %s", path, err)
+	}
+}
+
+func (p *proxiedMCPServer) close() {
+	if p.session != nil {
+		p.session.Close()
+	}
+	killProxyProcessGroup(p.cmd)
+}
+
+type mcpServerEntry struct {
+	Type    string            `json:"type"`
+	Command string            `json:"command"`
+	Args    []string          `json:"args"`
+	Env     map[string]string `json:"env"`
+	URL     string            `json:"url"`
+}
+
+func (m *mcpProxyManager) restart(app, cfg string) {
+	m.stopAll()
+	if app == "" || cfg == "" {
+		return
+	}
+	data, err := os.ReadFile(cfg)
+	if err != nil {
+		return // not initialized yet: no config, no proxies
+	}
+	var config struct {
+		MCPServers map[string]mcpServerEntry `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(data, &config); err != nil {
+		m.setStatus("_config", "invalid "+cfg+": "+err.Error())
+		return
+	}
+	projectDir := filepath.Join(WorkbenchDir, app)
+	var wg sync.WaitGroup
+	for _, name := range sortedKeys(config.MCPServers) {
+		entry := config.MCPServers[name]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			m.startOne(app, projectDir, name, entry)
+		}()
+	}
+	wg.Wait()
+}
+
+func (m *mcpProxyManager) setStatus(name, value string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.status == nil {
+		m.status = map[string]string{}
+	}
+	m.status[name] = value
+}
+
+var proxyToolNameUnsafe = regexp.MustCompile(`[^A-Za-z0-9_-]`)
+
+// proxyToolName is <server>__<tool>, restricted to the characters and length
+// MCP clients accept for tool names.
+func proxyToolName(server, tool string) string {
+	name := proxyToolNameUnsafe.ReplaceAllString(server, "_") + "__" + proxyToolNameUnsafe.ReplaceAllString(tool, "_")
+	if len(name) > 64 {
+		name = name[:64]
+	}
+	return name
+}
+
+func (m *mcpProxyManager) startOne(app, projectDir, name string, entry mcpServerEntry) {
+	ctx, cancel := context.WithTimeout(context.Background(), mcpProxyConnectTimeout)
+	defer cancel()
+
+	var transport mcp.Transport
+	var cmd *exec.Cmd
+	switch entry.Type {
+	case "http", "streamable-http", "remote":
+		if entry.URL == "" {
+			m.setStatus(name, "error: no url")
+			return
+		}
+		transport = &mcp.StreamableClientTransport{Endpoint: entry.URL}
+	default:
+		if entry.Command == "" {
+			m.setStatus(name, "error: no command")
+			return
+		}
+		cmd = exec.Command(entry.Command, entry.Args...)
+		cmd.Dir = projectDir
+		cmd.Env = os.Environ()
+		for _, k := range sortedKeys(entry.Env) {
+			cmd.Env = append(cmd.Env, k+"="+entry.Env[k])
+		}
+		cmd.Stderr = &proxyStderr{server: name}
+		prepareProxyCommand(cmd)
+		transport = &mcp.CommandTransport{Command: cmd, TerminateDuration: 3 * time.Second}
+	}
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "trustant-proxy", Version: appVersion}, nil)
+	session, err := client.Connect(ctx, transport, nil)
+	if err != nil {
+		killProxyProcessGroup(cmd)
+		m.setStatus(name, "error: "+err.Error())
+		return
+	}
+	p := &proxiedMCPServer{session: session, cmd: cmd}
+	var tools []*mcp.Tool
+	for tool, err := range session.Tools(ctx, nil) {
+		if err != nil {
+			p.close()
+			m.setStatus(name, "error listing tools: "+err.Error())
+			return
+		}
+		tools = append(tools, tool)
+	}
+	// Cache before registering: stopAll stubs exactly what the cache holds.
+	m.saveCache(name, tools)
+	for _, tool := range tools {
+		p.tools = append(p.tools, m.registerProxyTool(name, session, tool))
+	}
+
+	m.mu.Lock()
+	// The app may have changed while this server was booting.
+	if m.app != app {
+		m.mu.Unlock()
+		p.close()
+		m.installStubs(map[string][]cachedMCPTool{name: m.loadCache()[name]})
+		return
+	}
+	if m.servers == nil {
+		m.servers = map[string]*proxiedMCPServer{}
+	}
+	m.servers[name] = p
+	m.mu.Unlock()
+	m.setStatus(name, fmt.Sprintf("ok (%d tools)", len(p.tools)))
+}
+
+func (m *mcpProxyManager) registerProxyTool(server string, session *mcp.ClientSession, tool *mcp.Tool) string {
+	name := proxyToolName(server, tool.Name)
+	schema := tool.InputSchema
+	if schema == nil {
+		schema = map[string]any{"type": "object"}
+	}
+	desc := "[" + server + "] " + tool.Description
+	original := tool.Name
+	m.addTool(&mcp.Tool{Name: name, Title: tool.Title, Description: desc, InputSchema: schema, Annotations: tool.Annotations},
+		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			var args any
+			if req.Params != nil && len(req.Params.Arguments) > 0 {
+				args = req.Params.Arguments
+			}
+			res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: original, Arguments: args})
+			if err != nil {
+				return mcpError("%s: %s", name, err), nil
+			}
+			return res, nil
+		})
+	return name
+}
+
+// proxyStderr forwards a proxied server's stderr to the Trustant log, line
+// prefixed, so a crashing server is diagnosable.
+type proxyStderr struct {
+	server string
+	buf    []byte
+}
+
+func (p *proxyStderr) Write(b []byte) (int, error) {
+	p.buf = append(p.buf, b...)
+	for {
+		i := strings.IndexByte(string(p.buf), '\n')
+		if i < 0 {
+			break
+		}
+		log.Printf("[mcp proxy %s] %s", p.server, string(p.buf[:i]))
+		p.buf = p.buf[i+1:]
+	}
+	return len(b), nil
+}

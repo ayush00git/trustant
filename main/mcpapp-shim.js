@@ -1,0 +1,232 @@
+// Trustant MCP App shim (spec/22-mcpserver.md, "The frontend as an MCP App").
+// Injected first in <head> of the bundle app_show builds. Inside an MCP App host
+// it speaks the ui/* protocol over postMessage, asks for full screen, routes the
+// app's same-origin fetch() calls to the app_fetch tool, and replaces the page
+// when the bundle version changes. In a normal browser it does nothing.
+(function () {
+  var VERSION = "__TRUSTANT_BUNDLE_VERSION__";
+  var T = window.__trustant;
+  if (T) {
+    // A new bundle written by the live reload: the window and this closure
+    // survive, but document.open erased the window's listeners.
+    T.version = VERSION;
+    if (T.attach) T.attach();
+    return;
+  }
+  T = window.__trustant = { version: VERSION };
+  if (!window.parent || window.parent === window) return;
+
+  // Hosts sandbox the view without allow-same-origin: location.origin is
+  // "null" and location.href "about:srcdoc", which is no valid URL base.
+  // Routers (React Router) build URLs on it and throw; give them a base.
+  if (location.origin === "null" && window.URL) {
+    var RealURL = window.URL;
+    var fixBase = function (base) {
+      var s = String(base);
+      return s === "null" || /^about:/i.test(s) ? "http://app.invalid/" : base;
+    };
+    var PatchedURL = function URL(url, base) {
+      return arguments.length > 1 && base !== undefined ? new RealURL(url, fixBase(base)) : new RealURL(url);
+    };
+    PatchedURL.prototype = RealURL.prototype;
+    Object.getOwnPropertyNames(RealURL).forEach(function (k) {
+      if (typeof RealURL[k] === "function" && !(k in PatchedURL)) {
+        PatchedURL[k] = RealURL[k].bind(RealURL);
+      }
+    });
+    ["canParse", "parse"].forEach(function (k) {
+      if (RealURL[k]) {
+        PatchedURL[k] = function (url, base) {
+          return arguments.length > 1 && base !== undefined ? RealURL[k](url, fixBase(base)) : RealURL[k](url);
+        };
+      }
+    });
+    window.URL = PatchedURL;
+  }
+
+  var PROTOCOL = "2026-01-26";
+  var seq = 0;
+  var pending = {};
+  var realFetch = window.fetch ? window.fetch.bind(window) : null;
+
+  function send(msg) { window.parent.postMessage(msg, "*"); }
+  function notify(method, params) { send({ jsonrpc: "2.0", method: method, params: params || {} }); }
+  function request(method, params) {
+    return new Promise(function (resolve, reject) {
+      var id = "trustant-" + (++seq);
+      pending[id] = { resolve: resolve, reject: reject };
+      send({ jsonrpc: "2.0", id: id, method: method, params: params || {} });
+    });
+  }
+
+  function onMessage(ev) {
+    if (ev.source !== window.parent) return;
+    var m = ev.data;
+    if (!m || m.jsonrpc !== "2.0") return;
+    if (m.id !== undefined && m.id !== null && !m.method) {
+      var p = pending[m.id];
+      if (!p) return;
+      delete pending[m.id];
+      if (m.error) p.reject(new Error(m.error.message || "MCP host error"));
+      else p.resolve(m.result);
+      return;
+    }
+    if (m.method && m.id !== undefined && m.id !== null) {
+      // Host requests (ping, ui/resource-teardown): nothing to do but answer.
+      send({ jsonrpc: "2.0", id: m.id, result: {} });
+    }
+  }
+
+  T.ready = request("ui/initialize", {
+    protocolVersion: PROTOCOL,
+    appInfo: { name: "trustant-app", version: VERSION || "0" },
+    appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] }
+  }).then(function (r) {
+    notify("ui/notifications/initialized", {});
+    T.host = r;
+    return r;
+  });
+  T.ready.then(function () {
+    return request("ui/request-display-mode", { mode: "fullscreen" });
+  }).catch(function () { /* the host keeps it inline */ });
+
+  // Inline hosts size the frame from the content.
+  var lastW = 0, lastH = 0;
+  function checkSize() {
+    var el = document.documentElement;
+    if (!el) return;
+    var w = el.scrollWidth, h = el.scrollHeight;
+    if (w !== lastW || h !== lastH) {
+      lastW = w; lastH = h;
+      notify("ui/notifications/size-changed", { width: w, height: h });
+    }
+  }
+
+  function text(r) {
+    return ((r && r.content) || []).filter(function (c) { return c.type === "text"; })
+      .map(function (c) { return c.text; }).join("\n");
+  }
+  function call(name, args) {
+    return T.ready.then(function () {
+      return request("tools/call", { name: name, arguments: args || {} });
+    }).then(function (r) {
+      if (r && r.isError) throw new Error(text(r) || name + " failed");
+      return r;
+    });
+  }
+  function structured(r) { return (r && r.structuredContent) || JSON.parse(text(r)); }
+  T.call = call;
+
+  function toBase64(buf) {
+    var bytes = new Uint8Array(buf), out = "", chunk = 0x8000;
+    for (var i = 0; i < bytes.length; i += chunk) {
+      out += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(out);
+  }
+  function fromBase64(s) {
+    var bin = atob(s || ""), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  // localPath returns the path of a URL the app itself would serve (relative or same-origin), or
+  // null for anything else (absolute URLs to other sites keep the real fetch).
+  function localPath(url) {
+    if (/^\/\//.test(url)) return null;
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url)) {
+      if (!/^https?:/i.test(url)) return null;
+      try {
+        var u = new URL(url);
+        if (u.origin !== location.origin) return null;
+        return u.pathname + u.search;
+      } catch (e) { return null; }
+    }
+    try {
+      var r = new URL(url, "http://app.invalid/");
+      return r.pathname + r.search;
+    } catch (e) { return null; }
+  }
+
+  if (realFetch) {
+    window.fetch = function (input, init) {
+      init = init || {};
+      var isReq = typeof Request !== "undefined" && input instanceof Request;
+      var url = isReq ? input.url : String(input);
+      var path = localPath(url);
+      if (path === null) return realFetch(input, init);
+      var method = (init.method || (isReq ? input.method : "GET") || "GET").toUpperCase();
+      var headers = new Headers(init.headers || (isReq ? input.headers : undefined));
+      var bodyPromise;
+      if (method === "GET" || method === "HEAD") {
+        bodyPromise = Promise.resolve(null);
+      } else if (init.body !== undefined && init.body !== null) {
+        var wrapped = new Response(init.body);
+        var ct = wrapped.headers.get("content-type");
+        if (ct && !headers.has("content-type")) headers.set("content-type", ct);
+        bodyPromise = wrapped.arrayBuffer();
+      } else if (isReq) {
+        bodyPromise = input.arrayBuffer();
+      } else {
+        bodyPromise = Promise.resolve(null);
+      }
+      return bodyPromise.then(function (buf) {
+        var h = {};
+        headers.forEach(function (v, k) { h[k] = v; });
+        var args = { method: method, path: path, headers: h };
+        if (buf && buf.byteLength) args.body = toBase64(buf);
+        return call("app_fetch", args);
+      }).then(function (r) {
+        var o = structured(r);
+        var empty = method === "HEAD" || o.status === 204 || o.status === 205 || o.status === 304;
+        return new Response(empty ? null : fromBase64(o.body), {
+          status: o.status, statusText: o.statusText || "", headers: o.headers || {}
+        });
+      }).catch(function (e) {
+        throw new TypeError("Failed to fetch " + path + ": " + (e && e.message ? e.message : e));
+      });
+    };
+  }
+
+  function banner(msg) {
+    var id = "trustant-changed-banner";
+    if (!document.body || document.getElementById(id)) return;
+    var d = document.createElement("div");
+    d.id = id;
+    d.textContent = msg;
+    d.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:2147483647;padding:8px 12px;" +
+      "background:#1f2937;color:#fff;font:13px system-ui,sans-serif;text-align:center";
+    document.body.appendChild(d);
+  }
+
+  // Live reload: when the server built a new bundle, swap the document in place.
+  var busy = false;
+  function poll() {
+    if (busy) return;
+    busy = true;
+    call("app_version", {}).then(function (r) {
+      var o = structured(r);
+      if (!o.version || o.version === T.version) return;
+      return call("app_bundle", {}).then(function (b) {
+        var html = text(b);
+        if (!html) throw new Error("empty bundle");
+        T.version = o.version;
+        document.open();
+        document.write(html);
+        document.close();
+      }).catch(function () {
+        banner("The app changed: ask the agent to run app_show.");
+      });
+    }).catch(function () { /* no app, or the host is busy: try again */ })
+      .then(function () { busy = false; });
+  }
+
+  var timers = [];
+  T.attach = function () {
+    window.removeEventListener("message", onMessage);
+    window.addEventListener("message", onMessage);
+    timers.forEach(clearInterval);
+    timers = [setInterval(checkSize, 500), setInterval(poll, 2000)];
+  };
+  T.attach();
+})();

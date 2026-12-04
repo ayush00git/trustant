@@ -1,0 +1,221 @@
+# 22 — MCP server (`mcpapp`)
+
+An external agent (Claude Code, Claude Desktop, Codex) builds **one OpenServerless app, `mcpapp`**, through an MCP server in Trustant. The agent is the coding assistant, so Trustant starts **no TruACP, no Pi and no Vite dev server** for it. It writes files. Every function it writes is deployed on its own. The frontend is bundled into one HTML page and shown inside the agent as an **MCP App**, with `fetch` turned into tool calls.
+
+Issue #266. Code: `main/mcpserver.go` (endpoint, token, file and lifecycle tools, resources), `main/mcpinit.go`, `main/mcpdeploy.go`, `main/mcpapp.go` (+ `mcpapp-shim.js`, `mcpapp-vite.config.mjs`), `main/mcpproxy*.go`, `cmd/trumcp/`, `util/mcptest.sh`.
+
+## 1. Transport and token
+
+- **`/mcp`** on `trustant.<domain>`: MCP over Streamable HTTP with stateful sessions, built with `github.com/modelcontextprotocol/go-sdk` (pure Go, `CGO_ENABLED=0`). The SDK's localhost DNS-rebinding check is off, because the bearer token already prevents rebinding.
+- **Bearer token**, compared in constant time. Missing or wrong → 401 with `WWW-Authenticate: Bearer realm="trustant"`.
+- **The client owns the token.** The server stores it in `$WORKSPACE_DIR/token.mcp` (one line, mode 0600, written atomically, re-read when its mtime changes). If the file is missing, the server generates a random token, so `/mcp` is never left open. There is no `.env` variable for it.
+  - `GET /api/v1/token` → `{set, url, fingerprint}`. The fingerprint is the first 8 hex characters of sha256(token); the token itself is never returned.
+  - `PUT /api/v1/token {token}`: the token must match `^[A-Za-z0-9_-]{32,256}$`. The PUT stores it and closes every MCP session.
+    - With local login off it is open, like the other UI APIs.
+    - With local login on it needs a UI session plus CSRF, or `Bearer <current token>`.
+- `/mcp`, `/api/v1/token` and `/api/v1/init` are public in the session middleware (`publicAuthPath`): each one carries its own auth.
+- **Configure page**: an "MCP Server" card shows the URL, the token fingerprint and the `trumcp --all` / `trumcp --clean` commands.
+
+## 2. `trumcp`: the stdio bridge (`cmd/trumcp/`, its own Go module)
+
+The agents launch it over stdio on the host. It is pure Go (darwin, linux, windows), and its only direct dependency is `go-sdk`, at the version pinned in `main/go.mod` (a test checks this).
+
+`trumcp [--port N] [-c|--claude-code] [-d|--claude-desktop] [-x|--codex] [--all] [--clean]`
+
+- **Port and logging.** `--port` defaults to 80 (production); development uses 8910. stdout carries the protocol only; logs go to stderr. Started from a terminal, it prints its usage.
+- **Finding Trustant.**
+  - Support directory: `~/Library/Application Support/Trustant` (macOS), `${XDG_CONFIG_HOME:-~/.config}/trustant` (Linux/WSL), `%APPDATA%\Trustant` (Windows).
+  - `current.ip` is re-read on every connection. On Windows a missing file means `127.0.0.1`.
+  - `trumcp` dials `<ip>:<port>` with `Host: trustant.miniops.me`.
+  - Each failure gives its own error, saying what to do: no IP file, VM unreachable, nothing listening on the port (suggests the other port), not the Trustant MCP API, token refused.
+- **Token.**
+  - `token.mcp` lives in the support directory: 32 random bytes in hex, mode 0600, created with an exclusive link so agents starting together agree on one. A malformed file is an error and is never replaced.
+  - `trumcp` PUTs the token only when the server's fingerprint differs.
+  - On a 401 it re-syncs and retries once.
+  - The token never appears in agent configs, argv or logs.
+- **Bridge.**
+  - `initialize` is always answered: one connection attempt (5 s), then offline, retrying every 10 s.
+  - Tools, resources, resource templates and prompts are mirrored and refreshed on `list_changed`. Calls, results, errors, cancellation and progress pass through.
+  - Tool `_meta` and resource MIME types pass through unchanged; MCP Apps need both.
+  - `resources/subscribe` is advertised. Subscriptions are repeated on every new upstream session, and `notifications/resources/updated` is relayed.
+  - The last tool list is cached in `mcp-tools-client.json` and served while offline.
+  - A request is retried only when the server says the session is missing.
+- **Init.** It sends `POST /api/v1/init` once per process, on the first successful connection (§3). It never delays `initialize`.
+- **`trustant_status`**: a local tool reporting availability, the error if any, the VM address, the URL and the init state.
+- **Registration** works without a running VM. It stores the absolute path of the binary, plus `--port` when it is not 80.
+  - Claude Code: `claude mcp add --scope user`.
+  - Claude Desktop: `mcpServers.trustant` in its config, with a `.bak` backup; invalid JSON is left untouched.
+  - Codex: a marked block in `config.toml`, with a `.bak` backup.
+  - `--clean` removes the entry.
+- **`util/mcptest.sh`** (host, `--port 8910`):
+  - With no arguments it runs the pinned MCP Inspector on `go run .`.
+  - `-c`/`-d`/`-x` build `~/.local/bin/trumcp` and register it.
+  - `-u` unregisters it and `-k` stops a running test.
+  - The pid is kept in `tmp/mcptest.pid`, and Ctrl-C stops the whole process tree.
+
+## 3. Startup: `/api/v1/init` (`mcpinit.go`)
+
+The MCP server always works on the app `mcpapp`. That app is independent of the one open in the UI (`WORKBENCH_DIR/current`), and the UI never stops it.
+
+`POST /api/v1/init` answers 202 and runs the steps below in the background; a concurrent call joins the run in progress. `GET` returns `{state, message, error}`, where `state` is `idle`, `creating`, `initializing`, `ready` or `failed`. Tools wait up to 10 minutes for `ready`, then return the error. Every step is idempotent:
+
+1. **Create.** If `$WORKSPACE_DIR/workspace/mcpapp` is missing, create it from `trustable-ai/trureact` (templates `trustable-ai/trureact-templates`), as `POST /api/repo` does.
+2. **Check out.** If `$WORKBENCH_DIR/mcpapp` is missing, clone it. Then apply the managed `.gitignore`, the `AGENTS.md`/`CLAUDE.md` links and the skills, as a launch does.
+3. **Environment.** Regenerate `.env`/`.env.production` and resolve imports and `.env.shared`. An unresolved required variable makes init fail, naming the variable.
+4. **Account.** Make sure the OpenWhisk user `mcpapp` exists, then run `ops ide login` in the workbench. Remember mcpapp's `AUTH` (from `~/.wskprops`): every `ops` call of mcpapp gets it as `AUTH_CHECK` in its environment, so `ops ide deploy` refuses to deploy as another user. It is not written to `.env`, which init and launch regenerate.
+5. **Tools.** Generate `.mcp.json`, `AGENTS.md`, the contract and the agent links (as a launch does), then run `npm install` when `node_modules/.package-lock.json` is missing or older than `package.json` or `package-lock.json`. The app's MCP servers start once init is `ready` (§6.5). The CLI wrappers a launch writes for Pi (`rclone`, `psql`, `redis-cli`) are not written: they are global and serve the in-VM agent only.
+6. **Deploy.** If `packages/` holds actions, run `ops ide deploy --packages` once.
+
+Init does **not**:
+- check the Pi model;
+- write the notebook or Pi configuration;
+- start TruACP, `ops ide devel` or Vite;
+- touch ports 4096 or 5173;
+- write a pgid file or `current`.
+
+The launch steps it needs are factored out of `handleLaunchGet` into functions the full launch shares: `prepareWorkbench`, `ensureAppAccount`, `opsIDELogin`, `generateLaunchProjectFiles` (`launch.go`). `/api/repo` (create) runs before the lifecycle lock, since it may take it; every later step and every `ops` call holds it, because `ops` login state is global.
+
+**Sharing `ops` with the UI.** Before an mcpapp `ops` call, if `~/.wskprops` holds another `AUTH` (the UI launched another app meanwhile), mcpapp logs in again first; afterwards the login of the app open in the UI (`WORKBENCH_DIR/current`) is restored, as `refreshSharedPool` does. Init restores it too. A watcher deploy of the UI's app that runs in that window could still use mcpapp's login; that window is a few seconds.
+
+**Tools wait for init.** Every tool except `app_status`, `app_version`, `app_bundle` and `app_fetch` waits for `ready` (§3). An idle or failed init is started again by the next tool call, so fixing the cause (e.g. setting a variable in the UI) is enough. `app_version` and `app_bundle` never wait: the view polls them.
+
+The UI lists `mcpapp` like any other app, and launching it there does the normal full launch.
+
+## 4. File tools
+
+All paths are relative to `$WORKBENCH_DIR/mcpapp` and stay inside it:
+- no `..` and no absolute paths;
+- symlinks must resolve inside the workbench;
+- writes also resolve the deepest existing ancestor.
+
+The app root cannot be deleted. Some files are read-only:
+- `.git`, `.trustant` and `node_modules`;
+- the files that launch regenerates: `.mcp.json`, `.env`, `.env.production`, `.openserverless-contract.md`, `CLAUDE.md`, `.claude`.
+
+`AGENTS.md` and `.gitignore` can be written, keeping the managed block, but not deleted.
+
+| Tool | Arguments | Result |
+|---|---|---|
+| `files_list` | `path?`, `recursive?` | entries with type and size; one level unless `recursive` (at most 2000; `node_modules`, `.git`, `dist`, `build` and similar skipped) |
+| `files_read` | `path`, `offset?`, `limit?` | text by lines; binary files as base64 (1 MB limit) |
+| `files_write` | `path`, `content`, `base64?`, `deploy?` | written (5 MB max), plus the deploy report (§5) |
+| `files_delete` | `path` | deleted, plus the undeploy report (§5) |
+| `files_search` | `pattern`, `path?`, `regex?` | at most 200 matches as `path:line: text` |
+
+## 5. Functions: one action, one deploy (`mcpdeploy.go`)
+
+The layout is `packages/<pkg>/<name>.<ext>` for a single-file action and `packages/<pkg>/<name>/` for a multi-file action. A path's action is that file or directory.
+
+- **Write.** `files_write` under `packages/<pkg>/` runs `ops ide deploy packages/<pkg>/<name>` in the workbench.
+  - On success it appends `Deployed <pkg>/<name>` and the action's URL `$OPS_HOST/api/my/<pkg>/<name>`.
+  - On failure it returns `isError` with the tail of the output.
+  - `deploy: false` skips the deploy, to save repeated deploys while writing several files of one action.
+- **Delete.** Deleting a whole action runs `ops ide undeploy packages/<pkg>/<name>`. Deleting one file of a multi-file action redeploys that action.
+- **Package `.env`.** A change to `packages/.env` or a package's `.env` redeploys every action of that package (or of all packages), one by one: `ops ide deploy <dir>` takes only an action, not a package.
+- **Failure.** `ops ide deploy <action>` reports a missing action with `❌` and exit 0, so `❌` in the output also counts as a failure. The file stays written.
+- **`action_deploy {action}`** deploys an action (`<pkg>/<name>` or its path), or a whole package (`<pkg>`), by hand.
+- **`action_list`** lists the actions with the time of their last deploy and whether the source is newer.
+- **`action_invoke {action, method?, body?}`** calls `$OPS_HOST/api/my/<pkg>/<name>` and returns the status and body.
+- **Bookkeeping.** Deploys run one at a time, and each is recorded in `.trustant/deploys.json`.
+
+## 6. Frontend as an MCP App (`mcpapp.go`, `mcpapp-shim.js`, `mcpapp-vite.config.mjs`)
+
+This uses the MCP Apps extension (`@modelcontextprotocol/ext-apps`, protocol `2026-01-26`).
+
+### 6.1 Tools and resource
+
+| Tool / resource | Visible to | Does |
+|---|---|---|
+| `app_show` | model | `_meta.ui.resourceUri` and the legacy `_meta["ui/resourceUri"]` = `ui://trustant/app.html`. Builds when stale; returns `{version, bytes, build_time, warnings?}` or the build error (`isError`) |
+| `ui://trustant/app.html` | — | MIME `text/html;profile=mcp-app`; the current bundle, or a placeholder page |
+| `app_version` | app | `{version, stale, error?}`; starts a background rebuild when stale |
+| `app_bundle` | app | the page as text, for live reload |
+| `app_fetch` | app | one HTTP request on the app's behalf (§6.4) |
+
+`_meta.ui.visibility: ["app"]` hides the app-only tools from the model.
+
+### 6.2 Bundling into one file
+
+1. Write `.trustant/vite.mcpapp.config.mjs` and run `node_modules/.bin/vite build --config <it> --mode development` in the workbench: one build at a time, 5-minute limit.
+   - The config loads the app's own `vite.config.*` (`loadConfigFromFile`) and merges in: `base: "./"`, `outDir: .trustant/mcpapp/dist`, `assetsInlineLimit` 1 GiB, `cssCodeSplit: false`, `modulePreload: false`, `copyPublicDir: false`, and `inlineDynamicImports` with `manualChunks` removed.
+   - The app's config and `package.json` are never changed, and no npm package is added.
+2. Go inlines the files Vite emitted:
+   - the script becomes `<script type="module">`, with `</script` escaped;
+   - the stylesheet becomes `<style>`, with `</style` escaped;
+   - `modulepreload` links are dropped;
+   - any other file left in `dist` produces a warning.
+3. Quoted `"/x"`, `"./x"` and `url(/x)` references to files in `public/` become `data:` URIs. The limits are 2 MiB per file and 10 MiB in total; anything beyond them produces a warning.
+4. The **version** is the SHA-256 of the page (16 hex characters). The shim goes first in `<head>`, and the result is saved to `.trustant/mcpapp/app.html`. `.trustant/` is added to the managed `.gitignore` block.
+5. A failed build keeps the last good bundle, and an unchanged tree is not rebuilt only to fail again.
+
+### 6.3 Staleness and notifying the client
+
+- **Staleness.** The bundle is stale when a source is newer than the newest one the build saw. The check skips `packages/`, `.git`, `.trustant`, `dist`, `.acp-data`, every `node_modules`, and the app root's own mtime. The root `node_modules` is checked shallowly: `.package-lock.json` and its top-level non-dot entries. So an `npm install` triggers a rebuild.
+- **Notifying.** `resources/subscribe` is supported, and `notifications/resources/updated` is sent once per new version. While any session is subscribed, a watcher polls every 2 s and rebuilds once the sources have been quiet for 1 s.
+- **Telling the agent.**
+  - The instructions and the `app_show` description tell the agent to call `app_show` after every frontend change.
+  - `files_write` and `files_delete` on a frontend path end with `Frontend changed: call app_show to update the view.` This covers `package.json` and the lockfiles; it does not cover `packages/`.
+
+### 6.4 The adapter (shim) and `app_fetch`
+
+The shim is a classic script and does nothing outside an iframe.
+
+- **Handshake.** It sends `ui/initialize` with `availableDisplayModes` inline and fullscreen, then `ui/notifications/initialized`, then `ui/request-display-mode {mode: "fullscreen"}`.
+  - It answers host requests with `{}`.
+  - It sends `ui/notifications/size-changed` when the size changes, checking every 500 ms.
+- **URL base.** The sandbox gives the page a `null` origin and the address `about:srcdoc`, and React Router throws on that base. So `URL`, `URL.canParse` and `URL.parse` resolve against `http://app.invalid/` instead. Hash routers work.
+- **`fetch`.** A relative or same-origin URL becomes `tools/call app_fetch` with the method, path and query, the headers, and the body as base64.
+  - Accepted inputs: `Request` objects, and string, `FormData`, `Blob` or `URLSearchParams` bodies.
+  - The answer becomes a `Response`. Errors reject with a `TypeError`.
+  - Other URLs go to the real `fetch`.
+  - `XMLHttpRequest`, WebSocket and `EventSource` are not routed.
+- **Live reload.** Every 2 s the shim calls `app_version`. On a new version it calls `app_bundle` and replaces the page with `document.open/write/close`.
+  - `document.open` removes the page's listeners, so the new shim attaches them again (`__trustant.attach`).
+  - If the reload fails, a banner tells the user to ask the agent to run `app_show`.
+- **`app_fetch {method, path, headers, body}`** replaces the app's Vite proxy, with no Vite running.
+  - `/api/my/...` goes to `OPS_HOST`, or `OPSDEV_HOST` when that is unset, both read from the workbench `.env`. Neither is normally there (`ops ide devel` exports them to Vite), so the default is what `ops ide login` computes for `OPSDEV_HOST`: `<scheme>://<OPS_USER or mcpapp>.<host of OPS_APIHOST>`, e.g. `http://mcpapp.miniops.me`. It does not depend on the global `~/.ops` state. The `Host` header is set to the target's own host (Vite's `changeOrigin`).
+  - Any other path → 404 `not an API path`. The path must start with a single `/`.
+  - Hop-by-hop headers, `Host`, `Content-Length` and `Accept-Encoding` are dropped.
+  - Limits: 60 s, 10 MiB request body, 8 MiB response.
+  - It returns `{status, statusText, headers, body (base64)}`.
+
+### 6.5 The app's own MCP servers (`mcpproxy*.go`)
+
+The servers listed in the private launch config (`~/.config/trustant/runtime/mcpapp/mcp.json`) are re-exposed: postgres, redis, milvus, mongodb, s3, openserverless and others.
+
+- **Starting.** Trustant starts each one as an MCP client: over stdio in the workbench with the app's env, or over Streamable HTTP.
+  - Each runs in its own process group, killed as a group; on Linux also with `Pdeathsig`.
+  - They start in parallel, each limited to 90 s.
+  - A server that fails is reported in `app_status`; the others keep working.
+- **Tool names.** Each tool is registered as `<server>__<tool>` (sanitized, at most 64 characters), with the description prefixed by `[<server>]`. Calls are forwarded unchanged, and credentials stay on the host.
+- **Stub tools.** Tool metadata is cached in `~/.config/trustant/runtime/mcp-tools.json`.
+  - Until init is `ready`, or while a server is down, its tools stay listed as stubs that return an error.
+  - So the tool list never shrinks, which matters for Codex because it ignores `list_changed`.
+
+## 7. Lifecycle tools
+
+- **`app_status`**: init state, apihost and `OPS_HOST`, the actions with their deploy state, the bundle `{version, stale, error?}`, the state of the MCP servers, and git status.
+- **`app_save {message}`**: commit in the workbench and push to the workspace bare repo.
+- **`app_publish`**: calls `/api/publish/remote` (license-gated).
+
+These call the existing `/api` handlers in process (`callAPI`, against `http.DefaultServeMux`; SSE becomes progress notifications plus the final result). An HTTP status ≥ 400, or an `error` key in the JSON, marks the result as an error. The license prefixes are passed through verbatim.
+
+## 8. Instructions and resources
+
+- **Instructions.** The `initialize` result carries short instructions:
+  - `packages/` holds the functions and `src/` the frontend;
+  - writing a function deploys it, at its URL;
+  - call `app_show` after frontend changes;
+  - `app_fetch` is the browser path and `action_invoke` the test path.
+- **Resources:**
+  - `trustant://instructions/openserverless`;
+  - `trustant://instructions/contract`;
+  - `trustant://app/agents`, the app's `AGENTS.md`;
+  - `trustant://app/skills/{name}`.
+
+## 9. Out of scope
+
+- TruACP, Pi and Vite for MCP;
+- choosing among the apps: it is always `mcpapp`;
+- a browser proxy, UI location tracking, or a split view;
+- screenshots or a browser runtime in the VM.

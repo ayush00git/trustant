@@ -49,6 +49,7 @@ var trustantGitignoreEntries = []string{
 	".claude",
 	".claude.removed",
 	".openserverless-contract.md",
+	".trustant/",
 }
 
 // trustantUntrackPaths are the managed entries that older workbenches committed

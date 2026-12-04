@@ -7,6 +7,15 @@ separate invariant: the upstream `milvus_cli` entry point is installed
 globally at `/usr/local/bin/milvus_cli`, while the Trustant-managed
 auto-connect wrapper is a regular executable at `~/.local/bin/milvus_cli`.
 
+The MCP server's init of `mcpapp` ([22-mcpserver.md](22-mcpserver.md) §3)
+reuses the launch steps through the functions `handleLaunchGet` is built from:
+`prepareWorkbench` (clone or reuse, env files, dependencies, `.gitignore`,
+shared pool, import gate, skills), `ensureAppAccount`, `opsIDELogin` and
+`generateLaunchProjectFiles` (`.mcp.json`, `AGENTS.md`, contract, agent links,
+commit). It skips the Pi model check, `ops ide clean`, the full `ops ide deploy`
+(it deploys only `--packages`, and only when there are actions), the CLI
+tooling, TruACP, `ops ide devel` and the pgid/`current` files.
+
 # GET /api/launch/<name>
 
 When invoking this api it should check the folder

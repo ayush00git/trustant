@@ -35,8 +35,13 @@ CLAUDE.md.removed
 .claude
 .claude.removed
 .openserverless-contract.md
+.trustant/
 # >>> end trustant managed <<<
 ```
+
+`.trustant/` holds what the MCP server generates in the workbench: the MCP App
+bundle and its wrapper Vite config, and the deploy records
+([22-mcpserver.md](22-mcpserver.md)).
 
 Rules:
 
