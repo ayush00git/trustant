@@ -191,6 +191,7 @@ The shim is a classic script and does nothing outside an iframe.
   - It answers host requests with `{}`.
   - It sends `ui/notifications/size-changed` when the size changes, checking every 500 ms.
 - **URL base.** The sandbox gives the page a `null` origin and the address `about:srcdoc`, and React Router throws on that base. So `URL`, `URL.canParse` and `URL.parse` resolve against `http://app.invalid/` instead. Hash routers work.
+- **The frame never navigates.** A `srcdoc` page resolves relative URLs against its parent's address, the host's sandbox page. So `HashRouter`'s `pushState("#/todo")` names another origin and throws, React Router falls back to `location.assign`, and the host removes the frame ("navigate its frame to an origin it did not declare"). The shim keeps navigation inside the page: `pushState` and `replaceState` get `about:srcdoc#<fragment>`. A click on a link the app does not handle goes to `#fragment` in the page, or to `ui/open-link` for an `http(s):`/`mailto:` link. A form submit the app does not handle is cancelled.
 - **`fetch`.** A relative or same-origin URL becomes `tools/call app_fetch` with the method, path and query, the headers, and the body as base64.
   - Accepted inputs: `Request` objects, and string, `FormData`, `Blob` or `URLSearchParams` bodies.
   - The answer becomes a `Response`. Errors reject with a `TypeError`.
