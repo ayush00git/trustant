@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Publish</title>
+<style>
+  :root { --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; --err:#b91c1c; --ok:#047857; --warn:#92400e; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px; font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--fg); background:#fff; }
+  h1 { font-size:17px; margin:0 0 2px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .step { border:1px solid var(--line); border-radius:8px; padding:12px; margin-top:12px; }
+  .step h2 { font-size:14px; margin:0 0 6px; display:flex; gap:8px; align-items:center; }
+  .badge { font-size:11px; font-weight:600; border-radius:999px; padding:1px 8px; background:#f3f4f6; color:var(--muted); }
+  .badge.ok { background:#ecfdf5; color:var(--ok); } .badge.err { background:#fef2f2; color:var(--err); }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:7px; padding:6px 12px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.55; cursor:default; }
+  input, textarea { font:inherit; width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:7px; margin-top:4px; }
+  textarea { font-family:ui-monospace,monospace; font-size:12px; height:70px; }
+  label { display:block; margin-top:8px; font-size:13px; color:var(--muted); }
+  .actions { display:flex; gap:8px; margin-top:10px; align-items:center; flex-wrap:wrap; }
+  .msg { margin-top:8px; font-size:13px; white-space:pre-wrap; }
+  .err { color:var(--err); } .ok { color:var(--ok); } .warn { color:var(--warn); }
+  pre { background:#111827; color:#e5e7eb; font-size:11px; padding:8px; border-radius:7px; max-height:220px; overflow:auto; white-space:pre-wrap; margin:8px 0 0; }
+  progress { width:100%; height:8px; margin-top:8px; }
+  a { color:var(--accent); cursor:pointer; }
+  .hidden { display:none !important; }
+</style>
+<!--TRUSTANT-BRIDGE-->
+</head>
+<body>
+  <h1>Publish <span id="appName"></span></h1>
+  <div class="muted">Publishing deploys the app to a production Trustant Serverless (OpenServerless). The license, token and password you type here stay in Trustant: the agent never sees them.</div>
+
+  <div class="step" id="licenseStep">
+    <h2>1. License <span class="badge" id="licenseBadge">…</span></h2>
+    <div id="licenseInfo" class="muted"></div>
+    <div id="licenseForm" class="hidden">
+      <label>Paste your Trustant license (lic_…)
+        <textarea id="license" spellcheck="false" placeholder="lic_..."></textarea></label>
+      <div class="actions">
+        <button class="primary" id="licenseBtn">Install license</button>
+        <span class="muted">Get one with Development or Enterprise on <a id="trustantLink">trustant.ai</a>, or write to sales@trustant.ai.</span>
+      </div>
+    </div>
+    <div class="msg err hidden" id="licenseError"></div>
+  </div>
+
+  <div class="step hidden" id="targetStep">
+    <h2>2. Production target <span class="badge" id="targetBadge">…</span></h2>
+    <div id="targetInfo" class="muted"></div>
+    <div class="actions" id="targetActions">
+      <button class="primary hidden" id="provisionBtn"></button>
+      <button id="manualBtn">Enter API host, user and password</button>
+    </div>
+    <div id="tokenForm" class="hidden">
+      <div class="msg" id="tokenText"></div>
+      <label>Provisioning token <input type="password" id="token" autocomplete="off"></label>
+      <div class="muted" style="margin-top:4px">You can change this token later on Configuration.</div>
+      <div class="actions"><button class="primary" id="tokenBtn">Create App</button><button id="tokenCancel">Cancel</button></div>
+    </div>
+    <div id="manualForm" class="hidden">
+      <label>OPS_APIHOST <input type="text" id="apihost" placeholder="https://your-truserverless-host.n7s.co" autocomplete="off"></label>
+      <label>OPS_USER <input type="text" id="user" autocomplete="off"></label>
+      <label>OPS_PASSWORD <input type="password" id="password" autocomplete="off"></label>
+      <div class="muted" style="margin-top:6px">You need a Nuvolaris TruServerless for publishing. Get yours with Development or Enterprise on trustant.ai or contact us at sales@trustant.ai.</div>
+    </div>
+    <div class="msg warn hidden" id="existsWarn"></div>
+  </div>
+
+  <div class="step hidden" id="publishStep">
+    <h2>3. Publish <span class="badge" id="publishBadge">ready</span></h2>
+    <div class="actions"><button class="primary" id="publishBtn">Publish</button></div>
+  </div>
+
+  <div class="step hidden" id="jobStep">
+    <h2 id="jobTitle">Working…</h2>
+    <progress id="jobBar" max="1" value="0"></progress>
+    <div class="muted" id="jobMessage"></div>
+    <pre id="jobOutput" class="hidden"></pre>
+    <div class="msg" id="jobResult"></div>
+  </div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var state = null, manual = false, polling = null, reported = "";
+
+  function show(el, on) { el.classList.toggle("hidden", !on); }
+  function badge(el, text, kind) { el.textContent = text; el.className = "badge" + (kind ? " " + kind : ""); }
+  function hostOf(u) { try { return new URL(u).host; } catch (e) { return u; } }
+  function isLicenseError(msg) { return /^(License required|Host not licensed)/.test(msg || ""); }
+
+  function refresh() {
+    return TV.call("publish_state", {}).then(function (r) { state = TV.data(r); render(); })
+      .catch(function (e) { $("licenseInfo").textContent = e.message; badge($("licenseBadge"), "error", "err"); });
+  }
+
+  function render() {
+    $("appName").textContent = state.app;
+    var lic = state.license || {}, prod = state.production || {}, job = state.job || {};
+    // 1. License
+    if (lic.valid) {
+      badge($("licenseBadge"), "valid", "ok");
+      $("licenseInfo").textContent = (lic.sub ? lic.sub + " · " : "") + (lic.exp ? "expires " + lic.exp : "") +
+        (lic.hosts && lic.hosts.length ? " · hosts " + lic.hosts.join(", ") : "");
+      show($("licenseForm"), false);
+    } else {
+      badge($("licenseBadge"), lic.present ? "invalid" : "missing", "err");
+      $("licenseInfo").textContent = lic.present ? "The installed license is not valid: " + lic.reason : "No license is installed: publishing needs one.";
+      show($("licenseForm"), true);
+    }
+    // 2. Target
+    show($("targetStep"), !!lic.valid);
+    var host = lic.license_host;
+    if (prod.configured && !manual) {
+      badge($("targetBadge"), "configured", "ok");
+      $("targetInfo").textContent = "Publishes to " + prod.apihost + " as " + prod.user + (prod.url ? " → " + prod.url : "") + ".";
+    } else {
+      badge($("targetBadge"), manual ? "manual" : "not set", manual ? "" : "err");
+      $("targetInfo").textContent = host
+        ? "Create the app on your licensed host " + hostOf(host) + ", or enter another OpenServerless."
+        : "Enter the OpenServerless to publish to.";
+    }
+    $("provisionBtn").textContent = "Create App on " + hostOf(host || "");
+    show($("provisionBtn"), !!host && !prod.configured);
+    $("manualBtn").textContent = manual ? "Cancel" : (prod.configured ? "Change" : "Enter API host, user and password");
+    show($("manualForm"), manual);
+    if (manual && !$("apihost").value) { $("apihost").value = prod.apihost || ""; $("user").value = prod.user || ""; }
+    // 3. Publish
+    show($("publishStep"), !!lic.valid && (prod.configured || manual));
+    var running = job.state === "running";
+    $("publishBtn").disabled = running; $("provisionBtn").disabled = running; $("tokenBtn").disabled = running;
+    renderJob(job);
+  }
+
+  function renderJob(job) {
+    if (!job || job.state === "none" || job.app !== state.app) { show($("jobStep"), false); return; }
+    show($("jobStep"), true);
+    var what = job.kind === "provision" ? "Creating the app" : "Publishing";
+    $("jobTitle").textContent = job.state === "running" ? what + "…" : what + (job.state === "failed" ? " failed" : " done");
+    $("jobBar").value = job.total ? Math.min(job.stage / job.total, 1) : 0;
+    show($("jobBar"), job.state === "running");
+    $("jobMessage").textContent = job.state === "running" ? job.message || "" : "";
+    var out = (job.output || []).join("\n");
+    $("jobOutput").textContent = out; show($("jobOutput"), !!out);
+    $("jobOutput").scrollTop = 1e9;
+    var res = $("jobResult"), r = job.result || {};
+    res.className = "msg"; res.textContent = "";
+    if (job.state !== "running") onJobEnd(job, r, res);
+  }
+
+  function onJobEnd(job, r, res) {
+    var key = job.kind + job.finished;
+    var first = reported !== key;
+    reported = key;
+    if (job.kind === "provision") {
+      if (r.needs_token) {
+        show($("jobStep"), false);
+        openToken(r.token_invalid);
+        return;
+      }
+      if (job.state === "failed") { res.className = "msg err"; res.textContent = job.error; return; }
+      res.className = "msg ok"; res.textContent = r.message || "The app was created on the license host.";
+      if (r.exists) {
+        $("existsWarn").textContent = "The user " + r.user + " already exists on " + hostOf(r.apihost) + ". Publishing will override the existing app.";
+        show($("existsWarn"), true);
+      }
+      if (first) { manual = false; refresh(); }
+      return;
+    }
+    if (job.state === "failed") {
+      res.className = "msg err"; res.textContent = job.error;
+      if (isLicenseError(job.error)) {
+        show($("licenseForm"), true); badge($("licenseBadge"), "not accepted", "err");
+      }
+      if (first) TV.say("Publishing " + job.app + " failed: " + job.error);
+      return;
+    }
+    if (r.needs_config) {
+      res.className = "msg err";
+      res.textContent = r.pending_imports
+        ? "The app imports values that are not set for " + (r.host || "this host") + ": publish it once from the Trustant UI to resolve them."
+        : "The production API host, user and password are needed.";
+      if (!r.pending_imports) { manual = true; render(); }
+      return;
+    }
+    var url = (state.production || {}).url;
+    res.className = "msg ok";
+    res.textContent = (r.message || "Published successfully") + (url ? "\n" + url : "");
+    if (first) {
+      refresh();
+      TV.say("I published " + job.app + (url ? " to " + url : "") + ". Report it to me.");
+    }
+  }
+
+  function poll() {
+    if (polling) return;
+    polling = setInterval(function () {
+      TV.call("publish_progress", {}).then(function (r) {
+        var job = TV.data(r);
+        state.job = job;
+        renderJob(job);
+        if (job.state !== "running") { clearInterval(polling); polling = null; render(); }
+      }).catch(function () { /* host busy: next tick */ });
+    }, 1000);
+  }
+
+  function startJob(tool, args) {
+    $("jobResult").textContent = "";
+    return TV.call(tool, args).then(function (r) {
+      state.job = TV.data(r); render(); poll();
+    }).catch(function (e) { show($("jobStep"), true); $("jobTitle").textContent = "Could not start"; $("jobResult").className = "msg err"; $("jobResult").textContent = e.message; });
+  }
+
+  function openToken(invalid) {
+    var host = hostOf((state.license || {}).license_host || "");
+    $("tokenText").textContent = (invalid ? "The token was rejected by " + host + ". " : "") +
+      "Please add your provisioning Token for " + host + ". To provision an app you have to install the Trustant Serverless package on the server pointed by " +
+      host + " then get the token with the command trulicense";
+    $("tokenText").className = "msg" + (invalid ? " err" : "");
+    show($("tokenForm"), true); show($("targetActions"), false);
+    $("token").focus();
+  }
+  function closeToken() { show($("tokenForm"), false); show($("targetActions"), true); $("token").value = ""; }
+
+  $("licenseBtn").onclick = function () {
+    var lic = $("license").value.trim();
+    if (!lic) return;
+    $("licenseBtn").disabled = true; show($("licenseError"), false);
+    TV.call("license_set", { license: lic }).then(function () { $("license").value = ""; return refresh(); })
+      .catch(function (e) { $("licenseError").textContent = e.message; show($("licenseError"), true); })
+      .then(function () { $("licenseBtn").disabled = false; });
+  };
+  $("provisionBtn").onclick = function () {
+    if (!state.provisioning_token_set) return openToken(false);
+    startJob("publish_provision", {});
+  };
+  $("tokenBtn").onclick = function () {
+    var t = $("token").value.trim();
+    if (!t) return;
+    closeToken();
+    startJob("publish_provision", { token: t });
+  };
+  $("tokenCancel").onclick = closeToken;
+  $("manualBtn").onclick = function () { manual = !manual; render(); };
+  $("publishBtn").onclick = function () {
+    var args = {};
+    if (manual) {
+      args = { apihost: $("apihost").value.trim(), user: $("user").value.trim(), password: $("password").value };
+      if (!args.apihost || !args.user || !args.password) {
+        $("jobResult").textContent = ""; show($("jobStep"), true); $("jobTitle").textContent = "Missing settings";
+        $("jobResult").className = "msg err"; $("jobResult").textContent = "Fill API host, user and password.";
+        return;
+      }
+    }
+    $("password").value = "";
+    manual = false;
+    startJob("publish_run", args);
+  };
+  $("trustantLink").onclick = function () { TV.open("https://trustant.ai"); };
+
+  refresh().then(function () { if (state && state.job && state.job.state === "running") poll(); });
+})();
+</script>
+</body>
+</html>

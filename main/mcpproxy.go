@@ -13,7 +13,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-// mcpproxy.go re-exposes mcpapp's own MCP servers on the Trustant
+// mcpproxy.go re-exposes the current app's own MCP servers on the Trustant
 // MCP endpoint (spec/22-mcpserver.md). It reads the private, credential-
 // bearing config launch writes (writeManagedMCPConfigs), connects to every
 // server as an MCP client, and registers each remote tool as
@@ -32,6 +32,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,6 +48,10 @@ import (
 // The openserverless MCP runs through tsx and can take a while to boot.
 var mcpProxyConnectTimeout = 90 * time.Second
 
+// mcpProxyRetryInterval is how long a server that is down is left alone
+// before a /mcp request starts it again.
+var mcpProxyRetryInterval = time.Minute
+
 type proxiedMCPServer struct {
 	session *mcp.ClientSession
 	cmd     *exec.Cmd
@@ -58,13 +63,17 @@ type mcpProxyManager struct {
 	app       string
 	mtime     time.Time
 	syncing   bool
+	syncs     sync.WaitGroup // background restarts (tests wait for them)
 	stubbed   bool
 	servers   map[string]*proxiedMCPServer
 	status    map[string]string
+	entries   map[string]mcpServerEntry        // the config of the last restart
+	failed    map[string]time.Time             // servers that are down, and when they were last tried
+	runtime   string                           // the app's own runtime manifest (writeProxyRuntimeManifest)
 	register  func(*mcp.Tool, mcp.ToolHandler) // test seam; default mcpServer.AddTool
 	remove    func(...string)
 	cfgPath   func(projectDir string) (string, error)
-	appFn     func() string          // test seam; default mcpapp when its init is ready
+	appFn     func() string          // test seam; default the current app when its init is ready
 	cachePath func() (string, error) // test seam; default mcpToolCachePath
 }
 
@@ -87,7 +96,7 @@ func mcpToolCachePath() (string, error) {
 	return filepath.Join(home, ".config", "trustant", "runtime", "mcp-tools.json"), nil
 }
 
-const mcpStubStatus = "stub (mcpapp not ready)"
+const mcpStubStatus = "stub (app not ready)"
 
 func (m *mcpProxyManager) appName() string {
 	if m.appFn != nil {
@@ -96,12 +105,12 @@ func (m *mcpProxyManager) appName() string {
 	if mcpInit.snapshot().State != "ready" {
 		return ""
 	}
-	return mcpAppName
+	return mcpApp()
 }
 
 var mcpProxies = &mcpProxyManager{}
 
-// wantedState is what the proxies should currently reflect: mcpapp once its
+// wantedState is what the proxies should currently reflect: the current app once its
 // init is ready, and the mtime of its private MCP config. Empty app means "no
 // proxies" (stubs only).
 func (m *mcpProxyManager) wantedState() (app string, mtime time.Time, cfg string) {
@@ -124,7 +133,7 @@ func (m *mcpProxyManager) wantedState() (app string, mtime time.Time, cfg string
 	return app, mtime, cfg
 }
 
-// maybeSync restarts the proxies in the background when mcpapp's readiness or
+// maybeSync restarts the proxies in the background when the current app's readiness or
 // its MCP config changed. It is called on every /mcp request and after
 // init, so nothing is spawned while no MCP client is connected. The
 // SDK emits notifications/tools/list_changed when the tool set changes.
@@ -132,21 +141,70 @@ func (m *mcpProxyManager) maybeSync() {
 	m.ensureStubs()
 	app, mtime, cfg := m.wantedState()
 	m.mu.Lock()
-	if m.syncing || (app == m.app && mtime.Equal(m.mtime)) {
+	if m.syncing {
 		m.mu.Unlock()
 		return
 	}
+	full := app != m.app || !mtime.Equal(m.mtime)
+	var retry map[string]mcpServerEntry
+	if !full {
+		// Same app and config: start again the servers that failed to start or
+		// whose session ended, each at most once per mcpProxyRetryInterval.
+		for name, at := range m.failed {
+			entry, ok := m.entries[name]
+			if !ok || time.Since(at) < mcpProxyRetryInterval {
+				continue
+			}
+			if retry == nil {
+				retry = map[string]mcpServerEntry{}
+			}
+			retry[name] = entry
+			m.failed[name] = time.Now()
+		}
+		if retry == nil {
+			m.mu.Unlock()
+			return
+		}
+	}
 	m.syncing = true
 	m.app, m.mtime = app, mtime
+	m.syncs.Add(1)
 	m.mu.Unlock()
 	go func() {
+		defer m.syncs.Done()
 		defer func() {
 			m.mu.Lock()
 			m.syncing = false
 			m.mu.Unlock()
 		}()
-		m.restart(app, cfg)
+		if full {
+			m.restart(app, cfg)
+			return
+		}
+		var wg sync.WaitGroup
+		for name, entry := range retry {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				m.startOne(app, filepath.Join(WorkbenchDir, app), name, entry)
+			}()
+		}
+		wg.Wait()
 	}()
+}
+
+// fail records that a server is down, so maybeSync starts it again later.
+func (m *mcpProxyManager) fail(name, status string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.status == nil {
+		m.status = map[string]string{}
+	}
+	if m.failed == nil {
+		m.failed = map[string]time.Time{}
+	}
+	m.status[name] = status
+	m.failed[name] = time.Now()
 }
 
 // syncNow is maybeSync without the goroutine (tests).
@@ -197,6 +255,7 @@ func (m *mcpProxyManager) stopAll() {
 	servers := m.servers
 	m.servers = nil
 	m.status = nil
+	m.entries, m.failed = nil, nil
 	m.mu.Unlock()
 	for _, p := range servers {
 		p.close()
@@ -257,7 +316,7 @@ func (m *mcpProxyManager) registerStubTool(server string, t cachedMCPTool) {
 			app, status := m.app, m.status[server]
 			m.mu.Unlock()
 			if app == "" {
-				return mcpError("%s: mcpapp is not ready yet, or this server is down: see trustant_status / app_status", name), nil
+				return mcpError("%s: the current app is not ready yet, or this server is down: see trustant_status / app_status", name), nil
 			}
 			if status == "" || status == mcpStubStatus {
 				status = "starting, retry in a few seconds"
@@ -287,6 +346,7 @@ func (m *mcpProxyManager) loadCache() map[string][]cachedMCPTool {
 		log.Printf("[mcp proxy] ignoring invalid %s: %s", path, err)
 		return nil
 	}
+	delete(cache, mcpViteServer) // cached by an earlier version
 	return cache
 }
 
@@ -335,6 +395,16 @@ type mcpServerEntry struct {
 	URL     string            `json:"url"`
 }
 
+// mcpViteServer is the server configure.go adds for an AgenticReact app: it
+// lives inside the Vite dev server, which the MCP entry point never starts.
+const mcpViteServer = "agentireact"
+
+// viteOnly says a server of .mcp.json is served by the app's Vite dev server
+// (localhost:5173): it cannot run here, so it is neither proxied nor stubbed.
+func viteOnly(name string, e mcpServerEntry) bool {
+	return name == mcpViteServer || devServerURL(e.URL)
+}
+
 func (m *mcpProxyManager) restart(app, cfg string) {
 	m.stopAll()
 	if app == "" || cfg == "" {
@@ -351,7 +421,19 @@ func (m *mcpProxyManager) restart(app, cfg string) {
 		m.setStatus("_config", "invalid "+cfg+": "+err.Error())
 		return
 	}
+	for name, entry := range config.MCPServers {
+		if viteOnly(name, entry) {
+			delete(config.MCPServers, name)
+		}
+	}
 	projectDir := filepath.Join(WorkbenchDir, app)
+	runtime, err := writeProxyRuntimeManifest(app, projectDir, cfg, sortedKeys(config.MCPServers))
+	if err != nil {
+		log.Printf("[mcp proxy] cannot write the runtime manifest of %s: %s", app, err)
+	}
+	m.mu.Lock()
+	m.entries, m.runtime = config.MCPServers, runtime
+	m.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, name := range sortedKeys(config.MCPServers) {
 		entry := config.MCPServers[name]
@@ -372,6 +454,44 @@ func (m *mcpProxyManager) setStatus(name, value string) {
 	}
 	m.status[name] = value
 }
+
+// writeProxyRuntimeManifest writes the runtime manifest the proxied servers of
+// app read (TRUSTANT_RUNTIME_CONFIG), next to its private MCP config. The
+// launch's own manifest (~/.config/trustant/pi-runtime.json) names the app
+// open in the UI, not this one: with it, trustant-react-mcp refuses to start
+// here, and crashes when that other workbench was removed.
+func writeProxyRuntimeManifest(app, projectDir, cfg string, servers []string) (string, error) {
+	workspace, err := filepath.EvalSymlinks(projectDir)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(filepath.Dir(cfg), "mcp-runtime.json")
+	manifest := trustantPiRuntimeManifest{
+		Version: trustantPiRuntimeManifestVersion,
+		Workbenches: []trustantPiRuntimeWorkbench{{
+			App: app, Workspace: workspace, RequiredMCPServers: servers, MCPConfig: cfg,
+		}},
+	}
+	if err := writeJSONAtomic(path, manifest, 0600); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// devServerURL reports an MCP server served by the app's own dev server
+// (Agentic React at Vite's port), which never runs for the MCP entry point.
+func devServerURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	return u.Port() == "5173" && (host == "localhost" || host == "127.0.0.1" || host == "::1")
+}
+
+// mcpProxyProtocolVersion is the protocol the proxy speaks to the app's
+// servers: the latest one before server/discover.
+const mcpProxyProtocolVersion = "2025-11-25"
 
 var proxyToolNameUnsafe = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 
@@ -394,13 +514,13 @@ func (m *mcpProxyManager) startOne(app, projectDir, name string, entry mcpServer
 	switch entry.Type {
 	case "http", "streamable-http", "remote":
 		if entry.URL == "" {
-			m.setStatus(name, "error: no url")
+			m.fail(name, "error: no url")
 			return
 		}
 		transport = &mcp.StreamableClientTransport{Endpoint: entry.URL}
 	default:
 		if entry.Command == "" {
-			m.setStatus(name, "error: no command")
+			m.fail(name, "error: no command")
 			return
 		}
 		cmd = exec.Command(entry.Command, entry.Args...)
@@ -409,16 +529,26 @@ func (m *mcpProxyManager) startOne(app, projectDir, name string, entry mcpServer
 		for _, k := range sortedKeys(entry.Env) {
 			cmd.Env = append(cmd.Env, k+"="+entry.Env[k])
 		}
+		m.mu.Lock()
+		runtime := m.runtime
+		m.mu.Unlock()
+		if _, ok := entry.Env["TRUSTANT_RUNTIME_CONFIG"]; ok && runtime != "" {
+			cmd.Env = append(cmd.Env, "TRUSTANT_RUNTIME_CONFIG="+runtime) // the last one wins
+		}
 		cmd.Stderr = &proxyStderr{server: name}
 		prepareProxyCommand(cmd)
 		transport = &mcp.CommandTransport{Command: cmd, TerminateDuration: 3 * time.Second}
 	}
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "trustant-proxy", Version: appVersion}, nil)
-	session, err := client.Connect(ctx, transport, nil)
+	// The classic initialize handshake: with the SDK's default (2026-07-28)
+	// it first probes with server/discover, which the app's servers (Python
+	// MCP SDK, pydantic) reject with a long validation error on stderr before
+	// falling back to initialize anyway.
+	session, err := client.Connect(ctx, transport, &mcp.ClientSessionOptions{ProtocolVersion: mcpProxyProtocolVersion})
 	if err != nil {
 		killProxyProcessGroup(cmd)
-		m.setStatus(name, "error: "+err.Error())
+		m.fail(name, "error: "+err.Error())
 		return
 	}
 	p := &proxiedMCPServer{session: session, cmd: cmd}
@@ -426,7 +556,7 @@ func (m *mcpProxyManager) startOne(app, projectDir, name string, entry mcpServer
 	for tool, err := range session.Tools(ctx, nil) {
 		if err != nil {
 			p.close()
-			m.setStatus(name, "error listing tools: "+err.Error())
+			m.fail(name, "error listing tools: "+err.Error())
 			return
 		}
 		tools = append(tools, tool)
@@ -449,8 +579,25 @@ func (m *mcpProxyManager) startOne(app, projectDir, name string, entry mcpServer
 		m.servers = map[string]*proxiedMCPServer{}
 	}
 	m.servers[name] = p
+	delete(m.failed, name)
 	m.mu.Unlock()
 	m.setStatus(name, fmt.Sprintf("ok (%d tools)", len(p.tools)))
+
+	// A server that exits or drops its session must not stay listed as ok:
+	// its tools go back to stubs and maybeSync starts it again.
+	go func() {
+		session.Wait()
+		m.mu.Lock()
+		if m.servers[name] != p { // stopped on purpose (stopAll)
+			m.mu.Unlock()
+			return
+		}
+		delete(m.servers, name)
+		m.mu.Unlock()
+		p.close()
+		m.fail(name, "down: the server stopped")
+		m.installStubs(map[string][]cachedMCPTool{name: m.loadCache()[name]})
+	}()
 }
 
 func (m *mcpProxyManager) registerProxyTool(server string, session *mcp.ClientSession, tool *mcp.Tool) string {

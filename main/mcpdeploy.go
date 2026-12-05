@@ -16,7 +16,7 @@
 package main
 
 // mcpdeploy.go: one function, one deploy (spec/22-mcpserver.md §5). There is
-// no `ops ide devel` watcher for mcpapp, so a files_write under packages/
+// no `ops ide devel` watcher for the current app, so a files_write under packages/
 // deploys that action alone with `ops ide deploy packages/<pkg>/<name>`.
 
 import (
@@ -87,8 +87,8 @@ func actionFor(rel string) (actionTarget, bool) {
 	if len(parts) == 3 && name == ".env" {
 		return actionTarget{Package: pkg}, true
 	}
-	if strings.HasPrefix(name, ".") {
-		return actionTarget{}, false
+	if strings.HasPrefix(name, ".") || (len(parts) == 3 && strings.HasSuffix(name, ".zip")) {
+		return actionTarget{}, false // a build zip is not an action
 	}
 	return actionTarget{Action: "packages/" + pkg + "/" + name}, true
 }
@@ -114,7 +114,7 @@ func listActionsIn(root, pkg string) []string {
 		}
 		entries, _ := os.ReadDir(filepath.Join(root, "packages", p.Name()))
 		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), ".") {
+			if strings.HasPrefix(e.Name(), ".") || isBuildZip(e) {
 				continue
 			}
 			out = append(out, "packages/"+p.Name()+"/"+e.Name())
@@ -126,8 +126,16 @@ func listActionsIn(root, pkg string) []string {
 
 func listActions(root string) []string { return listActionsIn(root, "*") }
 
+// isBuildZip: packages/<pkg>/<name>.zip is what ops ide deploy builds from the
+// folder <name>/ (gitignored), not an action. Its own scanner never deploys
+// one, but `ops ide deploy <the zip>` does, so listing a zip left behind by a
+// deleted folder would bring the deleted action back.
+func isBuildZip(e os.DirEntry) bool {
+	return !e.IsDir() && strings.HasSuffix(e.Name(), ".zip")
+}
+
 // ---------------------------------------------------------------------------
-// Running ops as mcpapp
+// Running ops as the current app
 // ---------------------------------------------------------------------------
 
 type deployRecord struct {
@@ -137,7 +145,7 @@ type deployRecord struct {
 
 type mcpDeployer struct {
 	mu   sync.Mutex // one deploy at a time; guards auth
-	auth string     // mcpapp's AUTH after its login
+	auth string     // the current app's AUTH after its login
 }
 
 var mcpDeploys = &mcpDeployer{}
@@ -162,8 +170,8 @@ func currentOpsAuth() string {
 	return ""
 }
 
-// runOps runs ops in the mcpapp workbench with the app's service env, pinned
-// with AUTH_CHECK to mcpapp's own user so it never deploys into another one.
+// runOps runs ops in the current app's workbench with the app's service env, pinned
+// with AUTH_CHECK to the current app's own user so it never deploys into another one.
 func runOps(ctx context.Context, root, auth string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, mcpOpsCommand, args...)
 	cmd.Dir = root
@@ -180,15 +188,20 @@ func runOps(ctx context.Context, root, auth string, args ...string) (string, err
 	return text, err
 }
 
-// asMCPApp runs fn with ops logged in as mcpapp, holding the lifecycle lock;
+// asMCPApp runs fn with ops logged in as the current app, holding the lifecycle lock;
 // when it had to log in, the login of the app open in the UI is restored.
 func (d *mcpDeployer) asMCPApp(fn func() (string, error)) (string, error) {
+	// A publish logs ops into production without the lifecycle lock: logging
+	// back in here would send the rest of its deploy to the development user.
+	if job := mcpPublish.runningJob(); job != "" {
+		return "", fmt.Errorf("a %s is running: functions cannot be deployed until publish_status reports it finished", job)
+	}
 	unlock := lockRuntimeLifecycle("MCP deploy")
 	defer unlock()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.auth == "" || currentOpsAuth() != d.auth {
-		if err := mcpLoginForApp(mcpAppName, false); err != nil {
+		if err := mcpLoginForApp(mcpApp(), false); err != nil {
 			return "", err
 		}
 		d.auth = currentOpsAuth()
@@ -224,17 +237,60 @@ func (d *mcpDeployer) deploy(ctx context.Context, t actionTarget) (string, error
 	})
 }
 
-// undeploy removes one action from OpenServerless.
-func (d *mcpDeployer) undeploy(ctx context.Context, action string) (string, error) {
+// undeploy removes actions from OpenServerless, each given as
+// packages/<pkg>/<name>[.ext] or <pkg>/<name>. It runs `ops action delete`,
+// not `ops ide undeploy <action>`: that task ends with `ops util clean`,
+// which empties the user's whole static web bucket.
+func (d *mcpDeployer) undeploy(ctx context.Context, actions ...string) (string, error) {
 	root := mcpAppRoot()
 	return d.asMCPApp(func() (string, error) {
-		out, err := runOps(ctx, root, d.auth, "ide", "undeploy", action)
-		if err != nil {
-			return "", fmt.Errorf("undeploying %s failed: %v\n%s", actionName(action), err, tailLines(out, 30))
+		var report []string
+		for _, action := range actions {
+			name := actionName(action)
+			out, err := runOps(ctx, root, d.auth, "action", "delete", name)
+			if err != nil {
+				return strings.Join(report, "\n"), fmt.Errorf("undeploying %s failed: %v\n%s", name, err, tailLines(out, 30))
+			}
+			d.forget(root, action)
+			removeBuildZip(root, name)
+			report = append(report, "Undeployed "+name)
 		}
-		d.forget(root, action)
-		return "Undeployed " + actionName(action), nil
+		return strings.Join(report, "\n"), nil
 	})
+}
+
+// removeBuildZip drops the zip ops built from the folder of the undeployed
+// action <pkg>/<name>, once that folder is gone.
+func removeBuildZip(root, name string) {
+	base := filepath.Join(root, "packages", filepath.FromSlash(name))
+	if _, err := os.Stat(base); os.IsNotExist(err) {
+		os.Remove(base + ".zip")
+	}
+}
+
+// deployedUnder lists the recorded actions (<pkg>/<name>) of a deleted
+// package folder, or of every package when pkg is "*".
+func deployedUnder(root, pkg string) []string {
+	var out []string
+	for name := range loadDeployRecords(root) {
+		if pkg == "*" || strings.HasPrefix(name, pkg+"/") {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// deletedPackage is the package a deleted path was ("*" for packages itself).
+func deletedPackage(rel string) (string, bool) {
+	parts := strings.Split(filepath.ToSlash(filepath.Clean(rel)), "/")
+	switch {
+	case len(parts) == 1 && parts[0] == "packages":
+		return "*", true
+	case len(parts) == 2 && parts[0] == "packages" && !strings.HasPrefix(parts[1], "."):
+		return parts[1], true
+	}
+	return "", false
 }
 
 func loadDeployRecords(root string) map[string]deployRecord {
@@ -288,10 +344,10 @@ func actionSourceTime(root, action string) time.Time {
 // The app's OpenServerless host
 // ---------------------------------------------------------------------------
 
-// mcpAppEnv is the workbench .env of mcpapp.
+// mcpAppEnv is the workbench .env of the current app.
 func mcpAppEnv() map[string]string { return parseEnvFile(filepath.Join(mcpAppRoot(), ".env")) }
 
-// opsHost is where /api/my is served for mcpapp, as the app's vite.config.ts
+// opsHost is where /api/my is served for the current app, as the app's vite.config.ts
 // proxies it: OPS_HOST, else OPSDEV_HOST, else what `ops ide login` computes
 // for OPSDEV_HOST: <scheme>://<user>.<host of OPS_APIHOST>.
 func opsHost() (string, error) {
@@ -304,11 +360,11 @@ func opsHost() (string, error) {
 	api := strings.TrimSpace(env["OPS_APIHOST"])
 	u, err := url.Parse(api)
 	if api == "" || err != nil || u.Host == "" {
-		return "", fmt.Errorf("no OPS_APIHOST in %s/.env: is %s initialized?", mcpAppName, mcpAppName)
+		return "", fmt.Errorf("no OPS_APIHOST in %s/.env: is %s initialized?", mcpApp(), mcpApp())
 	}
 	user := strings.TrimSpace(env["OPS_USER"])
 	if user == "" {
-		user = mcpAppName
+		user = mcpApp()
 	}
 	return u.Scheme + "://" + user + "." + u.Host, nil
 }
@@ -359,7 +415,7 @@ func resolveActionArg(arg string) (actionTarget, error) {
 	}
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), name+".") {
+		if strings.HasPrefix(e.Name(), name+".") && !isBuildZip(e) {
 			return actionTarget{Action: "packages/" + pkg + "/" + e.Name()}, nil
 		}
 	}
@@ -367,7 +423,7 @@ func resolveActionArg(arg string) (actionTarget, error) {
 }
 
 func registerMCPActionTools(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{Name: "action_deploy", Description: "Deploy one function (action) of mcpapp, or a whole package, with ops ide deploy. files_write under packages/ already does this; use it after writes with deploy:false."},
+	mcp.AddTool(s, &mcp.Tool{Name: "action_deploy", Description: "Deploy one function (action) of the current app, or a whole package, with ops ide deploy. files_write under packages/ already does this; use it after writes with deploy:false."},
 		func(ctx context.Context, req *mcp.CallToolRequest, a mcpActionArgs) (*mcp.CallToolResult, any, error) {
 			if bad := mcpNotReady(ctx); bad != nil {
 				return bad, nil, nil
@@ -383,7 +439,7 @@ func registerMCPActionTools(s *mcp.Server) {
 			return mcpText(out), nil, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "action_list", Description: "List mcpapp's functions (actions) with their URL, the time of their last deploy and whether the source changed since."},
+	mcp.AddTool(s, &mcp.Tool{Name: "action_list", Description: "List the current app's functions (actions) with their URL, the time of their last deploy and whether the source changed since."},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
 			if bad := mcpNotReady(ctx); bad != nil {
 				return bad, nil, nil
@@ -391,7 +447,7 @@ func registerMCPActionTools(s *mcp.Server) {
 			return mcpText(map[string]any{"actions": actionStatus()}), nil, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "action_invoke", Description: "Call a deployed function of mcpapp over HTTP ($OPS_HOST/api/my/<pkg>/<name>) and return its status and body, to test it without the frontend."},
+	mcp.AddTool(s, &mcp.Tool{Name: "action_invoke", Description: "Call a deployed function of the current app over HTTP ($OPS_HOST/api/my/<pkg>/<name>) and return its status and body, to test it without the frontend."},
 		func(ctx context.Context, req *mcp.CallToolRequest, a mcpInvokeArgs) (*mcp.CallToolResult, any, error) {
 			if bad := mcpNotReady(ctx); bad != nil {
 				return bad, nil, nil
@@ -448,6 +504,23 @@ func actionStatus() []map[string]any {
 // deployAfterChange deploys what a files_write/files_delete at rel affects
 // and returns the report line(s) to append, flagging a failure.
 func deployAfterChange(ctx context.Context, rel string, deleted bool) (string, bool) {
+	if pkg, ok := deletedPackage(rel); ok && deleted {
+		// A whole package folder is gone: undeploy what was deployed from it.
+		if _, err := os.Stat(filepath.Join(mcpAppRoot(), filepath.FromSlash(filepath.Clean(rel)))); os.IsNotExist(err) {
+			actions := deployedUnder(mcpAppRoot(), pkg)
+			if len(actions) == 0 {
+				return "", false
+			}
+			out, err := mcpDeploys.undeploy(ctx, actions...)
+			if err != nil {
+				if out != "" {
+					return out + "\n" + err.Error(), true
+				}
+				return err.Error(), true
+			}
+			return out, false
+		}
+	}
 	t, ok := actionFor(rel)
 	if !ok {
 		return "", false

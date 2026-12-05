@@ -35,18 +35,24 @@ import (
 )
 
 const (
-	mcpAppName          = "mcpapp"
-	mcpAppRepo          = "trustable-ai/trureact"
-	mcpAppTemplates     = "trustable-ai/trureact-templates"
 	mcpInitTimeout      = 30 * time.Minute
 	mcpInitWaitDuration = 10 * time.Minute
 )
 
-// mcpAppRoot is the workbench checkout of mcpapp.
-func mcpAppRoot() string { return filepath.Join(WorkbenchDir, mcpAppName) }
+// mcpAppRoot is the workbench checkout of the current app. With no current app
+// it is a path that never exists, so nothing can resolve into WorkbenchDir
+// itself (every tool checks mcpNotReady first anyway).
+func mcpAppRoot() string {
+	app := mcpApp()
+	if app == "" {
+		return filepath.Join(WorkbenchDir, ".no-current-app")
+	}
+	return filepath.Join(WorkbenchDir, app)
+}
 
 type mcpInitState struct {
 	State   string `json:"state"` // idle, creating, initializing, ready, failed
+	App     string `json:"app,omitempty"`
 	Message string `json:"message,omitempty"`
 	Error   string `json:"error,omitempty"`
 }
@@ -54,6 +60,8 @@ type mcpInitState struct {
 type mcpInitializer struct {
 	mu      sync.Mutex
 	running bool
+	gen     int            // bumped by reset: a run of an older generation is ignored
+	runs    sync.WaitGroup // background runs (tests wait for them)
 	state   mcpInitState
 	changed chan struct{} // closed and replaced on every state change
 }
@@ -64,30 +72,49 @@ func newMCPInitializer() *mcpInitializer {
 	return &mcpInitializer{state: mcpInitState{State: "idle"}, changed: make(chan struct{})}
 }
 
-// Test seams.
-var (
-	mcpInitCreate = createMCPApp
-	mcpInitSteps  = initMCPAppSteps
-)
+// Test seam.
+var mcpInitSteps = initMCPAppSteps
 
 func (m *mcpInitializer) snapshot() mcpInitState {
+	app := mcpApp()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.state
+	s := m.state
+	s.App = app
+	return s
 }
 
-func (m *mcpInitializer) set(s mcpInitState) {
-	m.mu.Lock()
+func (m *mcpInitializer) setLocked(s mcpInitState) {
 	m.state = s
 	close(m.changed)
 	m.changed = make(chan struct{})
-	m.mu.Unlock()
+}
+
+// setGen records s unless a reset happened since the run of gen started.
+func (m *mcpInitializer) setGen(gen int, s mcpInitState) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if gen != m.gen {
+		return
+	}
+	m.setLocked(s)
 	log.Printf("MCP init: %s %s", s.State, s.Message+s.Error)
 }
 
-// start runs init in the background, detached from the request. Concurrent
-// calls join the run in progress; a call after it ended runs it again (every
-// step is idempotent).
+// reset forgets the state of the previous app (app_select): a run still going
+// for it finishes but no longer counts.
+func (m *mcpInitializer) reset() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.gen++
+	m.running = false
+	m.setLocked(mcpInitState{State: "idle"})
+}
+
+// start runs init of the current app in the background, detached from the
+// request, making sure first that there is one (ensureMCPCurrentApp).
+// Concurrent calls join the run in progress; a call after it ended runs it
+// again (every step is idempotent).
 func (m *mcpInitializer) start() mcpInitState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -95,46 +122,58 @@ func (m *mcpInitializer) start() mcpInitState {
 		return m.state
 	}
 	m.running = true
-	m.state = mcpInitState{State: "initializing", Message: "starting"}
+	gen := m.gen
+	m.setLocked(mcpInitState{State: "initializing", Message: "starting"})
+	m.runs.Add(1)
 	go func() {
+		defer m.runs.Done()
 		defer func() {
 			if r := recover(); r != nil {
-				m.set(mcpInitState{State: "failed", Error: fmt.Sprint(r)})
+				m.setGen(gen, mcpInitState{State: "failed", Error: fmt.Sprint(r)})
 			}
 			m.mu.Lock()
-			m.running = false
+			if gen == m.gen {
+				m.running = false
+			}
 			m.mu.Unlock()
 		}()
 		ctx, cancel := context.WithTimeout(context.Background(), mcpInitTimeout)
 		defer cancel()
-		m.run(ctx)
+		m.run(ctx, gen)
 	}()
 	return m.state
 }
 
-func (m *mcpInitializer) run(ctx context.Context) {
-	workspacePath := filepath.Join(WorkspaceDir, "workspace", mcpAppName)
-	if _, err := os.Stat(workspacePath); os.IsNotExist(err) {
-		m.set(mcpInitState{State: "creating", Message: "creating " + mcpAppName + " from " + mcpAppRepo})
-		if err := mcpInitCreate(ctx); err != nil {
-			m.set(mcpInitState{State: "failed", Error: "cannot create " + mcpAppName + ": " + err.Error()})
-			return
-		}
-	}
-	m.set(mcpInitState{State: "initializing", Message: "checking out, logging in, installing tools"})
-	if err := mcpInitSteps(ctx, func(msg string) {
-		m.set(mcpInitState{State: "initializing", Message: msg})
-	}); err != nil {
-		m.set(mcpInitState{State: "failed", Error: err.Error()})
+func (m *mcpInitializer) run(ctx context.Context, gen int) {
+	app, err := ensureMCPCurrentApp(ctx, func(state, msg string) {
+		m.setGen(gen, mcpInitState{State: state, Message: msg})
+	}, func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return gen == m.gen
+	})
+	if err != nil {
+		m.setGen(gen, mcpInitState{State: "failed", Error: err.Error()})
 		return
 	}
-	m.set(mcpInitState{State: "ready"})
+	if app == "" {
+		return // an app_select took over
+	}
+	m.setGen(gen, mcpInitState{State: "initializing", Message: "checking out, logging in, installing tools"})
+	if err := mcpInitSteps(ctx, app, func(msg string) {
+		m.setGen(gen, mcpInitState{State: "initializing", Message: msg})
+	}); err != nil {
+		m.setGen(gen, mcpInitState{State: "failed", Error: err.Error()})
+		return
+	}
+	m.setGen(gen, mcpInitState{State: "ready"})
 	mcpProxies.maybeSync()
 }
 
-// ready waits until init is ready, for at most mcpInitWaitDuration. An idle or
-// failed init is started (again) first, so a fixed cause is picked up by the
-// next tool call. It returns the init error, if any.
+// ready waits until init of the current app is ready, for at most
+// mcpInitWaitDuration. An idle or failed init is started (again) first, so a
+// fixed cause is picked up by the next tool call. It returns the init error,
+// if any.
 func (m *mcpInitializer) ready(ctx context.Context) error {
 	m.mu.Lock()
 	s, running := m.state, m.running
@@ -154,7 +193,9 @@ func (m *mcpInitializer) ready(ctx context.Context) error {
 		case s.State == "ready":
 			return nil
 		case s.State == "failed" && !running:
-			return fmt.Errorf("%s is not ready: %s", mcpAppName, s.Error)
+			return fmt.Errorf("%s is not ready: %s", mcpAppLabel(), s.Error)
+		case s.State == "idle" && !running:
+			m.start() // reset by an app_select meanwhile
 		}
 		select {
 		case <-changed:
@@ -162,40 +203,34 @@ func (m *mcpInitializer) ready(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-deadline:
-			return fmt.Errorf("%s is still initializing (%s): try again in a minute", mcpAppName, s.Message)
+			return fmt.Errorf("%s is still initializing (%s): try again in a minute", mcpAppLabel(), s.Message)
 		}
 	}
 }
 
-// createMCPApp creates mcpapp from the default starter, as the Add App dialog
-// does. Called without the lifecycle lock: /api/repo may take it.
-func createMCPApp(ctx context.Context) error {
-	r, err := callAPI(ctx, nil, http.MethodPost, "/api/repo",
-		map[string]any{"name": mcpAppName, "repo": mcpAppRepo, "templates": mcpAppTemplates}, false)
-	if err != nil {
-		return err
+// mcpAppLabel names the current app in messages, also before it exists.
+func mcpAppLabel() string {
+	if app := mcpApp(); app != "" {
+		return app
 	}
-	if r.failed() {
-		return errors.New(strings.Trim(string(r.Body), `"`))
-	}
-	return nil
+	return mcpDefaultApp
 }
 
-// initMCPAppSteps runs the shared launch steps for mcpapp, holding the
-// lifecycle lock because ops login state is global, then gives the login of
-// the app open in the UI back.
-func initMCPAppSteps(ctx context.Context, progress func(string)) error {
+// initMCPAppSteps runs the shared launch steps for the current app, holding
+// the lifecycle lock because ops login state is global, then gives the login
+// of the app open in the UI back.
+func initMCPAppSteps(ctx context.Context, app string, progress func(string)) error {
 	unlock := lockRuntimeLifecycle("MCP init")
 	defer unlock()
 	defer restoreUILogin()
 
 	progress("checking out and preparing the environment")
-	root, _, err := prepareWorkbench(mcpAppName, func(int, string) {})
+	root, _, err := prepareWorkbench(app, func(int, string) {})
 	if err != nil {
 		var le *launchError
 		if errors.As(err, &le) {
 			if names, ok := le.payload["missing_env"].([]string); ok && len(names) > 0 {
-				return fmt.Errorf("%s: %s (set them in the Trustant UI: Configure, or launch %s once)", le.Error(), strings.Join(names, ", "), mcpAppName)
+				return fmt.Errorf("%s: %s (set them in the Trustant UI: Configure, or launch %s once)", le.Error(), strings.Join(names, ", "), app)
 			}
 		}
 		return err
@@ -205,11 +240,11 @@ func initMCPAppSteps(ctx context.Context, progress func(string)) error {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 	progress("checking the OpenWhisk account")
-	if err := ensureAppAccount(mcpAppName, root, cfg); err != nil {
+	if err := ensureAppAccount(app, root, cfg); err != nil {
 		return err
 	}
 	progress("ops ide login")
-	if err := opsIDELogin(mcpAppName, root); err != nil {
+	if err := opsIDELogin(app, root); err != nil {
 		return err
 	}
 	auth := currentOpsAuth()
@@ -256,11 +291,11 @@ func ensureFreshNodeModules(ctx context.Context, root string) error {
 	return nil
 }
 
-// restoreUILogin logs ops back in as the app open in the UI, when mcpapp's
-// login replaced it. Caller holds the lifecycle lock.
+// restoreUILogin logs ops back in as the app open in the UI, when the MCP
+// app's login replaced it. Caller holds the lifecycle lock.
 func restoreUILogin() {
 	app, err := readCurrentApp()
-	if err != nil || app == "" || app == mcpAppName {
+	if err != nil || app == "" || app == mcpApp() {
 		return
 	}
 	if err := opsLoginForApp(app, false); err != nil {

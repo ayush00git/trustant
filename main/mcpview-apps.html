@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Trustant apps</title>
+<style>
+  :root { --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; --bg:#fff; --soft:#f9fafb; --err:#b91c1c; --ok:#047857; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px; font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--fg); background:var(--bg); }
+  h1 { font-size:17px; margin:0 0 4px; }
+  h2 { font-size:15px; margin:18px 0 8px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .row { display:flex; align-items:center; gap:10px; padding:9px 10px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; }
+  .row.current { border-color:var(--accent); background:#eff6ff; }
+  .grow { flex:1; min-width:0; }
+  .name { font-weight:600; }
+  .sub { color:var(--muted); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:7px; padding:6px 12px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.55; cursor:default; }
+  .tag { font-size:12px; color:var(--accent); font-weight:600; }
+  .switch { display:flex; gap:6px; margin:6px 0 4px; }
+  .switch button { flex:1; text-align:left; }
+  .switch button.on { border-color:var(--accent); background:#eff6ff; }
+  .switch small { display:block; color:var(--muted); font-size:12px; }
+  .tabs { display:flex; gap:6px; overflow-x:auto; margin:8px 0; }
+  .tabs button.on { border-color:var(--accent); color:var(--accent); }
+  label.choice { display:flex; gap:8px; align-items:flex-start; padding:8px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; cursor:pointer; }
+  label.choice:has(input:checked) { border-color:var(--accent); background:#eff6ff; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:8px; }
+  .card { border:1px solid var(--line); border-radius:8px; padding:8px; cursor:pointer; }
+  .card.on { border-color:var(--accent); background:#eff6ff; }
+  .card img { width:28px; height:28px; object-fit:contain; float:right; }
+  input[type=text] { font:inherit; width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:7px; }
+  .msg { margin-top:8px; font-size:13px; }
+  .msg.err { color:var(--err); } .msg.ok { color:var(--ok); }
+  .sub.err { color:var(--err); }
+  .actions { display:flex; gap:8px; margin-top:12px; align-items:center; }
+  a { color:var(--accent); cursor:pointer; }
+  .hidden { display:none !important; }
+</style>
+<!--TRUSTANT-BRIDGE-->
+</head>
+<body>
+  <h1>Trustant apps</h1>
+  <div class="muted" id="currentLine">Loading…</div>
+
+  <section id="listPane">
+    <div id="apps" style="margin-top:12px"></div>
+    <div class="actions"><button class="primary" id="newBtn">New application</button></div>
+  </section>
+
+  <section id="formPane" class="hidden">
+    <h2 id="formTitle">New Application</h2>
+    <div class="switch" id="modeSwitch">
+      <button id="modeNew" class="on">New application<small>start from a starter skeleton</small></button>
+      <button id="modeTemplate">From a template<small>copy a ready-made application</small></button>
+    </div>
+    <div class="muted" id="modeHint">Create a NEW application from a minimal starter. You build the features with the AI assistant.</div>
+
+    <div id="starterPane" style="margin-top:10px">
+      <div class="muted" style="margin-bottom:6px">Choose a starter</div>
+      <div id="starters"></div>
+    </div>
+    <div id="templatePane" class="hidden">
+      <div class="tabs" id="tabs"></div>
+      <div class="cards" id="cards"></div>
+    </div>
+
+    <div style="margin-top:12px">
+      <div class="muted" style="margin-bottom:4px">Application name</div>
+      <input type="text" id="name" maxlength="20" autocomplete="off" spellcheck="false" placeholder="myapplication">
+      <div class="muted" style="margin-top:4px">6-20 letters or digits, starting with a letter.</div>
+    </div>
+    <div class="msg err hidden" id="formError"></div>
+    <div class="actions">
+      <button class="primary" id="createBtn">Create</button>
+      <button id="cancelBtn">Cancel</button>
+      <span class="muted" id="creating"></span>
+    </div>
+    <div class="muted" style="margin-top:14px">A Lovable project or your own starter repository: create it in the <a id="uiLink">Trustant UI</a>, then choose it here.</div>
+  </section>
+  <div class="msg" id="status"></div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var NAME = /^[a-zA-Z][a-zA-Z0-9]{5,19}$/;
+  var apps = [], catalog = null, mode = "new", group = null, chosenTemplate = null, nameTouched = false, busy = false;
+
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
+  function show(el, on) { el.classList.toggle("hidden", !on); }
+  function status(msg, kind) { var s = $("status"); s.textContent = msg || ""; s.className = "msg" + (kind ? " " + kind : ""); }
+  function formError(msg) { $("formError").textContent = msg || ""; show($("formError"), !!msg); }
+
+  function taken(name) { return apps.some(function (a) { return a.name.toLowerCase() === name.toLowerCase(); }); }
+  // suggest turns a starter or template name into a free, legal app name.
+  function suggest(base) {
+    var s = String(base || "app").replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
+    if (!/^[a-z]/.test(s)) s = "app" + s;
+    if (s.length < 6) s = (s + "application").slice(0, 6);
+    s = s.slice(0, 18);
+    var name = s, i = 2;
+    while (taken(name)) name = s + i++;
+    return name;
+  }
+
+  function renderApps(current) {
+    $("currentLine").textContent = current ? "Current app: " + current : "No current app: choose one or create a new one.";
+    $("apps").innerHTML = apps.length ? "" : '<div class="muted">There are no apps yet.</div>';
+    apps.forEach(function (a) {
+      var row = document.createElement("div");
+      row.className = "row" + (a.current ? " current" : "");
+      row.innerHTML = '<div class="grow"><div class="name">' + esc(a.name) + '</div><div class="sub">' + esc(a.repo) +
+        (a.production_url ? " · published at " + esc(a.production_url) : "") +
+        (a.invalid ? '</div><div class="sub err">Cannot be used: ' + esc(a.invalid) : "") + "</div></div>";
+      if (a.invalid) {
+        var off = document.createElement("button"); off.textContent = "Use"; off.disabled = true; row.appendChild(off);
+      } else if (a.current) {
+        var tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "Current"; row.appendChild(tag);
+      } else {
+        var b = document.createElement("button"); b.textContent = "Use";
+        b.onclick = function () { useApp(a.name, b); };
+        row.appendChild(b);
+      }
+      $("apps").appendChild(row);
+    });
+  }
+
+  function load() {
+    return TV.call("apps_list", {}).then(function (r) {
+      var d = TV.data(r);
+      apps = d.apps || [];
+      renderApps(d.current);
+      if (!apps.length) openForm();
+    }).catch(function (e) { $("currentLine").textContent = ""; status(e.message, "err"); });
+  }
+
+  function useApp(name, btn) {
+    if (busy) return;
+    busy = true; btn.disabled = true; status("Switching to " + name + "…");
+    TV.call("app_select", { name: name }).then(function () {
+      apps.forEach(function (a) { a.current = a.name === name; });
+      renderApps(name);
+      status("The current app is now " + name + ".", "ok");
+      TV.say("I chose " + name + " as the current Trustant app. Continue working on it.");
+    }).catch(function (e) { status(e.message, "err"); btn.disabled = false; })
+      .then(function () { busy = false; });
+  }
+
+  // ---- New application form ----
+  function loadCatalog() {
+    if (catalog) return Promise.resolve(catalog);
+    return TV.call("apps_catalog", {}).then(function (r) { catalog = TV.data(r); return catalog; });
+  }
+
+  function openForm() {
+    show($("listPane"), false); show($("formPane"), true); show($("cancelBtn"), apps.length > 0);
+    formError(""); status(""); nameTouched = false; mode = "new";
+    loadCatalog().then(function (c) {
+      var hasTemplates = (c.templates || []).length > 0;
+      show($("modeSwitch"), hasTemplates); show($("modeHint"), hasTemplates);
+      renderStarters(); renderMode();
+      if (c.warning) status(c.warning, "err");
+    }).catch(function (e) { formError(e.message); });
+  }
+
+  function closeForm() { show($("formPane"), false); show($("listPane"), true); }
+
+  function renderStarters() {
+    var list = (catalog && catalog.starters) || [];
+    $("starters").innerHTML = list.length ? "" : '<div class="muted">The starter list could not be loaded: the default starter is used.</div>';
+    list.forEach(function (s, i) {
+      var l = document.createElement("label");
+      l.className = "choice";
+      l.innerHTML = '<input type="radio" name="starter" value="' + esc(s.repo) + '"' + (i === 0 ? " checked" : "") + '>' +
+        '<div><div class="name">' + esc(s.name) + '</div><div class="sub" style="white-space:normal">' + esc(s.description) + "</div></div>";
+      l.querySelector("input").onchange = function () { if (!nameTouched) $("name").value = suggest(s.name); };
+      $("starters").appendChild(l);
+    });
+    if (!nameTouched) $("name").value = suggest(list.length ? list[0].name : "myapplication");
+  }
+
+  function renderMode() {
+    $("modeNew").classList.toggle("on", mode === "new");
+    $("modeTemplate").classList.toggle("on", mode === "template");
+    show($("starterPane"), mode === "new"); show($("templatePane"), mode === "template");
+    $("formTitle").textContent = mode === "new" ? "New Application" : "Application from Template";
+    $("modeHint").textContent = mode === "new"
+      ? "Create a NEW application from a minimal starter. You build the features with the AI assistant."
+      : "Copy an EXISTING working application, then run and customize it as your own.";
+    if (mode === "template") {
+      var groups = catalog.templates || [];
+      if (!group && groups.length) group = groups[0].group;
+      renderTemplates();
+    } else if (!nameTouched) {
+      var c = document.querySelector('input[name=starter]:checked');
+      var s = c && (catalog.starters || []).filter(function (x) { return x.repo === c.value; })[0];
+      $("name").value = suggest(s ? s.name : "myapplication");
+    }
+  }
+
+  function renderTemplates() {
+    var groups = catalog.templates || [];
+    $("tabs").innerHTML = "";
+    groups.forEach(function (g) {
+      var b = document.createElement("button");
+      b.textContent = g.group; b.className = g.group === group ? "on" : "";
+      b.onclick = function () { group = g.group; renderTemplates(); };
+      $("tabs").appendChild(b);
+    });
+    $("cards").innerHTML = "";
+    var current = groups.filter(function (g) { return g.group === group; })[0];
+    ((current && current.applications) || []).forEach(function (a) {
+      var c = document.createElement("div");
+      c.className = "card" + (chosenTemplate && chosenTemplate.repo === a.repo ? " on" : "");
+      c.innerHTML = '<div class="name">' + esc(a.title || a.name) + '</div><div class="sub" style="white-space:normal">' + esc(a.description) + "</div>";
+      c.onclick = function () {
+        chosenTemplate = a;
+        if (!nameTouched) $("name").value = suggest(a.name);
+        renderTemplates();
+      };
+      $("cards").appendChild(c);
+    });
+  }
+
+  function create() {
+    if (busy) return;
+    var name = $("name").value.trim();
+    if (!NAME.test(name)) return formError("The name must be 6-20 alphanumeric characters and start with a letter.");
+    if (taken(name)) return formError('An application named "' + name + '" already exists. Please choose a different name.');
+    var args = { name: name };
+    if (mode === "template") {
+      if (!chosenTemplate) return formError("Choose an application to copy.");
+      args.template = chosenTemplate.repo;
+    } else {
+      var c = document.querySelector('input[name=starter]:checked');
+      if (c) args.starter = c.value;
+    }
+    formError(""); busy = true; $("createBtn").disabled = true;
+    $("creating").textContent = "Creating " + name + "… (cloning the repository)";
+    TV.call("app_create", args).then(function (r) {
+      var d = TV.data(r);
+      closeForm();
+      var note = d.missing_env ? " It needs these variables: " + d.missing_env.join(", ") + ": set them in the Trustant UI." : "";
+      status("Application \"" + name + "\" created: it is now the current app." + note, d.missing_env ? "err" : "ok");
+      TV.say("I created the Trustant app " + name + " (from " + d.repo + ") and made it the current app." + note + " Continue working on it.");
+      return load();
+    }).catch(function (e) { formError(e.message); })
+      .then(function () { busy = false; $("createBtn").disabled = false; $("creating").textContent = ""; });
+  }
+
+  $("newBtn").onclick = openForm;
+  $("cancelBtn").onclick = closeForm;
+  $("createBtn").onclick = create;
+  $("modeNew").onclick = function () { mode = "new"; renderMode(); };
+  $("modeTemplate").onclick = function () { mode = "template"; renderMode(); };
+  $("name").addEventListener("input", function () { nameTouched = true; formError(""); });
+  $("uiLink").onclick = function () { loadCatalog().then(function (c) { TV.open(c.ui_url + "/applist.html"); }); };
+  load();
+})();
+</script>
+</body>
+</html>

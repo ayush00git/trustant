@@ -24,30 +24,28 @@ import (
 	"go/token"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
-// initSeams replaces the create and steps of init.
-func initSeams(t *testing.T, create func(context.Context) error, steps func(context.Context, func(string)) error) {
+// initSeams replaces the steps of init.
+func initSeams(t *testing.T, steps func(context.Context, string, func(string)) error) {
 	t.Helper()
-	savedCreate, savedSteps := mcpInitCreate, mcpInitSteps
-	mcpInitCreate, mcpInitSteps = create, steps
-	t.Cleanup(func() { mcpInitCreate, mcpInitSteps = savedCreate, savedSteps })
+	saved := mcpInitSteps
+	mcpInitSteps = steps
+	t.Cleanup(func() { mcpInitSteps = saved })
 }
 
-func TestMCPInitCreatesOnceThenReady(t *testing.T) {
-	mcpTestEnv(t)
+func TestMCPInitRunsStepsThenReady(t *testing.T) {
+	app, _ := mcpTestEnv(t)
 	mcpInit = newMCPInitializer()
-	var creates, steps atomic.Int32
-	initSeams(t, func(context.Context) error {
-		creates.Add(1)
-		return os.MkdirAll(filepath.Join(WorkspaceDir, "workspace", mcpAppName), 0755)
-	}, func(_ context.Context, progress func(string)) error {
+	var steps atomic.Int32
+	initSeams(t, func(_ context.Context, got string, progress func(string)) error {
+		if got != app {
+			t.Errorf("steps ran for %q, want %q", got, app)
+		}
 		steps.Add(1)
 		progress("working")
 		return nil
@@ -56,25 +54,23 @@ func TestMCPInitCreatesOnceThenReady(t *testing.T) {
 	if err := mcpInit.ready(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if s := mcpInit.snapshot(); s.State != "ready" || creates.Load() != 1 || steps.Load() != 1 {
-		t.Fatalf("%+v creates=%d steps=%d", s, creates.Load(), steps.Load())
+	if s := mcpInit.snapshot(); s.State != "ready" || s.App != app || steps.Load() != 1 {
+		t.Fatalf("%+v steps=%d", s, steps.Load())
 	}
-	// Ready: no new run. A restart (new initializer) keeps the existing app.
-	mcpInit.ready(ctx)
+	mcpInit.ready(ctx) // ready: no new run
 	mcpInit = newMCPInitializer()
 	mcpInit.ready(ctx)
-	if creates.Load() != 1 || steps.Load() != 2 {
-		t.Fatalf("creates=%d steps=%d: an existing mcpapp is kept, the steps rerun", creates.Load(), steps.Load())
+	if steps.Load() != 2 {
+		t.Fatalf("steps=%d: a restart reruns the steps", steps.Load())
 	}
 }
 
 func TestMCPInitFailureIsRetried(t *testing.T) {
 	mcpTestEnv(t)
 	mcpInit = newMCPInitializer()
-	os.MkdirAll(filepath.Join(WorkspaceDir, "workspace", mcpAppName), 0755)
 	var fail atomic.Bool
 	fail.Store(true)
-	initSeams(t, nil, func(context.Context, func(string)) error {
+	initSeams(t, func(context.Context, string, func(string)) error {
 		if fail.Load() {
 			return errors.New("Missing required environment variables: API_KEY")
 		}
@@ -96,9 +92,8 @@ func TestMCPInitFailureIsRetried(t *testing.T) {
 func TestMCPInitAPI(t *testing.T) {
 	mcpTestEnv(t)
 	mcpInit = newMCPInitializer()
-	os.MkdirAll(filepath.Join(WorkspaceDir, "workspace", mcpAppName), 0755)
 	release := make(chan struct{})
-	initSeams(t, nil, func(context.Context, func(string)) error { <-release; return nil })
+	initSeams(t, func(context.Context, string, func(string)) error { <-release; return nil })
 
 	do := func(method, auth string) (int, mcpInitState) {
 		req := httptest.NewRequest(method, "/api/v1/init", nil)

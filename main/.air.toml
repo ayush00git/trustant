@@ -35,11 +35,13 @@ tmp_dir = "tmp"
   exclude_regex = ["_test.go"]
   exclude_unchanged = true
   follow_symlink = false
-  # `js` is deliberately absent: web/ is served from disk by the running binary
-  # (embedded only at build time), so a frontend edit needs a browser reload,
-  # never a rebuild. `txt` is here for version.txt, which parseVersion
-  # reads at startup.
-  include_ext = ["go", "txt"]
+  # web/ is in exclude_dir, not filtered here: it is served from disk by the
+  # running binary (embedded only at build time), so a frontend edit needs a
+  # browser reload, never a rebuild. The other extensions are the files at the
+  # top of main/ that go:embed builds in (mcpapp-shim.js, the mcpview-* views,
+  # the *.md/*.sh/*.tmpl the server hands out). `txt` is here for version.txt,
+  # which parseVersion reads at startup.
+  include_ext = ["go", "txt", "js", "mjs", "html", "md", "sh", "tmpl"]
   kill_delay = "0s"
   log = "build-errors.log"
   poll = true

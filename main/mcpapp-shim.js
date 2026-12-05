@@ -44,6 +44,42 @@
     window.URL = PatchedURL;
   }
 
+  // A srcdoc document resolves relative URLs against its PARENT's base, the
+  // host's sandbox page: React Router's HashRouter pushState("#/todo") then
+  // names another origin and throws, the router falls back to
+  // location.assign, and the host removes the navigated frame. Keep every
+  // history entry in this document: about:srcdoc#<route>.
+  var here = function () { return location.href.split("#")[0]; };
+  ["pushState", "replaceState"].forEach(function (k) {
+    var real = history[k];
+    if (!real) return;
+    history[k] = function (state, title, url) {
+      if (url != null) {
+        var s = String(url), i = s.indexOf("#");
+        url = i >= 0 ? here() + s.slice(i) : here();
+      }
+      return real.call(history, state, title, url);
+    };
+  });
+  // Links the app does not handle itself: #fragment in this document, any
+  // other address in a new window through the host, never in this frame.
+  window.addEventListener("click", function (e) {
+    if (e.defaultPrevented || e.button !== 0) return;
+    var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+    if (!a) return;
+    var href = a.getAttribute("href");
+    e.preventDefault();
+    if (href.charAt(0) === "#") {
+      location.hash = href.slice(1);
+    } else if (/^(https?:|mailto:)/i.test(a.href)) {
+      request("ui/open-link", { url: a.href }).catch(function () {});
+    }
+  });
+  // A <form> the app does not handle would submit by navigating the frame.
+  window.addEventListener("submit", function (e) {
+    if (!e.defaultPrevented) e.preventDefault();
+  });
+
   var PROTOCOL = "2026-01-26";
   var seq = 0;
   var pending = {};

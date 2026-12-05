@@ -210,6 +210,14 @@ password are registered with `redactSecrets`.
 - When `exists` is true a warning stays above the buttons: "The user <user>
   already exists on <host>. Publishing will override the existing app."
 
+## From MCP
+
+The MCP server's publish view ([22-mcpserver.md](22-mcpserver.md#7a-publishing-mcppublishgo-mcpview-publishhtml))
+drives the same three endpoints in process: `/api/license` (POST), then
+`/api/publish/provision` or the `needs_config` fields, then `/api/publish/remote`,
+with the same texts as the publish form. The license, token and password are typed
+in that view only; no tool the agent sees takes or returns them.
+
 # Publish progress modal (`web/applist.html`)
 
 Both the publish modal and the git-push modal show the same progress UI while
