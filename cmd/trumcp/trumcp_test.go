@@ -1,0 +1,629 @@
+// Copyright 2025-2026 Nuvolaris Inc
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// fake is a Trustant server: token API, current, MCP, app list and Vite.
+type fake struct {
+	mu     sync.Mutex
+	token  string
+	refuse bool
+	puts   atomic.Int32
+	calls  atomic.Int32
+	starts atomic.Int32
+	noAuto bool
+	mcps   atomic.Pointer[http.Handler]
+	ln     net.Listener
+	srv    atomic.Pointer[mcp.Server]
+	subs   chan string
+}
+
+func (f *fake) newMCP() {
+	schema := map[string]any{"type": "object"}
+	s := mcp.NewServer(&mcp.Implementation{Name: "fake", Version: "1"}, &mcp.ServerOptions{Instructions: "fake instructions",
+		SubscribeHandler: func(_ context.Context, r *mcp.SubscribeRequest) error {
+			select {
+			case f.subs <- r.Params.URI:
+			default:
+			}
+			return nil
+		},
+		UnsubscribeHandler: func(context.Context, *mcp.UnsubscribeRequest) error { return nil }})
+	f.srv.Store(s)
+	s.AddTool(&mcp.Tool{Name: "show", InputSchema: schema, Meta: mcp.Meta{"ui": map[string]any{"resourceUri": "ui://t/app.html"}}},
+		func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "shown"}}}, nil
+		})
+	s.AddResource(&mcp.Resource{URI: "ui://t/app.html", Name: "view", MIMEType: "text/html;profile=mcp-app"},
+		func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: "ui://t/app.html", MIMEType: "text/html;profile=mcp-app", Text: "<html>"}}}, nil
+		})
+	s.AddTool(&mcp.Tool{Name: "echo", InputSchema: schema}, func(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		f.calls.Add(1)
+		if tok := r.Params.GetProgressToken(); tok != nil {
+			r.Session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{ProgressToken: tok, Progress: 1, Message: "half"})
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(r.Params.Arguments)}}}, nil
+	})
+	s.AddTool(&mcp.Tool{Name: "die", InputSchema: schema}, func(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		f.calls.Add(1)
+		return nil, fmt.Errorf("tool refused")
+	})
+	s.AddResource(&mcp.Resource{URI: "trustant://x", Name: "x"}, func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: "trustant://x", Text: "res"}}}, nil
+	})
+	s.AddPrompt(&mcp.Prompt{Name: "p"}, func(context.Context, *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+		return &mcp.GetPromptResult{Description: "prompt"}, nil
+	})
+	var h http.Handler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s },
+		&mcp.StreamableHTTPOptions{DisableLocalhostProtection: true})
+	f.mcps.Store(&h)
+}
+
+func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	token, refuse := f.token, f.refuse
+	f.mu.Unlock()
+	authed := r.Header.Get("Authorization") == "Bearer "+token
+	host, _, _ := strings.Cut(r.Host, ":")
+	switch {
+	case host != trustantHost:
+		http.Error(w, "bad host "+r.Host, 400)
+	case r.URL.Path == "/api/v1/token" && r.Method == "PUT":
+		f.puts.Add(1)
+		if refuse {
+			w.WriteHeader(401)
+			return
+		}
+		var b struct{ Token string }
+		json.NewDecoder(r.Body).Decode(&b)
+		f.mu.Lock()
+		f.token = b.Token
+		f.mu.Unlock()
+		f.newMCP() // like the server: sessions are closed
+		w.Write([]byte(`{"ok":true}`))
+	case r.URL.Path == "/api/v1/token":
+		fmt.Fprintf(w, `{"set":true,"fingerprint":%q}`, fingerprint(token))
+	case r.URL.Path == "/api/v1/init":
+		if f.noAuto {
+			w.WriteHeader(404)
+			return
+		}
+		if !authed {
+			w.WriteHeader(401)
+			return
+		}
+		if r.Method == "POST" {
+			f.starts.Add(1)
+		}
+		w.Write([]byte(`{"state":"initializing"}`))
+	case r.URL.Path == "/mcp":
+		if !authed {
+			w.WriteHeader(401)
+			return
+		}
+		(*f.mcps.Load()).ServeHTTP(w, r)
+	case r.URL.Path == "/redirect":
+		http.Redirect(w, r, "http://"+r.Host+"/next", 302)
+	default:
+		fmt.Fprintf(w, "trustant %s", r.URL.Path)
+	}
+}
+
+func startFake(t *testing.T) (*fake, *vm) {
+	t.Helper()
+	f := &fake{token: strings.Repeat("s", 40), subs: make(chan string, 4)}
+	f.newMCP()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ln = ln
+	srv := &http.Server{Handler: f}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	return f, testVM(t, ln.Addr().(*net.TCPAddr).Port)
+}
+
+func testVM(t *testing.T, port int) *vm {
+	t.Helper()
+	v := newVM(port)
+	v.dir, v.goos = t.TempDir(), "linux"
+	if err := os.WriteFile(filepath.Join(v.dir, "current.ip"), []byte("127.0.0.1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// agent runs the bridge in memory and returns a client connected to it.
+func agent(t *testing.T, v *vm, opts *mcp.ClientOptions) *mcp.ClientSession {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	ct, st := mcp.NewInMemoryTransports()
+	ended := make(chan struct{})
+	go func() { serveOn(ctx, v, st); close(ended) }()
+	s, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "1"}, opts).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close(); cancel(); <-ended })
+	return s
+}
+
+func call(t *testing.T, s *mcp.ClientSession, name string) (*mcp.CallToolResult, string) {
+	t.Helper()
+	res, err := s.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: map[string]any{"k": 1}})
+	if err != nil {
+		return nil, err.Error()
+	}
+	return res, res.Content[0].(*mcp.TextContent).Text
+}
+
+func TestSupportDir(t *testing.T) {
+	for _, c := range [][5]string{
+		{"darwin", "/h", "", "", "/h/Library/Application Support/Trustant"},
+		{"windows", "/h", "/ad", "", "/ad/Trustant"},
+		{"linux", "/h", "", "", "/h/.config/trustant"},
+		{"linux", "/h", "", "/x", "/x/trustant"},
+	} {
+		if got := filepath.ToSlash(supportDirFor(c[0], c[1], c[2], c[3])); got != c[4] {
+			t.Errorf("%v: got %s", c, got)
+		}
+	}
+}
+
+func TestArgs(t *testing.T) {
+	o, err := parseArgs(nil, io.Discard)
+	if err != nil || o.port != 80 || o.registering() {
+		t.Fatalf("defaults: %+v %v", o, err)
+	}
+	o, err = parseArgs([]string{"-c", "--claude-desktop", "-x", "--port", "8910"}, io.Discard)
+	if err != nil || !o.claude || !o.desktop || !o.code || o.port != 8910 {
+		t.Fatalf("%+v %v", o, err)
+	}
+	for _, bad := range [][]string{{"start"}, {"--nope"}, {"--port", "0"}} {
+		if _, err := parseArgs(bad, io.Discard); err == nil {
+			t.Errorf("%v accepted", bad)
+		}
+	}
+	if got := newVM(80).base(); got != "http://trustant.miniops.me" {
+		t.Error(got)
+	}
+}
+
+func TestHealthErrors(t *testing.T) {
+	expect := func(name string, v *vm, want string) {
+		t.Helper()
+		if err := v.check(context.Background()); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", name, err, want)
+		}
+	}
+	v := testVM(t, 1)
+	v.dir = t.TempDir()
+	expect("missing", v, "never started")
+	v.goos = "windows"
+	if ip, err := v.ip(); ip != "127.0.0.1" || err != nil {
+		t.Errorf("windows fallback: %s %v", ip, err)
+	}
+	v = testVM(t, 1)
+	os.WriteFile(filepath.Join(v.dir, "current.ip"), []byte("what"), 0644)
+	expect("corrupt", v, "does not hold an IP")
+
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	expect("refused", testVM(t, port), "nothing listens on port "+strconv.Itoa(port))
+
+	s := httptest.NewServer(http.NotFoundHandler())
+	defer s.Close()
+	u, _ := url.Parse(s.URL)
+	port, _ = strconv.Atoi(u.Port())
+	expect("not trustant", testVM(t, port), "not deployed")
+
+	f, v := startFake(t)
+	f.refuse = true
+	expect("token refused", v, "local login")
+	if v.bearer() != "" {
+		t.Error("a refused token must not be used")
+	}
+
+	_, v = startFake(t)
+	os.WriteFile(filepath.Join(v.dir, "token.mcp"), []byte("short"), 0600)
+	expect("bad token", v, "valid token")
+}
+
+func TestTokenConcurrentCreation(t *testing.T) {
+	dir := t.TempDir()
+	got := make([]string, 20)
+	var wg sync.WaitGroup
+	for i := range got {
+		wg.Add(1)
+		go func() { defer wg.Done(); got[i], _ = loadToken(dir) }()
+	}
+	wg.Wait()
+	for _, g := range got {
+		if g == "" || g != got[0] {
+			t.Fatalf("tokens differ: %v", got)
+		}
+	}
+	if st, _ := os.Stat(filepath.Join(dir, "token.mcp")); runtime.GOOS != "windows" && st.Mode().Perm() != 0600 {
+		t.Errorf("mode %v", st.Mode())
+	}
+}
+
+func TestPutOnlyOnMismatch(t *testing.T) {
+	f, v := startFake(t)
+	for range 3 {
+		if err := v.check(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := f.puts.Load(); n != 1 {
+		t.Errorf("%d PUTs, want 1", n)
+	}
+}
+
+func TestBridgeForwards(t *testing.T) {
+	_, v := startFake(t)
+	progress := make(chan string, 1)
+	s := agent(t, v, &mcp.ClientOptions{ProgressNotificationHandler: func(_ context.Context, r *mcp.ProgressNotificationClientRequest) {
+		progress <- fmt.Sprint(r.Params.ProgressToken, r.Params.Message)
+	}})
+	if in := s.InitializeResult().Instructions; in != "fake instructions" {
+		t.Errorf("instructions %q", in)
+	}
+	p := &mcp.CallToolParams{Name: "echo", Arguments: map[string]any{"k": 1}}
+	p.SetProgressToken("mine")
+	res, err := s.CallTool(context.Background(), p)
+	if err != nil || res.Content[0].(*mcp.TextContent).Text != `{"k":1}` {
+		t.Fatalf("%+v %v", res, err)
+	}
+	select {
+	case got := <-progress:
+		if got != "minehalf" {
+			t.Errorf("progress %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("no progress")
+	}
+	if _, msg := call(t, s, "die"); !strings.Contains(msg, "tool refused") {
+		t.Errorf("protocol error lost: %s", msg)
+	}
+	r, err := s.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: "trustant://x"})
+	if err != nil || r.Contents[0].Text != "res" {
+		t.Errorf("%v %v", r, err)
+	}
+	g, err := s.GetPrompt(context.Background(), &mcp.GetPromptParams{Name: "p"})
+	if err != nil || g.Description != "prompt" {
+		t.Errorf("%v %v", g, err)
+	}
+	res, text := call(t, s, statusTool)
+	if res.IsError || !strings.Contains(text, `"available": true`) {
+		t.Error(text)
+	}
+}
+
+func TestSessionLossAndTokenChange(t *testing.T) {
+	f, v := startFake(t)
+	s := agent(t, v, nil)
+	call(t, s, "echo")
+	f.newMCP() // Trustant restarted
+	if _, text := call(t, s, "echo"); text != `{"k":1}` {
+		t.Fatalf("after session loss: %s", text)
+	}
+	f.mu.Lock()
+	f.token = strings.Repeat("o", 40)
+	f.mu.Unlock()
+	if _, text := call(t, s, "echo"); text != `{"k":1}` {
+		t.Fatalf("after token change: %s", text)
+	}
+	if n := f.calls.Load(); n != 3 {
+		t.Errorf("%d calls reached the tool, want 3", n)
+	}
+}
+
+func TestOfflineThenOnline(t *testing.T) {
+	old := retryInterval
+	retryInterval = 50 * time.Millisecond
+	t.Cleanup(func() { retryInterval = old })
+	f, v := startFake(t)
+	ipFile := filepath.Join(v.dir, "current.ip")
+	os.Remove(ipFile)
+	os.WriteFile(filepath.Join(v.dir, "mcp-tools-client.json"),
+		[]byte(`[{"name":"cached","inputSchema":{"type":"object"}},{"name":"broken"}]`), 0600)
+	s := agent(t, v, nil)
+	res, text := call(t, s, "cached")
+	if res == nil || !res.IsError || !strings.Contains(text, "never started") {
+		t.Fatalf("offline call: %s", text)
+	}
+	if _, text := call(t, s, statusTool); !strings.Contains(text, `"available": false`) {
+		t.Error(text)
+	}
+	os.WriteFile(ipFile, []byte("127.0.0.1"), 0644)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		l, err := s.ListTools(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := ""
+		for _, x := range l.Tools {
+			names += x.Name + " "
+		}
+		if strings.Contains(names, "echo") && !strings.Contains(names, "cached") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("never came online: %s", names)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, text := call(t, s, "echo"); text != `{"k":1}` || f.calls.Load() != 1 {
+		t.Error(text)
+	}
+	// Gone again: no hang, a clear error.
+	os.Remove(ipFile)
+	if res, text := call(t, s, "echo"); res == nil || !res.IsError || f.calls.Load() != 1 {
+		t.Error(text)
+	}
+}
+
+func TestNoRetryWhenMaybeProcessed(t *testing.T) {
+	f, v := startFake(t)
+	s := agent(t, v, nil)
+	var hits atomic.Int32
+	inner := f.mcps.Load()
+	var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), "tools/call") {
+			hits.Add(1)
+			c, _, _ := w.(http.Hijacker).Hijack()
+			c.Close()
+			return
+		}
+		r.Body = io.NopCloser(strings.NewReader(string(body)))
+		(*inner).ServeHTTP(w, r)
+	})
+	f.mcps.Store(&h)
+	res, text := call(t, s, "echo")
+	if res == nil || !res.IsError || !strings.Contains(text, "may or may not") || hits.Load() != 1 {
+		t.Errorf("hits %d: %s", hits.Load(), text)
+	}
+}
+
+func TestStdoutCarriesOnlyProtocol(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "trumcp.exe")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%s", out)
+	}
+	home := t.TempDir()
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+home, "APPDATA="+home)
+	in, _ := cmd.StdinPipe()
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintln(in, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`)
+	var msg map[string]any
+	if err := json.NewDecoder(out).Decode(&msg); err != nil || msg["result"] == nil {
+		t.Errorf("first stdout message: %v %v", msg, err)
+	}
+	in.Close()
+	if err := cmd.Wait(); err != nil {
+		t.Errorf("stdin EOF must end the process cleanly: %v", err)
+	}
+}
+
+func TestRegister(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell stub")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("CODEX_HOME", filepath.Join(home, "codex"))
+	t.Setenv("PATH", home+":/bin:/usr/bin")
+	os.WriteFile(filepath.Join(home, "claude"), []byte("#!/bin/sh\necho \"$@\" >> "+home+"/claude.log\n"), 0755)
+	dp, cp := desktopConfig(), codexConfig()
+	os.MkdirAll(filepath.Dir(dp), 0755)
+	os.MkdirAll(filepath.Dir(cp), 0755)
+	os.WriteFile(dp, []byte(`{"keep":1,"mcpServers":{"other":{"command":"o"},"trustant":{"command":"npx"}}}`), 0644)
+	os.WriteFile(cp, []byte("model = \"m\"\n\n[mcp_servers.trustant]\nurl = \"http://127.0.0.1:8912/mcp\"\n\n[mcp_servers.other]\ncommand = \"o\"\n"), 0644)
+	read := func(p string) string { b, _ := os.ReadFile(p); return string(b) }
+
+	for range 2 { // idempotent
+		if err := registerAs(options{all: true, port: 8910}, "/opt/tru mcp"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if l := read(home + "/claude.log"); !strings.Contains(l, "mcp add --scope user trustant -- /opt/tru mcp --port 8910") {
+		t.Error(l)
+	}
+	if d := read(dp); !strings.Contains(d, `"/opt/tru mcp"`) || !strings.Contains(d, "8910") || !strings.Contains(d, `"other"`) || !strings.Contains(d, `"keep"`) || strings.Contains(d, "npx") {
+		t.Error(d)
+	}
+	c := read(cp)
+	if strings.Count(c, "[mcp_servers.trustant]") != 1 || strings.Contains(c, "8912") || !strings.Contains(c, "[mcp_servers.other]") || !strings.Contains(c, `args = ["--port","8910"]`) {
+		t.Error(c)
+	}
+	registerAs(options{code: true, port: 80}, "/opt/x")
+	if c := read(cp); !strings.Contains(c, "args = []") {
+		t.Error(c)
+	}
+	if err := registerAs(options{clean: true, code: true, port: 80}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if c := read(cp); strings.Contains(c, "trustant") || !strings.Contains(c, "model = ") || !strings.Contains(c, "[mcp_servers.other]") {
+		t.Error(c)
+	}
+	if !strings.Contains(read(dp), "trustant") {
+		t.Error("--clean -x must leave the others")
+	}
+	if err := registerAs(options{clean: true, port: 80}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if d := read(dp); strings.Contains(d, "trustant") || !strings.Contains(d, "other") {
+		t.Error(d)
+	}
+	os.WriteFile(dp, []byte("{bad"), 0644)
+	if err := registerAs(options{desktop: true, port: 80}, "/x"); err == nil || read(dp) != "{bad" {
+		t.Error("invalid JSON must be refused and left untouched")
+	}
+	t.Setenv("PATH", t.TempDir())
+	if err := registerAs(options{claude: true, port: 80}, "/x"); err == nil {
+		t.Error("-c without claude must fail")
+	}
+	if !isGoRun("/tmp/go-build123/b001/exe/trumcp") || isGoRun("/usr/local/bin/trumcp") {
+		t.Error("isGoRun")
+	}
+}
+
+func TestInitOnce(t *testing.T) {
+	old := retryInterval
+	retryInterval = 20 * time.Millisecond
+	t.Cleanup(func() { retryInterval = old })
+	f, v := startFake(t)
+	ipFile := filepath.Join(v.dir, "current.ip")
+	os.Remove(ipFile)
+	s := agent(t, v, nil)
+	if f.starts.Load() != 0 {
+		t.Fatal("started while offline")
+	}
+	os.WriteFile(ipFile, []byte("127.0.0.1"), 0644)
+	for end := time.Now().Add(5 * time.Second); f.starts.Load() == 0 && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	f.newMCP() // reconnect
+	call(t, s, "echo")
+	time.Sleep(150 * time.Millisecond)
+	if n := f.starts.Load(); n != 1 {
+		t.Errorf("%d inits, want 1", n)
+	}
+	if _, text := call(t, s, statusTool); !strings.Contains(text, `"state": "initializing"`) {
+		t.Error(text)
+	}
+}
+
+func TestInitMissingOnServer(t *testing.T) {
+	f, v := startFake(t)
+	f.noAuto = true
+	s := agent(t, v, nil)
+	if _, text := call(t, s, statusTool); !strings.Contains(text, `"available": true`) || strings.Contains(text, `"init"`) {
+		t.Error(text)
+	}
+}
+
+// Every module here must be pinned as in main/go.mod, which legal/deps.sh reads.
+func TestModulesMatchMain(t *testing.T) {
+	mods := func(p string) map[string]string {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]string{}
+		for _, l := range strings.Split(string(b), "\n") {
+			f := strings.Fields(strings.TrimPrefix(strings.TrimSpace(l), "require "))
+			if len(f) >= 2 && strings.HasPrefix(f[1], "v") {
+				m[f[0]] = f[1]
+			}
+		}
+		return m
+	}
+	main := mods("../../main/go.mod")
+	for k, v := range mods("go.mod") {
+		if main[k] != v {
+			t.Errorf("%s: %s here, %q in main/go.mod", k, v, main[k])
+		}
+	}
+}
+
+func TestBridgeAppView(t *testing.T) {
+	f, v := startFake(t)
+	updated := make(chan string, 1)
+	s := agent(t, v, &mcp.ClientOptions{ResourceUpdatedHandler: func(_ context.Context, r *mcp.ResourceUpdatedNotificationRequest) {
+		updated <- r.Params.URI
+	}})
+	ctx := context.Background()
+	var meta any
+	for tool, err := range s.Tools(ctx, nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tool.Name == "show" {
+			meta = tool.Meta["ui"]
+		}
+	}
+	if m, _ := meta.(map[string]any); m["resourceUri"] != "ui://t/app.html" {
+		t.Fatalf("tool _meta not passed through: %v", meta)
+	}
+	res, err := s.ReadResource(ctx, &mcp.ReadResourceParams{URI: "ui://t/app.html"})
+	if err != nil || res.Contents[0].MIMEType != "text/html;profile=mcp-app" {
+		t.Fatalf("%v %+v", err, res)
+	}
+	if !s.InitializeResult().Capabilities.Resources.Subscribe {
+		t.Fatal("subscribe not advertised")
+	}
+	if err := s.Subscribe(ctx, &mcp.SubscribeParams{URI: "ui://t/app.html"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case u := <-f.subs:
+		if u != "ui://t/app.html" {
+			t.Fatal(u)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("not subscribed upstream")
+	}
+	// The SDK records a subscription only after the handler that signalled
+	// f.subs returns, so an update sent at once can reach nobody: resend.
+	deadline := time.After(5 * time.Second)
+	for {
+		f.srv.Load().ResourceUpdated(ctx, &mcp.ResourceUpdatedNotificationParams{URI: "ui://t/app.html"})
+		select {
+		case u := <-updated:
+			if u != "ui://t/app.html" {
+				t.Fatal(u)
+			}
+			return
+		case <-time.After(50 * time.Millisecond):
+		case <-deadline:
+			t.Fatal("resources/updated not relayed")
+		}
+	}
+}

@@ -115,7 +115,7 @@ cd main && go test -run TestGenerateProjectAssetsForTruACP  # Single test
 
 ## Repository layout
 
-The Go server and everything it builds from live under [main/](main/): every `*.go` file and test, `go.mod`, `web/`, the embedded files (`_build.txt`, `DEPS`, `master_key_pub`, the embedded `*.md`/`*.sh`/`*.tmpl`), `trustant.json`, `version.txt`, `.air.toml`, `.env`/`.env.dist`, `react-mcp/` and all the submodules. The repo root keeps the scripts (`install`, `start.sh`, `setup.sh`, `run.sh`, …), `util/` (developer helpers: `ssh.sh`, `screenshot.sh`, `vscode.sh`, `update-tree.sh`, `sync-branch.sh`, `switch.sh`, `proxy.sh`, `prep.sh`, `publish.sh`, `hotfix.sh`, `build.sh`, `ghlogin.sh` (local, gitignored), `hotfix.sh` — each `cd`s to the repo root first, so they run the same from any directory), `image/`, `legal/` (incl. `deps.sh`), `spec/`, `tests/`, and `README.md`, `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `LICENSE`, `NOTICE`.
+The Go server and everything it builds from live under [main/](main/): every `*.go` file and test, `go.mod`, `web/`, the embedded files (`_build.txt`, `DEPS`, `master_key_pub`, the embedded `*.md`/`*.sh`/`*.tmpl`), `trustant.json`, `version.txt`, `.air.toml`, `.env`/`.env.dist`, `react-mcp/` and all the submodules. The repo root keeps the scripts (`install`, `start.sh`, `setup.sh`, `run.sh`, …), `util/` (developer helpers: `ssh.sh`, `screenshot.sh`, `vscode.sh`, `update-tree.sh`, `sync-branch.sh`, `switch.sh`, `proxy.sh`, `prep.sh`, `publish.sh`, `hotfix.sh`, `build.sh`, `mcptest.sh` (host: MCP Inspector on `trumcp --port 8910`, or build and register it with `-c`/`-d`/`-x`), `ghlogin.sh` (local, gitignored), `hotfix.sh` — each `cd`s to the repo root first, so they run the same from any directory), `image/`, `legal/` (incl. `deps.sh`), `spec/`, `tests/`, and `README.md`, `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `LICENSE`, `NOTICE`.
 
 `LICENSE` and `NOTICE` are committed **only at the root**, but `main/legal.go` embeds them and `go:embed` cannot reach `../`. So `build.sh`, `hotfix.sh` and `run.sh` copy them into `main/` before compiling (`main/LICENSE`, `main/NOTICE` are gitignored). A bare `go test` in a fresh clone fails to embed until one of those has run once, or `cp LICENSE NOTICE main/`. Go tests run with `main/` as cwd, so tests that read root scripts use `../`.
 
@@ -125,7 +125,7 @@ The Go server and everything it builds from live under [main/](main/): every `*.
 
 Everything is `package main`. Each `*.go` file owns a feature surface that maps 1:1 with a spec doc under [spec/](spec/):
 
-`go.mod` is no longer dependency-free: the terminal adds `github.com/creack/pty` and `github.com/coder/websocket`. Both are pure Go, so `build.sh --buildx` keeps cross-compiling `linux/amd64` and `linux/arm64` with `CGO_ENABLED=0` (`--build` compiles the host arch only).
+`go.mod` is no longer dependency-free: the terminal adds `github.com/creack/pty` and `github.com/coder/websocket`, and the MCP entry point adds `github.com/modelcontextprotocol/go-sdk` (with its small pure-Go deps). All are pure Go, so `build.sh --buildx` keeps cross-compiling `linux/amd64` and `linux/arm64` with `CGO_ENABLED=0` (`--build` compiles the host arch only).
 
 | File | Spec | Responsibility |
 |---|---|---|
@@ -148,6 +148,7 @@ Everything is `package main`. Each `*.go` file owns a feature surface that maps 
 | [bind.go](main/bind.go) | [19-import.md](spec/19-import.md) | `/api/imports/` — `.env.dist` as the import declaration: wildcard matching against the shared pool, and the launch-time resolution popup |
 | [gitignore.go](main/gitignore.go) | [13-gitignore.md](spec/13-gitignore.md) | Managed workbench `.gitignore`, untracking of pre-migration generated files, and the `CLAUDE.md`→`AGENTS.md` / `.claude`→`.agents` links |
 | [lovable.go](main/lovable.go) | [21-lovable.md](spec/21-lovable.md) | "Lovable project repo" Add App source: parses the repo/branch, detects and converts a Lovable (TanStack Start) project deterministically, commits it into the bare repo with `template.md` (embedded `lovable-conversion.md`), which TruACP auto-runs once on first launch |
+| [mcpserver.go](main/mcpserver.go), [mcpinit.go](main/mcpinit.go), [mcpdeploy.go](main/mcpdeploy.go), [mcpapp.go](main/mcpapp.go), [mcpproxy.go](main/mcpproxy.go) | [22-mcpserver.md](spec/22-mcpserver.md) | `/mcp` MCP entry point (bearer token, `/api/v1/token`, `/api/v1/init`) working on the one app `mcpapp`: init without TruACP/Pi/Vite, contained file tools, per-action deploy on write, `app_show` (frontend bundled into one page as an MCP App, `fetch` routed to the functions by `app_fetch`), the app's own MCP servers proxied as `<server>__<tool>` |
 | [shared.go](main/shared.go) | [18-shared.md](spec/18-shared.md) | `.env.shared` — apps publish service secrets as pointers into `~/.ops/config.json`; resolved into the workspace pool at launch, and per apihost at publish; pruned from the pool when the producing app is deleted |
 
 The one feature that is a shell script rather than a Go file is the screenshot
@@ -221,6 +222,10 @@ Config is loaded by merging two `trustant.json` files (see [spec/2a-config.md](s
 
 Maps merge key-by-key. The workspace file uses `omitempty` so it stays small. `provider`, `apps`, and chosen models live only in the workspace layer. There is no global `env` block — per-app env vars live under `apps.<name>.development` / `apps.<name>.production`.
 
+### MCP entry point
+
+`/mcp` on `trustant.<domain>` is an MCP server (Streamable HTTP, bearer token) through which an external agent builds **one app, `mcpapp`**. The **client owns the token**: agents launch `trumcp` (`cmd/trumcp/`, own Go module, stdio MCP server, on the host), which generates it in the support dir (`token.mcp`), `PUT`s it to `/api/v1/token` only when the fingerprint differs (stored in `$WORKSPACE_DIR/token.mcp`), and forwards to `/mcp` at `current.ip` (`--port`, default 80; 8910 in development) with `trustant.miniops.me` as `Host`. On its first connection it `POST`s `/api/v1/init` ([mcpinit.go](main/mcpinit.go)): create `mcpapp` from trureact if missing, check it out, env, OpenWhisk user, `ops ide login`, `.mcp.json`, `npm install` — **no TruACP, no Pi model check, no Vite, no `current`**; it reuses the launch steps factored out of `handleLaunchGet`. A `files_write` under `packages/` deploys that action alone (`ops ide deploy packages/<pkg>/<name>`, [mcpdeploy.go](main/mcpdeploy.go)); each mcpapp `ops` call re-logs in as mcpapp when the UI changed the global login, pins `AUTH_CHECK`, and restores the UI app's login. `app_show` ([mcpapp.go](main/mcpapp.go)) runs `vite build` with a generated wrapper config, inlined by Go into one HTML page (`ui://trustant/app.html`); the injected `mcpapp-shim.js` routes the page's `fetch` to `/api/my/...` through the app-only `app_fetch` tool straight to the app's `OPS_HOST` (default `<scheme>://mcpapp.<apihost>`). `/mcp`, `/api/v1/token` and `/api/v1/init` are public in the session middleware because they carry their own auth. `app_save`/`app_publish` call the `/api` handlers in process (`callAPI`), so keep API changes compatible with them. See [spec/22-mcpserver.md](spec/22-mcpserver.md).
+
 ### Publishing authorization (server-side, license-based)
 
 There is **no client-side gate** on publishing. The frontend always renders Git Push / Publish and always calls the backend. Git push is **not** license-gated. Authorization is an offline, Ed25519-signed **license** (`lic_<payload>.<sig>`) stored in the workspace config and verified against `master_key_pub`, which is committed and embedded in the binary — no network access. Two gates live in [license.go](main/license.go), both returning HTTP 402:
@@ -254,6 +259,7 @@ The `acp` submodule is checked out at path `main/acp` (it was formerly `trustabl
 
 ## Tests
 
+- `cd cmd/trumcp && go test ./...` tests `trumcp` (add `-race` where cgo is available).
 - `cd main && go test ./...` runs Go unit tests (`*_test.go`) — coverage is minimal; mostly `configure_test.go`.
 - [tests/](tests/) holds **manual end-to-end test scenarios** (spec markdown + a runnable script per scenario, e.g. `1-reset.sh` wipes miniops users and workspace, then runs `air`). These are not part of `go test`.
 - Some `*_test.go` files assert on the *content* of shell scripts rather than on Go behaviour — `setup_test.go` guards `setup.sh`, and `screenshot_script_test.go` guards `screenshot.sh` (including the Vite plugin it injects). They exist to stop invariants that are easy to regress and hard to notice (browser runtimes creeping into `setup.sh`, ImageMagick replacing the direct ffmpeg call, an unscoped `git commit` sweeping the user's workbench, a frame size that varies with the user's window).

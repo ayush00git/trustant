@@ -1,0 +1,755 @@
+// Copyright 2025-2026 Nuvolaris Inc
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package main
+
+// The frontend as an MCP App (spec/22-mcpserver.md §6): app_show bundles
+// mcpapp's frontend into one HTML file, served as the ui:// resource an MCP App
+// host (Claude) renders; the injected shim routes the app's fetch() through
+// app_fetch, which calls the deployed functions directly (no Vite), and
+// reloads the view when the bundle version changes.
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"html"
+	"io"
+	"io/fs"
+	"log"
+	"mime"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+const (
+	mcpAppURI          = "ui://trustant/app.html"
+	mcpAppMIME         = "text/html;profile=mcp-app"
+	mcpAppDir          = ".trustant/mcpapp"
+	mcpAppConfig       = ".trustant/vite.mcpapp.config.mjs"
+	mcpAppBuildTimeout = 5 * time.Minute
+	mcpAppPublicMax    = 2 << 20  // one public/ file inlined at most
+	mcpAppPublicTotal  = 10 << 20 // all public/ files inlined at most
+	mcpAppFetchMax     = 8 << 20
+	mcpAppReminder     = "Frontend changed: call app_show to update the view."
+	mcpAppVersionMark  = "__TRUSTANT_BUNDLE_VERSION__"
+)
+
+//go:embed mcpapp-shim.js
+var mcpAppShim string
+
+//go:embed mcpapp-vite.config.mjs
+var mcpAppViteConfig string
+
+// Test seams.
+var (
+	mcpAppPollInterval = 2 * time.Second
+	mcpAppSettle       = time.Second
+	mcpAppRunBuild     = runViteBuild
+)
+
+// appBundle is the last bundle built for one app. A failed build is kept too,
+// so an unchanged tree does not rebuild just to fail again.
+type appBundle struct {
+	App      string
+	Version  string // sha256 prefix of the bundle without the shim
+	HTML     []byte
+	Sources  time.Time // newest source mtime the build saw
+	Err      string
+	Warnings []string
+	Took     time.Duration
+}
+
+type appBundler struct {
+	build sync.Mutex // one build at a time
+	mu    sync.Mutex
+	cur   *appBundle
+	bg    bool // a background build is running
+
+	watchMu  sync.Mutex
+	watching bool
+	quit     chan struct{} // closed by stop
+	wg       sync.WaitGroup
+}
+
+// stop ends the watcher and waits for background builds (tests).
+func (b *appBundler) stop() {
+	b.watchMu.Lock()
+	if b.quit == nil {
+		b.quit = make(chan struct{})
+	}
+	select {
+	case <-b.quit:
+	default:
+		close(b.quit)
+	}
+	b.watchMu.Unlock()
+	b.wg.Wait()
+}
+
+func (b *appBundler) stopped() <-chan struct{} {
+	b.watchMu.Lock()
+	defer b.watchMu.Unlock()
+	if b.quit == nil {
+		b.quit = make(chan struct{})
+	}
+	return b.quit
+}
+
+var mcpBundle = &appBundler{}
+
+func (b *appBundler) snapshot() *appBundle {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.cur
+}
+
+// stale reports whether app's sources are newer than its bundle (or there is
+// none) and the newest source time.
+func (b *appBundler) stale(app string) (bool, time.Time) {
+	newest := newestSource(filepath.Join(WorkbenchDir, app))
+	cur := b.snapshot()
+	return cur == nil || cur.App != app || newest.After(cur.Sources), newest
+}
+
+// ensure returns an up-to-date bundle of app, building it when stale.
+func (b *appBundler) ensure(ctx context.Context, app string) *appBundle {
+	b.build.Lock()
+	defer b.build.Unlock()
+	stale, newest := b.stale(app)
+	if !stale {
+		return b.snapshot()
+	}
+	start := time.Now()
+	next := &appBundle{App: app, Sources: newest}
+	html, warnings, err := buildAppBundle(ctx, filepath.Join(WorkbenchDir, app))
+	next.Took = time.Since(start).Round(time.Millisecond)
+	if err != nil {
+		next.Err = err.Error()
+		if ctx.Err() != nil { // interrupted, not failed: try again next time
+			next.Sources = time.Time{}
+		}
+	} else {
+		sum := sha256.Sum256(html)
+		next.Version = hex.EncodeToString(sum[:8])
+		next.HTML = injectShim(html, next.Version)
+		next.Warnings = warnings
+		os.WriteFile(filepath.Join(WorkbenchDir, app, mcpAppDir, "app.html"), next.HTML, 0644)
+	}
+	b.mu.Lock()
+	prev := b.cur
+	if next.Err != "" && prev != nil && prev.App == app && prev.Version != "" {
+		// Keep showing the last good bundle; report the failure alongside.
+		kept := *prev
+		kept.Err, kept.Sources, kept.Took = next.Err, next.Sources, next.Took
+		next = &kept
+	}
+	b.cur = next
+	b.mu.Unlock()
+	if next.Version != "" && (prev == nil || prev.Version != next.Version) {
+		notifyAppBundle(ctx)
+	}
+	return next
+}
+
+// refreshInBackground starts a build of a stale bundle without waiting for it.
+func (b *appBundler) refreshInBackground(app string) {
+	if stale, _ := b.stale(app); !stale {
+		return
+	}
+	b.mu.Lock()
+	if b.bg {
+		b.mu.Unlock()
+		return
+	}
+	b.bg = true
+	b.mu.Unlock()
+	b.wg.Add(1)
+	go func() {
+		defer b.wg.Done()
+		defer func() { b.mu.Lock(); b.bg = false; b.mu.Unlock() }()
+		ctx, cancel := context.WithTimeout(context.Background(), mcpAppBuildTimeout)
+		defer cancel()
+		b.ensure(ctx, app)
+	}()
+}
+
+// watch rebuilds a shown bundle when its sources change, while any MCP session
+// is connected. Started by a resources/subscribe on the app view.
+func (b *appBundler) watch() {
+	b.watchMu.Lock()
+	if b.watching {
+		b.watchMu.Unlock()
+		return
+	}
+	b.watching = true
+	b.watchMu.Unlock()
+	quit, poll, settle := b.stopped(), mcpAppPollInterval, mcpAppSettle
+	b.wg.Add(1)
+	go func() {
+		defer b.wg.Done()
+		defer func() { b.watchMu.Lock(); b.watching = false; b.watchMu.Unlock() }()
+		for {
+			select {
+			case <-quit:
+				return
+			case <-time.After(poll):
+			}
+			if !mcpSessionsOpen() {
+				return
+			}
+			cur := b.snapshot()
+			app := mcpAppName
+			if cur == nil || cur.App != app || mcpInit.snapshot().State != "ready" {
+				continue // nothing shown yet
+			}
+			if stale, newest := b.stale(app); stale && time.Since(newest) >= settle {
+				b.refreshInBackground(app)
+			}
+		}
+	}()
+}
+
+func mcpSessionsOpen() bool {
+	if mcpServer == nil {
+		return false
+	}
+	for range mcpServer.Sessions() {
+		return true
+	}
+	return false
+}
+
+func notifyAppBundle(ctx context.Context) {
+	if mcpServer != nil {
+		mcpServer.ResourceUpdated(context.WithoutCancel(ctx), &mcp.ResourceUpdatedNotificationParams{URI: mcpAppURI})
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Staleness
+// ---------------------------------------------------------------------------
+
+// mcpAppSkipped are never walked: outputs, VCS and runtime state. node_modules
+// is only skipped below the app root; at the root it is checked shallowly.
+var mcpAppSkipped = map[string]bool{".git": true, ".trustant": true, "dist": true, ".acp-data": true, "node_modules": true}
+
+// newestSource is the newest mtime of anything that can change the bundle.
+// node_modules is too large to walk: an install shows in .package-lock.json
+// and in the mtime of the top-level entries it replaces.
+func newestSource(root string) time.Time {
+	var newest time.Time
+	see := func(t time.Time) {
+		if t.After(newest) {
+			newest = t
+		}
+	}
+	filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if path == root {
+			return nil // its mtime moves when the build creates .trustant/
+		}
+		if d.IsDir() && mcpAppSkipped[d.Name()] {
+			return fs.SkipDir
+		}
+		if info, err := d.Info(); err == nil {
+			see(info.ModTime())
+		}
+		return nil
+	})
+	nm := filepath.Join(root, "node_modules")
+	if info, err := os.Stat(filepath.Join(nm, ".package-lock.json")); err == nil {
+		see(info.ModTime())
+	}
+	if entries, err := os.ReadDir(nm); err == nil {
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), ".") {
+				continue // .vite, .cache: written by the dev server itself
+			}
+			if info, err := e.Info(); err == nil {
+				see(info.ModTime())
+			}
+		}
+	}
+	return newest
+}
+
+// mcpAppAffects reports whether a files_* change at rel can change the bundle.
+func mcpAppAffects(rel string) bool {
+	clean := filepath.ToSlash(filepath.Clean(rel))
+	first := strings.SplitN(clean, "/", 2)[0]
+	switch first {
+	case "dist", ".trustant", ".git", "packages", ".acp-data":
+		return false
+	}
+	return true
+}
+
+// ---------------------------------------------------------------------------
+// Building and inlining
+// ---------------------------------------------------------------------------
+
+func runViteBuild(ctx context.Context, root string) ([]byte, error) {
+	vite := filepath.Join(root, "node_modules", ".bin", "vite")
+	if _, err := os.Stat(vite); err != nil {
+		return nil, fmt.Errorf("vite is not installed in the app (node_modules/.bin/vite): npm install failed during init?")
+	}
+	cmd := exec.CommandContext(ctx, vite, "build", "--config", mcpAppConfig, "--mode", "development")
+	cmd.Dir = root
+	return cmd.CombinedOutput()
+}
+
+// buildAppBundle runs the wrapper build and inlines its output into one page.
+func buildAppBundle(ctx context.Context, root string) ([]byte, []string, error) {
+	if err := os.MkdirAll(filepath.Join(root, mcpAppDir), 0755); err != nil {
+		return nil, nil, err
+	}
+	if err := os.WriteFile(filepath.Join(root, mcpAppConfig), []byte(mcpAppViteConfig), 0644); err != nil {
+		return nil, nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, mcpAppBuildTimeout)
+	defer cancel()
+	out, err := mcpAppRunBuild(ctx, root)
+	if err != nil {
+		return nil, nil, fmt.Errorf("vite build failed: %v\n%s", err, tailLines(string(out), 40))
+	}
+	return inlineBundle(filepath.Join(root, mcpAppDir, "dist"), filepath.Join(root, "public"))
+}
+
+func tailLines(s string, n int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+var (
+	scriptSrcTag   = regexp.MustCompile(`(?is)<script\b([^>]*)\bsrc=["']([^"']+)["']([^>]*)>\s*</script>`)
+	stylesheetTag  = regexp.MustCompile(`(?is)<link\b[^>]*\brel=["']stylesheet["'][^>]*>`)
+	modulePreload  = regexp.MustCompile(`(?is)<link\b[^>]*\brel=["']modulepreload["'][^>]*>`)
+	hrefAttr       = regexp.MustCompile(`(?is)\bhref=["']([^"']+)["']`)
+	typeModuleAttr = regexp.MustCompile(`(?i)\btype=["']module["']`)
+	headOpen       = regexp.MustCompile(`(?i)<head\b[^>]*>`)
+	closeScript    = regexp.MustCompile(`(?i)</script`)
+	closeStyle     = regexp.MustCompile(`(?i)</style`)
+)
+
+// localAsset maps a reference in the built index.html to a file in dist, or ""
+// for anything external.
+func localAsset(dist, ref string) string {
+	if strings.HasPrefix(ref, "//") || strings.Contains(ref, ":") {
+		return ""
+	}
+	ref = strings.SplitN(strings.SplitN(ref, "?", 2)[0], "#", 2)[0]
+	rel := strings.TrimPrefix(strings.TrimPrefix(ref, "./"), "/")
+	p := filepath.Join(dist, filepath.FromSlash(rel))
+	if !withinRoot(dist, p) {
+		return ""
+	}
+	return p
+}
+
+// inlineBundle puts the built script and stylesheet into index.html and turns
+// references to public/ files into data: URIs.
+func inlineBundle(dist, public string) ([]byte, []string, error) {
+	page, err := os.ReadFile(filepath.Join(dist, "index.html"))
+	if err != nil {
+		return nil, nil, fmt.Errorf("the build produced no index.html: %v", err)
+	}
+	used := map[string]bool{"index.html": true}
+	var firstErr error
+	html := scriptSrcTag.ReplaceAllStringFunc(string(page), func(tag string) string {
+		m := scriptSrcTag.FindStringSubmatch(tag)
+		p := localAsset(dist, m[2])
+		if p == "" {
+			return tag
+		}
+		code, err := os.ReadFile(p)
+		if err != nil {
+			firstErr = err
+			return tag
+		}
+		used[relSlash(dist, p)] = true
+		open := "<script>"
+		if typeModuleAttr.MatchString(m[1] + m[3]) {
+			open = `<script type="module">`
+		}
+		return open + closeScript.ReplaceAllString(string(code), `<\/script`) + "</script>"
+	})
+	html = stylesheetTag.ReplaceAllStringFunc(html, func(tag string) string {
+		h := hrefAttr.FindStringSubmatch(tag)
+		if h == nil {
+			return tag
+		}
+		p := localAsset(dist, h[1])
+		if p == "" {
+			return tag
+		}
+		css, err := os.ReadFile(p)
+		if err != nil {
+			firstErr = err
+			return tag
+		}
+		used[relSlash(dist, p)] = true
+		return "<style>" + closeStyle.ReplaceAllString(string(css), `<\/style`) + "</style>"
+	})
+	html = modulePreload.ReplaceAllString(html, "")
+	if firstErr != nil {
+		return nil, nil, firstErr
+	}
+	var warnings []string
+	filepath.WalkDir(dist, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && !used[relSlash(dist, path)] {
+			warnings = append(warnings, "not inlined: "+relSlash(dist, path))
+		}
+		return nil
+	})
+	html, more := inlinePublic(html, public)
+	return []byte(html), append(warnings, more...), nil
+}
+
+func relSlash(root, p string) string {
+	rel, err := filepath.Rel(root, p)
+	if err != nil {
+		return p
+	}
+	return filepath.ToSlash(rel)
+}
+
+// inlinePublic replaces quoted "/file", "./file" and url(/file) references to
+// files of public/ (copied verbatim by Vite, so never inlined by the build)
+// with data: URIs, longest paths first.
+func inlinePublic(html, public string) (string, []string) {
+	var files []string
+	filepath.WalkDir(public, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			files = append(files, relSlash(public, path))
+		}
+		return nil
+	})
+	sort.Slice(files, func(i, j int) bool { return len(files[i]) > len(files[j]) })
+	var warnings []string
+	total := 0
+	for _, rel := range files {
+		refs := []string{"/" + rel, "./" + rel}
+		found := false
+		for _, r := range refs {
+			for _, q := range []string{`"`, `'`, "`", "(", "url("} {
+				if strings.Contains(html, q+r) {
+					found = true
+				}
+			}
+		}
+		if !found {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(public, filepath.FromSlash(rel)))
+		if err != nil {
+			continue
+		}
+		if len(data) > mcpAppPublicMax || total+len(data) > mcpAppPublicTotal {
+			warnings = append(warnings, "public/"+rel+" is too large to inline")
+			continue
+		}
+		total += len(data)
+		uri := dataURI(rel, data)
+		var pairs []string
+		for _, r := range refs {
+			for _, q := range [][2]string{{`"`, `"`}, {`'`, `'`}, {"`", "`"}, {"(", ")"}} {
+				pairs = append(pairs, q[0]+r+q[1], q[0]+uri+q[1])
+			}
+		}
+		html = strings.NewReplacer(pairs...).Replace(html)
+	}
+	return html, warnings
+}
+
+func dataURI(name string, data []byte) string {
+	typ := mime.TypeByExtension(filepath.Ext(name))
+	if typ == "" {
+		typ = http.DetectContentType(data)
+	}
+	return "data:" + strings.ReplaceAll(typ, " ", "") + ";base64," + base64.StdEncoding.EncodeToString(data)
+}
+
+// injectShim puts the shim, carrying version, first in <head>.
+func injectShim(html []byte, version string) []byte {
+	shim := "<script>" + strings.Replace(mcpAppShim, mcpAppVersionMark, version, 1) + "</script>"
+	if loc := headOpen.FindIndex(html); loc != nil {
+		var out bytes.Buffer
+		out.Write(html[:loc[1]])
+		out.WriteString(shim)
+		out.Write(html[loc[1]:])
+		return out.Bytes()
+	}
+	return append([]byte(shim), html...)
+}
+
+// placeholderPage is shown when there is no bundle yet; its shim reloads it as
+// soon as one is built.
+func placeholderPage(msg string) []byte {
+	page := `<!doctype html><html><head><meta charset="utf-8"><title>Trustant</title></head>` +
+		`<body style="font:14px system-ui,sans-serif;padding:24px;color:#374151"><p>` +
+		html.EscapeString(msg) + `</p></body></html>`
+	return injectShim([]byte(page), "")
+}
+
+// ---------------------------------------------------------------------------
+// app_fetch
+// ---------------------------------------------------------------------------
+
+type mcpFetchArgs struct {
+	Method  string            `json:"method,omitempty" jsonschema:"HTTP method (default GET)"`
+	Path    string            `json:"path" jsonschema:"path and query, starting with /api/my/"`
+	Headers map[string]string `json:"headers,omitempty" jsonschema:"request headers"`
+	Body    string            `json:"body,omitempty" jsonschema:"request body, base64"`
+}
+
+const mcpAppFetchBodyMax = 10 << 20
+
+// fetchSkipped are hop-by-hop or transport headers net/http sets itself.
+// Accept-Encoding is dropped so the transport decompresses the answer.
+var fetchSkipped = map[string]bool{"host": true, "connection": true, "content-length": true, "accept-encoding": true,
+	"transfer-encoding": true, "content-encoding": true, "keep-alive": true, "upgrade": true, "te": true, "trailer": true,
+	"proxy-connection": true, "proxy-authorization": true}
+
+// appFetch sends one request of the app view to the app's deployed functions,
+// as the app's vite.config.ts proxy does with no Vite running: /api/my/... goes
+// to OPS_HOST (opsHost), with that host as Host (changeOrigin). Any other path
+// is a 404, since the page itself is already inlined.
+func appFetch(ctx context.Context, a mcpFetchArgs) (map[string]any, error) {
+	if !strings.HasPrefix(a.Path, "/") || strings.HasPrefix(a.Path, "//") {
+		return nil, fmt.Errorf("path must start with a single /: %q", a.Path)
+	}
+	method := strings.ToUpper(a.Method)
+	if method == "" {
+		method = http.MethodGet
+	}
+	body, err := base64.StdEncoding.DecodeString(a.Body)
+	if err != nil {
+		return nil, fmt.Errorf("body is not base64: %v", err)
+	}
+	if len(body) > mcpAppFetchBodyMax {
+		return nil, fmt.Errorf("request body larger than %d bytes", mcpAppFetchBodyMax)
+	}
+	rel, err := url.Parse(a.Path)
+	if err != nil || rel.Host != "" || rel.Scheme != "" {
+		return nil, fmt.Errorf("invalid path %q", a.Path)
+	}
+	if rel.Path != "/api/my" && !strings.HasPrefix(rel.Path, "/api/my/") {
+		return map[string]any{"status": http.StatusNotFound, "statusText": "Not Found",
+			"headers": map[string]string{"content-type": "text/plain"},
+			"body":    base64.StdEncoding.EncodeToString([]byte("not an API path: only /api/my/... is served"))}, nil
+	}
+	host, err := opsHost()
+	if err != nil {
+		return nil, err
+	}
+	base, err := url.Parse(host + "/")
+	if err != nil {
+		return nil, fmt.Errorf("invalid OPS_HOST %q", host)
+	}
+	target := base.ResolveReference(rel)
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	var reader io.Reader
+	if len(body) > 0 {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), reader)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range a.Headers {
+		if !fetchSkipped[strings.ToLower(k)] {
+			req.Header.Set(k, v)
+		}
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%s is not answering: %v", host, err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, mcpAppFetchMax+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > mcpAppFetchMax {
+		return nil, fmt.Errorf("response larger than %d bytes", mcpAppFetchMax)
+	}
+	headers := map[string]string{}
+	for k, v := range resp.Header {
+		if !fetchSkipped[strings.ToLower(k)] {
+			headers[strings.ToLower(k)] = strings.Join(v, ", ")
+		}
+	}
+	return map[string]any{
+		"status":     resp.StatusCode,
+		"statusText": strings.TrimSpace(strings.TrimPrefix(resp.Status, fmt.Sprint(resp.StatusCode))),
+		"headers":    headers,
+		"body":       base64.StdEncoding.EncodeToString(data),
+	}, nil
+}
+
+// ---------------------------------------------------------------------------
+// Registration
+// ---------------------------------------------------------------------------
+
+// withAppReminder tells the agent to show the new version after a change that
+// can alter the bundle.
+func withAppReminder(msg, rel string) string {
+	if mcpAppAffects(rel) {
+		return msg + "\n" + mcpAppReminder
+	}
+	return msg
+}
+
+// mcpAppMeta declares the view's CSP: everything is inlined, so images, fonts
+// and media arrive as data: (or blob:) URIs. Hosts build img-src/font-src from
+// resourceDomains and default to 'none' without it (MCP Inspector 2.x does).
+func mcpAppMeta() mcp.Meta {
+	return mcp.Meta{"ui": map[string]any{"csp": map[string]any{"resourceDomains": []string{"data:", "blob:"}}}}
+}
+
+func appOnly() mcp.Meta { return mcp.Meta{"ui": map[string]any{"visibility": []string{"app"}}} }
+
+func structuredResult(v map[string]any) *mcp.CallToolResult {
+	res := mcpText(v)
+	res.StructuredContent = v
+	return res
+}
+
+func bundleStatus(app string) map[string]any {
+	stale, _ := mcpBundle.stale(app)
+	out := map[string]any{"version": "", "stale": stale}
+	if cur := mcpBundle.snapshot(); cur != nil && cur.App == app {
+		out["version"] = cur.Version
+		if cur.Err != "" {
+			out["error"] = cur.Err
+		}
+	}
+	return out
+}
+
+func registerMCPAppTools(s *mcp.Server) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "app_show",
+		Description: "Show mcpapp's frontend to the user as an MCP App (full screen). Builds the frontend into one HTML file " +
+			"(vite build, everything inlined); the page's fetch() calls to /api/my/... reach the deployed functions through the app_fetch tool. " +
+			"Call it again after every change to the frontend (sources, package.json, dependencies) to show the new version. " +
+			"Returns the bundle version and size, or the build error.",
+		Meta: mcp.Meta{"ui": map[string]any{"resourceUri": mcpAppURI}, "ui/resourceUri": mcpAppURI},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
+		if bad := mcpNotReady(ctx); bad != nil {
+			return bad, nil, nil
+		}
+		app := mcpAppName
+		b := mcpBundle.ensure(ctx, app)
+		if b.Version == "" {
+			return mcpError("building %s failed:\n%s", app, b.Err), nil, nil
+		}
+		out := map[string]any{"app": app, "version": b.Version, "bytes": len(b.HTML), "build_time": b.Took.String(),
+			"shown": "the app is displayed in the MCP App view; it reloads by itself when the bundle changes"}
+		if len(b.Warnings) > 0 {
+			out["warnings"] = b.Warnings
+		}
+		if b.Err != "" {
+			res := mcpText(map[string]any{"app": app, "error": "the latest build failed; showing the previous version " + b.Version, "build_error": b.Err})
+			res.IsError = true
+			return res, nil, nil
+		}
+		return mcpText(out), nil, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "app_version", Description: "Version of mcpapp's bundle (for the app view's live reload).", Meta: appOnly()},
+		func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
+			// Polled every 2 s by the view: never waits for init.
+			app := mcpAppName
+			if mcpInit.snapshot().State != "ready" {
+				return structuredResult(map[string]any{"app": app, "version": "", "stale": true}), nil, nil
+			}
+			mcpBundle.refreshInBackground(app)
+			out := bundleStatus(app)
+			out["app"] = app
+			return structuredResult(out), nil, nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "app_bundle", Description: "mcpapp's bundled page (for the app view's live reload).", Meta: appOnly()},
+		func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
+			app := mcpAppName
+			cur := mcpBundle.snapshot()
+			if cur == nil || cur.App != app || cur.Version == "" {
+				return mcpError("no bundle for %s: call app_show", app), nil, nil
+			}
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(cur.HTML)}}}, nil, nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "app_fetch", Description: "Send an HTTP request of the app view to mcpapp's deployed functions, /api/my/... only (its fetch() replacement).", Meta: appOnly()},
+		func(ctx context.Context, req *mcp.CallToolRequest, a mcpFetchArgs) (*mcp.CallToolResult, any, error) {
+			out, err := appFetch(ctx, a)
+			if err != nil {
+				return mcpError("%s", err), nil, nil
+			}
+			return structuredResult(out), nil, nil
+		})
+
+	s.AddResource(&mcp.Resource{URI: mcpAppURI, Name: "app-view", Title: "Trustant app",
+		Description: "mcpapp's frontend as one HTML page (MCP App view of app_show).", MIMEType: mcpAppMIME, Meta: mcpAppMeta()},
+		func(ctx context.Context, _ *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+			var page []byte
+			if st := mcpInit.snapshot(); st.State != "ready" {
+				page = placeholderPage(mcpAppName + " is not ready yet (" + st.State + "): the view reloads by itself.")
+			} else if b := mcpBundle.ensure(ctx, mcpAppName); b.Version != "" {
+				page = b.HTML
+			} else {
+				page = placeholderPage("Building " + mcpAppName + " failed: " + b.Err)
+			}
+			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: mcpAppURI, MIMEType: mcpAppMIME, Text: string(page), Meta: mcpAppMeta()}}}, nil
+		})
+}
+
+// mcpAppSubscribe starts the bundle watcher when a client subscribes to the
+// app view; other resources never change, so their subscriptions are no-ops.
+func mcpAppSubscribe(_ context.Context, req *mcp.SubscribeRequest) error {
+	if req.Params != nil && req.Params.URI == mcpAppURI {
+		mcpBundle.watch()
+	}
+	return nil
+}
+
+func mcpAppUnsubscribe(context.Context, *mcp.UnsubscribeRequest) error { return nil }
+
+func init() {
+	if !strings.Contains(mcpAppShim, mcpAppVersionMark) {
+		log.Fatal("mcpapp-shim.js lost its version mark")
+	}
+}
