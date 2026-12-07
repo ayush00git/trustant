@@ -710,17 +710,26 @@ $script:McpBin = $null
 $script:McpFlags = @()
 $script:McpNames = ''
 function Register-Mcp {
-    $flags = @(); $names = @()
+    # Local to this function: trumcp warns on stderr, and with 'Stop' PowerShell 5.1
+    # would turn a redirected (2>&1) stderr line into a terminating error.
+    $ErrorActionPreference = 'Continue'
+    $flags = @(); $names = @(); $missing = @()
     $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
-    if (Get-Command claude -ErrorAction SilentlyContinue) { $flags += '-c'; $names += 'Claude Code' }
+    # Claude Code: on PATH, or where the native installer puts it (often not on PATH).
+    $claudeExe = Join-Path $env:USERPROFILE '.local\bin\claude.exe'
+    if ((Get-Command claude -ErrorAction SilentlyContinue) -or (Test-Path $claudeExe)) { $flags += '-c'; $names += 'Claude Code' }
+    else { $missing += 'Claude Code' }
     # Classic installer (%APPDATA%\Claude, %LOCALAPPDATA%\AnthropicClaude) or the
     # Microsoft Store build (package Claude_<id>, data in Claude-Data) — issue #292.
     if ((Test-Path (Join-Path $env:APPDATA 'Claude')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'AnthropicClaude')) -or
         (Test-Path (Join-Path $env:LOCALAPPDATA 'Packages\Claude_*')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Claude-Data\claude_*'))) {
         $flags += '-d'; $names += 'Claude Desktop'
-    }
+    } else { $missing += 'Claude Desktop' }
     if ((Get-Command codex -ErrorAction SilentlyContinue) -or (Test-Path $codexHome)) { $flags += '-x'; $names += 'Codex' }
+    else { $missing += 'Codex' }
     if ($flags.Count -eq 0) {
+        Write-Host ''
+        Write-Host '=== MCP server "trustant" ===' -ForegroundColor Green
         Write-Warn 'no agent found (Claude Code, Claude Desktop, Codex): MCP server not registered'
         return
     }
@@ -742,16 +751,25 @@ function Register-Mcp {
         $script:McpNames = $names -join ', '
         return
     }
+    # The report, right before the final step (run.sh prints how to connect).
+    Write-Host ''
+    Write-Host '=== MCP server "trustant" ===' -ForegroundColor Green
+    Write-Host "  binary:  $bin --port 8910  (talks to the dev server)"
     $done = @()
     for ($i = 0; $i -lt $flags.Count; $i++) {
-        & $bin $flags[$i] --port 8910
-        if ($LASTEXITCODE -eq 0) { $done += $names[$i] } else { Write-Warn "$($names[$i]): MCP server registration failed" }
+        # trumcp prints one line per config it writes, naming the file.
+        $out = & $bin $flags[$i] --port 8910 2>&1
+        $code = $LASTEXITCODE
+        foreach ($l in $out) { Write-Host "  $($l.ToString())" }
+        if ($code -eq 0) { $done += $names[$i] } else { Write-Warn "  $($names[$i]): registration failed" }
     }
+    foreach ($m in $missing) { Write-Host "  - ${m}: not found, skipped" }
     if ($done.Count -gt 0) {
-        Write-Ok "MCP server `"trustant`" registered in: $($done -join ', ')"
-        Write-Host "  restart $($done -join ' / ') to see it, then start by asking to list the MCP apps"
-        Write-Host '  (to remove it: .\start.ps1 -c)'
+        Write-Ok "registered in: $($done -join ', ')"
+        Write-Host "  restart $($done -join ' / ') to see it, then ask it to list the Trustant apps"
     }
+    Write-Host '  to remove it from every agent: .\start.ps1 -c'
+    Write-Host ''
 }
 Register-Mcp
 
