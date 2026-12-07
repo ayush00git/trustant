@@ -235,9 +235,10 @@ Trustant is also an MCP server at `/mcp`: Claude Code, Claude Desktop or Codex b
 ```bash
 trumcp --all            # register in Claude Code, Claude Desktop and Codex (or pick: -c, -d, -x)
 trumcp --clean          # deregister (all, or only the ones given)
+./mcp.sh                # help
+./mcp.sh -c             # build trumcp, register it with --port 8910 (-c, -d, -x; -p 80 for the VM port)
+./mcp.sh -u             # deregister (all, or with -c, -d, -x)
 ./util/mcptest.sh       # development (port 8910): open the MCP Inspector
-./util/mcptest.sh -c    # development: build trumcp, register it with --port 8910 (-c, -d, -x)
-./util/mcptest.sh -u    # deregister (all, or with -c, -d, -x)
 ```
 
 `trumcp` finds the VM from `current.ip`, connects to port 80 (`--port 8910` in development), manages the bearer token (`token.mcp` next to `current.ip`; no agent config holds it), and reports clearly when the VM is not available. On its first connection Trustant prepares the current app (an existing `mcpapp` is current until you choose another). See [spec/22-mcpserver.md](spec/22-mcpserver.md).

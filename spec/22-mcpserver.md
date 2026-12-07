@@ -2,7 +2,7 @@
 
 An external agent (Claude Code, Claude Desktop, Codex) builds **one OpenServerless app at a time, the current app**, through an MCP server in Trustant. The user chooses it, or creates it from a starter or a template, in an MCP App view (§3a), and publishes it from another view (§7a). The agent is the coding assistant, so Trustant starts **no TruACP, no Pi and no Vite dev server** for it. It writes files. Every function it writes is deployed on its own. The frontend is bundled into one HTML page and shown inside the agent as an **MCP App**, with `fetch` turned into tool calls.
 
-Issues #266 and #268. Code: `main/mcpapps.go` (current app, app list view), `main/mcppublish.go` (publish view), `main/mcpview-*.html` + `mcpview-bridge.js`, `main/mcpserver.go` (endpoint, token, file and lifecycle tools, resources), `main/mcpinit.go`, `main/mcpdeploy.go`, `main/mcpapp.go` (+ `mcpapp-shim.js`, `mcpapp-vite.config.mjs`), `main/mcpproxy*.go`, `cmd/trumcp/`, `util/mcptest.sh`.
+Issues #266 and #268. Code: `main/mcpapps.go` (current app, app list view), `main/mcppublish.go` (publish view), `main/mcpview-*.html` + `mcpview-bridge.js`, `main/mcpserver.go` (endpoint, token, file and lifecycle tools, resources), `main/mcpinit.go`, `main/mcpdeploy.go`, `main/mcpapp.go` (+ `mcpapp-shim.js`, `mcpapp-vite.config.mjs`), `main/mcpproxy*.go`, `cmd/trumcp/`, `mcp.sh`, `util/mcptest.sh`.
 
 ## 1. Transport and token
 
@@ -47,10 +47,14 @@ The agents launch it over stdio on the host. It is pure Go (darwin, linux, windo
   - Claude Desktop: `mcpServers.trustant` in its config, with a `.bak` backup; invalid JSON is left untouched.
   - Codex: a marked block in `config.toml`, with a `.bak` backup.
   - `--clean` removes the entry.
+- **`./mcp.sh`** (host, repo root) installs trumcp:
+  - With no arguments it shows the help.
+  - `-c`/`-d`/`-x` build `~/.local/bin/trumcp` and register it in Claude Code, Claude Desktop, Codex.
+  - `-u` unregisters it (from all, or from the `-c`/`-d`/`-x` given), with `go run . --clean`.
+  - `-p PORT` sets the port, default 8910 (development); `--port` is passed only when not 80.
 - **`util/mcptest.sh`** (host, `--port 8910`):
   - With no arguments it runs the pinned MCP Inspector on `go run .`.
-  - `-c`/`-d`/`-x` build `~/.local/bin/trumcp` and register it.
-  - `-u` unregisters it and `-k` stops a running test.
+  - `-k` stops a running test.
   - The pid is kept in `tmp/mcptest.pid`, and Ctrl-C stops the whole process tree.
 
 ## 3. Startup: `/api/v1/init` (`mcpinit.go`)
