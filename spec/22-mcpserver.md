@@ -2,7 +2,7 @@
 
 An external agent (Claude Code, Claude Desktop, Codex) builds **one OpenServerless app at a time, the current app**, through an MCP server in Trustant. The user chooses it, or creates it from a starter or a template, in an MCP App view (§3a), and publishes it from another view (§7a). The agent is the coding assistant, so Trustant starts **no TruACP, no Pi and no Vite dev server** for it. It writes files. Every function it writes is deployed on its own. The frontend is bundled into one HTML page and shown inside the agent as an **MCP App**, with `fetch` turned into tool calls.
 
-Issues #266 and #268. Code: `main/mcpapps.go` (current app, app list view), `main/mcppublish.go` (publish view), `main/mcpview-*.html` + `mcpview-bridge.js`, `main/mcpserver.go` (endpoint, token, file and lifecycle tools, resources), `main/mcpinit.go`, `main/mcpdeploy.go`, `main/mcpapp.go` (+ `mcpapp-shim.js`, `mcpapp-vite.config.mjs`), `main/mcpproxy*.go`, `cmd/trumcp/`, `mcp.sh`, `util/mcptest.sh`.
+Issues #266 and #268. Code: `main/mcpapps.go` (current app, app list view), `main/mcppublish.go` (publish view), `main/mcpview-*.html` + `mcpview-bridge.js`, `main/mcpserver.go` (endpoint, token, file and lifecycle tools, resources), `main/mcpinit.go`, `main/mcpdeploy.go`, `main/mcpapp.go` (+ `mcpapp-shim.js`, `mcpapp-vite.config.mjs`), `main/mcpproxy*.go`, `cmd/trumcp/`, `util/trumcp-build.sh`, `start.sh` (`ensure_mcp`), `start.ps1` (`Register-Mcp`), `util/mcptest.sh`. Issue #277 replaced `mcp.sh` with the start-time registration.
 
 ## 1. Transport and token
 
@@ -47,13 +47,14 @@ The agents launch it over stdio on the host. It is pure Go (darwin, linux, windo
   - Claude Desktop: `mcpServers.trustant` in its config, with a `.bak` backup; invalid JSON is left untouched.
   - Codex: a marked block in `config.toml`, with a `.bak` backup.
   - `--clean` removes the entry.
-- **`./mcp.sh`** (host, repo root) installs trumcp:
-  - With no arguments it shows the help.
-  - `-c`/`-d`/`-x` build `~/.local/bin/trumcp` and register it in Claude Code, Claude Desktop, Codex.
-  - `-u` unregisters it (from all, or from the `-c`/`-d`/`-x` given), with `go run . --clean`.
-  - `-p PORT` sets the port, default 8910 (development); `--port` is passed only when not 80.
-  - Before building, `-c`/`-d`/`-x` check that Trustant answers on `current.ip:PORT` (any HTTP answer, `Host: trustant.miniops.me`). If not, it tells you to start the server with `./start.sh` in another terminal and exits 1 without registering.
-  - After registering it prints the next steps: the server must be running, restart Claude Desktop so it picks up the server, then start by asking to list the MCP apps.
+- **Installed by `start.sh` / `start.ps1`** (issue #277; there is no `mcp.sh`). Just before the final step (`run.sh`, VS Code, or none with `-n`), on every start:
+  - **Detect** the agents on the host, where they run: Claude Code (`claude` on PATH), Claude Desktop (macOS `/Applications/Claude.app` or `~/Library/Application Support/Claude`; Linux `$XDG_CONFIG_HOME/Claude`; Windows `%APPDATA%\Claude` or `%LOCALAPPDATA%\AnthropicClaude`), Codex (`codex` on PATH or `$CODEX_HOME`/`~/.codex`). None found: a warning, nothing registered.
+  - **Build in the VM, never with a host Go.** `util/trumcp-build.sh GOOS GOARCH` runs inside the Lima VM (`GOOS=darwin`) or the WSL distro (`GOOS=windows`), loads the toolchain `setup.sh` installed, and writes `dist/trumcp-<goos>-<goarch>[.exe]` on the shared mount (`CGO_ENABLED=0`). Native Linux has no VM and runs it directly. The host copies it to `~/.local/bin/trumcp` (Windows: `%USERPROFILE%\.local\bin\trumcp.exe`).
+  - **Register** each detected agent with `trumcp -c|-d|-x --port 8910` (the dev server). No reachability check: registration works without a running server.
+  - **Notify**: `MCP server "trustant" registered in: <agents>`, then `restart <agents> to see it`, and how to remove it.
+  - **Remove**: `./start.sh -c` (`.\start.ps1 -c`) runs `trumcp --clean` (all agents) and deletes the binary.
+  - Every failure is a warning; start goes on.
+  - On Windows `start.ps1` runs `start.sh` with `TRUSTANT_SKIP_MCP=1` (the WSL agents are not the user's) and registers the Windows agents itself. trumcp there reaches the dev server on `127.0.0.1:8910` through WSL localhost forwarding (its default when `current.ip` is absent).
 - **`util/mcptest.sh`** (host, `--port 8910`):
   - With no arguments it runs the pinned MCP Inspector on `go run .`.
   - `-k` stops a running test.

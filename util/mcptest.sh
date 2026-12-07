@@ -16,8 +16,8 @@
 
 
 # mcptest.sh - try trumcp in the MCP Inspector against the development Trustant
-# (port 8910), from the host. See spec/22-mcpserver.md. To register trumcp in
-# an agent: ./mcp.sh.
+# (port 8910), from the host. See spec/22-mcpserver.md. start.sh / start.ps1
+# build trumcp and register it in the agents found on the host.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -35,8 +35,8 @@ Usage: ./util/mcptest.sh [-k]
   -k, --kill      stop the running test
   -h, --help      this help
 
-To build trumcp and register it in Claude Code, Claude Desktop or Codex,
-use ./mcp.sh.
+./start.sh (.\start.ps1 on Windows) builds trumcp and registers it in
+Claude Code, Claude Desktop and Codex when found.
 USAGE
 }
 

@@ -79,16 +79,16 @@ Windows development is the Linux flow inside WSL2: `start.ps1` (PowerShell, at t
 ```bash
 ./install        # Polyglot bash/PowerShell installer (curl ... | bash, irm ... | iex): installs lima/git (mac, brew), git (apt), git (winget), asks for the full path of an existing target folder (default: cwd; refuses relative paths, a missing folder or an existing <target>/trustant), checks requirements (8 GB RAM, 4 CPUs, 50 GB free, miniops.me -> 127.0.0.1, free :80/:443 on Linux), clones with --recurse-submodules into <target>/trustant, copies a preloaded <target>/dist into trustant/dist, downloads the missing truserverless .deb (main/truserverless.txt) + ollama tarball (image/Dockerfile) there, then stops and tells the user to cd and run start.sh/start.ps1 — spec/install.md
 .\start.ps1      # WINDOWS ONLY (PowerShell): creates the WSL2 `trudev` distro (Ubuntu-24.04 image), mirrors the user with sudo, runs ./start.sh inside it over the /mnt mount, then ./run.sh; -v opens VS Code on the mount instead, -n neither; -Stop / -Destroy
-./start.sh       # Provision the dev VM (Lima `trudev`, kept in ./data/lima; the WSL distro is in .\data\wsl); downloads are cached in ./dist; -s stops it, -k destroys it (macOS host)
+./start.sh       # Provision the dev VM (Lima `trudev`, kept in ./data/lima; the WSL distro is in .\data\wsl); downloads are cached in ./dist; -s stops it, -k destroys it (macOS host), -c unregisters the MCP server from all agents and deletes trumcp, -h lists the options
 ./setup.sh       # Run INSIDE the VM: recreates the image env (ops/go/air/uv/node/TruACP/Pi + MCP), creates .env, wires local k3s kubeconfig
-./mcp.sh         # Host: no args shows help; -c/-d/-x build ~/.local/bin/trumcp and register it in Claude Code/Desktop/Codex, -u deregisters, -p PORT (default 8910) — spec/22-mcpserver.md
+# MCP (host): start.sh/start.ps1 build trumcp IN THE VM (util/trumcp-build.sh) and register it with --port 8910 in Claude Code/Desktop/Codex when found — spec/22-mcpserver.md
 ./run.sh         # Run INSIDE the VM ONLY (refuses to start unless /etc/os-release says ubuntu or debian 12+; from a Mac host use ./util/ssh.sh ./run.sh): kills ports 8910/5173/4096, checks local k3s, starts one bounded kubefwd, runs `air`, prints the Trustant URL
 ./util/screenshot.sh  # Run INSIDE the VM: interactive recorder — click the ● at the top right of the launched app to capture, then ENTER here to collect; SPACE refreshes, DEL removes the last frame, q quits; stages (never commits) <app>/screenshot.png (APNG, 1s/frame) so it ships with your own push, and copies it to ./screenshot.png to preview in the editor
 ./util/build.sh       # No args: help. --build [--no-deploy] full image + deploy, --buildx CI multiarch push, --tag tag only
 ./util/hotfix.sh      # Same modes; layers a rebuilt binary + start.sh/env/trustant.json on the existing image (minutes, not ~20 min)
 ./legal/deps.sh        # Regenerate DEPS, LICENSE, NOTICE from legal/deps.manual.txt + go.mod/lockfiles/pi.version/requirements.txt/prereq.yml; rerun on any dependency change
 ./util/publish.sh     # Pushes the latest git tag, watches CI, then may push oplugins-truinst only with explicit user authorization
-cd main && go test ./...    # Unit tests (after ./util/build.sh or ./run.sh has staged LICENSE/NOTICE into main/) (currently only configure_test.go)
+cd main && go test ./...    # Unit tests (after ./util/build.sh or ./run.sh has staged LICENSE/NOTICE into main/)
 cd main && go test -run TestGenerateProjectAssetsForTruACP  # Single test
 ```
 
@@ -116,7 +116,7 @@ cd main && go test -run TestGenerateProjectAssetsForTruACP  # Single test
 
 ## Repository layout
 
-The Go server and everything it builds from live under [main/](main/): every `*.go` file and test, `go.mod`, `web/`, the embedded files (`_build.txt`, `DEPS`, `master_key_pub`, the embedded `*.md`/`*.sh`/`*.tmpl`), `trustant.json`, `version.txt`, `.air.toml`, `.env`/`.env.dist`, `react-mcp/` and all the submodules. The repo root keeps the scripts (`install`, `start.sh`, `setup.sh`, `run.sh`, `mcp.sh` (host: build `trumcp` and register it with `-c`/`-d`/`-x`, `-u` deregisters, `-p` port, default 8910), …), `util/` (developer helpers: `ssh.sh`, `screenshot.sh`, `vscode.sh`, `update-tree.sh`, `sync-branch.sh`, `switch.sh`, `proxy.sh`, `prep.sh`, `publish.sh`, `hotfix.sh`, `build.sh`, `mcptest.sh` (host: MCP Inspector on `trumcp --port 8910`), `ghlogin.sh` (local, gitignored), `hotfix.sh` — each `cd`s to the repo root first, so they run the same from any directory), `image/`, `legal/` (incl. `deps.sh`), `spec/`, `tests/`, and `README.md`, `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `LICENSE`, `NOTICE`.
+The Go server and everything it builds from live under [main/](main/): every `*.go` file and test, `go.mod`, `web/`, the embedded files (`_build.txt`, `DEPS`, `master_key_pub`, the embedded `*.md`/`*.sh`/`*.tmpl`), `trustant.json`, `version.txt`, `.air.toml`, `.env`/`.env.dist`, `react-mcp/` and all the submodules. The repo root keeps the scripts (`install`, `start.sh`, `setup.sh`, `run.sh`, …), `util/` (developer helpers: `ssh.sh`, `screenshot.sh`, `vscode.sh`, `update-tree.sh`, `sync-branch.sh`, `switch.sh`, `proxy.sh`, `prep.sh`, `publish.sh`, `hotfix.sh`, `build.sh`, `mcptest.sh` (host: MCP Inspector on `trumcp --port 8910`), `trumcp-build.sh` (in the VM: cross-compile `trumcp` for the host into `dist/`, called by `start.sh`/`start.ps1`), `ghlogin.sh` (local, gitignored), `hotfix.sh` — each `cd`s to the repo root first, so they run the same from any directory), `image/`, `legal/` (incl. `deps.sh`), `spec/`, `tests/`, and `README.md`, `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `LICENSE`, `NOTICE`.
 
 `LICENSE` and `NOTICE` are committed **only at the root**, but `main/legal.go` embeds them and `go:embed` cannot reach `../`. So `build.sh`, `hotfix.sh` and `run.sh` copy them into `main/` before compiling (`main/LICENSE`, `main/NOTICE` are gitignored). A bare `go test` in a fresh clone fails to embed until one of those has run once, or `cp LICENSE NOTICE main/`. Go tests run with `main/` as cwd, so tests that read root scripts use `../`.
 
@@ -181,7 +181,7 @@ When a spec doc and a `.go` file disagree, **the spec is the source of truth** �
 [middleware.go](main/middleware.go) inspects the request hostname and routes by the first label:
 
 - `trustant.<domain>` → serves static `web/` + Go APIs (`http.DefaultServeMux`)
-- `opencode.<domain>` → reverse-proxies to `localhost:4096` (the AI coding assistant)
+- `truacp.<domain>` → reverse-proxies to `localhost:4096` (TruACP, the AI coding assistant; formerly the `opencode` label)
 - `vite.<domain>` → reverse-proxies to `localhost:5173` (the running user app)
 - Any other prefix → 400 with the corrected URL
 
@@ -242,26 +242,23 @@ Licenses are issued by the `trulicense` CLI, which lives in the **trustant-insta
 
 ## Submodules
 
-Six git submodules in [.gitmodules](.gitmodules), all checked out under `main/`. The rebrand to Trustant is **partial at the org level** — check `.gitmodules` rather than assuming an org from a repo name:
+Five git submodules in [.gitmodules](.gitmodules), all checked out under `main/`. The rebrand to Trustant is **partial at the org level** — check `.gitmodules` rather than assuming an org from a repo name:
 
 | Submodule | Upstream | Org |
 |---|---|---|
 | `oplugins-truinst` | `trustant/oplugins-truinst` | migrated |
 | `acp` | `trustant/trustant-acp` | migrated |
-| `packages` | `trustant/openserverless-packages` | migrated |
 | `oplugins` | `trustable-ai/openserverless-task` (branch `0.9.0`) | **still `trustable-ai`** |
 | `skills` | `trustable-ai/skills` | **still `trustable-ai`** |
 | `mcp` (submodule name `openserverless-mcp`) | `trustant/openserverless-mcp` | migrated (fork of `apache/openserverless-mcp`) |
 
-`acp` holds the TruACP/Pi runtime sources, checked out at path `main/acp`; it was formerly at path `trustant-acp`, a name much of the repo still uses — see below. The build flow writes the new image tag into `main/oplugins-truinst/opsroot.json`.
+`acp` holds the TruACP/Pi runtime sources, checked out at path `main/acp` (formerly `trustable-acp`; that rename is complete throughout the repo). The build flow writes the new image tag into `main/oplugins-truinst/opsroot.json`.
 Never push to any plugin repository without explicit user authorization, including `oplugins`, `oplugins-truinst`, local plugin copies, submodules, and scripts that would push those repos.
-
-The `acp` submodule is checked out at path `main/acp` (it was formerly `trustable-acp`; that rename is now complete throughout the repo).
 
 ## Tests
 
 - `cd cmd/trumcp && go test ./...` tests `trumcp` (add `-race` where cgo is available).
-- `cd main && go test ./...` runs Go unit tests (`*_test.go`) — coverage is minimal; mostly `configure_test.go`.
+- `cd main && go test ./...` runs the Go unit tests (`main/*_test.go`, one or more per feature file).
 - [tests/](tests/) holds **manual end-to-end test scenarios** (spec markdown + a runnable script per scenario, e.g. `1-reset.sh` wipes miniops users and workspace, then runs `air`). These are not part of `go test`.
 - Some `*_test.go` files assert on the *content* of shell scripts rather than on Go behaviour — `setup_test.go` guards `setup.sh`, and `screenshot_script_test.go` guards `screenshot.sh` (including the Vite plugin it injects). They exist to stop invariants that are easy to regress and hard to notice (browser runtimes creeping into `setup.sh`, ImageMagick replacing the direct ffmpeg call, an unscoped `git commit` sweeping the user's workbench, a frame size that varies with the user's window).
 

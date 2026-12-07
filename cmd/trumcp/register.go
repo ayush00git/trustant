@@ -45,7 +45,7 @@ func register(o options) error {
 			return err
 		}
 		if isGoRun(exe) {
-			return errors.New("cannot register a `go run` binary, its path is temporary: build trumcp first (./mcp.sh does)")
+			return errors.New("cannot register a `go run` binary, its path is temporary: build trumcp first (./start.sh does)")
 		}
 	}
 	return registerAs(o, exe)

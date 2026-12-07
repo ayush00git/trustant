@@ -23,17 +23,17 @@ You can use Trustant in two ways:
 
 ## Installation from sources
 
-Convenience scripts that set up Trustant from sources and deploy the MCP servers are
+Convenience scripts that set up Trustant from sources and register its MCP server are available for:
 
 - [Windows](https://trustant.ai?download=win)
 - [macOS](https://trustant.ai?download=mac)
 - [Linux](https://trustant.ai?download=lin)
 
-After installing remeber to restart Claude/Codex to pick up the mcp server. 
+After installing, remember to restart Claude Code, Claude Desktop or Codex so they pick up the MCP server.
 
-Check the MCP is registered asking the AI `list trustant apps` and `show trustant app` to see the default one you can modify.
+To check that the MCP server is registered, ask the AI to `list trustant apps`, then `show trustant app` to see the default app you can modify.
 
-More user-frieldy one-click installers are available from [Trustant.ai](https://trustant.ai)
+More user-friendly one-click installers are available from [Trustant.ai](https://trustant.ai)
 
 ## Introduction
 
@@ -59,11 +59,14 @@ cd trustant
 ./start.sh
 ```
 
-`./start.sh` provisions the `trudev` VM, installs the toolchain inside it and starts the dev loop, which prints the URL to open. Press **^C** to stop it.
+`./start.sh` provisions the `trudev` VM, installs the toolchain inside it, registers the MCP server (see [MCP server](#mcp-server)) and starts the dev loop, which prints the URL to open. Press **^C** to stop it.
 
+- `./start.sh -n` does everything except starting the dev loop
 - `./start.sh -v` opens VS Code on the folder in the VM
 - `./start.sh -s` stops the VM
 - `./start.sh -k` destroys the VM
+- `./start.sh -c` removes the MCP server from Claude Code, Claude Desktop and Codex (each start registers it again)
+- `./start.sh -h` lists all the options
 - `./util/ssh.sh ./run.sh` restarts just the dev loop in a running VM
 
 ## Windows
@@ -76,11 +79,14 @@ Clone the repository (with `--recurse-submodules`) and run from PowerShell:
 .\start.ps1
 ```
 
-It creates the `trudev` WSL distribution, runs the Linux provisioning inside it and starts the dev loop, which prints the URL to open.
+It creates the `trudev` WSL distribution, runs the Linux provisioning inside it, registers the MCP server in the Windows agents (see [MCP server](#mcp-server)) and starts the dev loop, which prints the URL to open.
 
+- `.\start.ps1 -n` does everything except starting the dev loop
 - `.\start.ps1 -v` opens VS Code on the folder in the distribution
 - `.\start.ps1 -s` stops the distribution
 - `.\start.ps1 -k` destroys the distribution
+- `.\start.ps1 -c` removes the MCP server from Claude Code, Claude Desktop and Codex
+- `.\start.ps1 -h` lists all the options
 
 ## Linux
 
@@ -92,12 +98,20 @@ cd trustant
 ./start.sh
 ```
 
-There is no VM: `./start.sh` prepares this host, runs `./setup.sh` to install the toolchain and starts the dev loop with `./run.sh`, which prints the URL to open. Press **^C** to stop it.
+There is no VM: `./start.sh` prepares this host, runs `./setup.sh` to install the toolchain, registers the MCP server (see [MCP server](#mcp-server)) and starts the dev loop with `./run.sh`, which prints the URL to open. Press **^C** to stop it.
 
 - `./start.sh -n` prepares the host without starting the dev loop
+- `./start.sh -c` removes the MCP server from Claude Code, Claude Desktop and Codex
+- `./start.sh -h` lists all the options
 - `./run.sh` restarts just the dev loop
 
 `-s` and `-k` are VM operations and are refused here.
+
+## MCP server
+
+Every start builds the `trumcp` MCP server and registers it in Claude Code, Claude Desktop and Codex, if they are installed. `trumcp` is compiled inside the VM (WSL on Windows), so your machine does not need Go. It is installed as `~/.local/bin/trumcp` (`%USERPROFILE%\.local\bin\trumcp.exe` on Windows) and talks to the dev server on port 8910.
+
+At the end, start prints which agents got it: **restart them** to see the `trustant` MCP server. `./start.sh -c` (`.\start.ps1 -c`) removes it from all of them; the next start registers it again.
 
 ## Update sources
 
@@ -226,11 +240,11 @@ Licenses are issued by `trulicense` in the **trustant-installer** repo; this rep
 
 ```bash
 ./install             # installer: checks requirements, clones into <target>/trustant, preloads downloads (spec/install.md)
-./start.sh            # macOS: provision the VM and run setup.sh + run.sh in it (-v, -s, -k); Linux: prepare the host (-n)
-.\start.ps1           # Windows: create the WSL2 distro and run start.sh in it (-v, -n, -s, -k)
+./start.sh            # macOS: provision the VM and run setup.sh + run.sh in it (-n, -v, -s, -k, -c, -h); Linux: prepare the host; both register the MCP server
+.\start.ps1           # Windows: create the WSL2 distro and run start.sh in it (-v, -n, -s, -k, -c, -h)
 ./setup.sh            # inside the VM: install/verify the toolchain
 ./run.sh              # dev loop, inside the VM or on the Linux host; air rebuilds on every .go change
-./mcp.sh              # build and register trumcp
+./start.sh -c         # unregister the MCP server that start.sh/start.ps1 registered, delete trumcp
 ./util/ssh.sh         # SSH into the VM (no args: help)
 ./util/build.sh       # no args: help; --build [--no-deploy], --buildx, --tag
 ./util/hotfix.sh      # layers a rebuilt binary on the deployed image (minutes, not ~20)

@@ -83,6 +83,44 @@ case "$(uname -s)" in
   *) fail "start.sh supports macOS (Lima VM) and Ubuntu Linux, not $(uname -s)" ;;
 esac
 
+usage() {
+  cat <<USAGE
+Usage: ./start.sh [-h | -n | -v | -s | -k | -c]
+
+  (none)  provision (or start) the dev environment, register the MCP server in
+          the agents found, then run ./run.sh (Ctrl-C stops the dev server)
+  -n      same, but finish without ./run.sh and without VS Code
+  -v      same, but open VS Code on the VM over Remote-SSH instead of ./run.sh
+          (macOS; on Linux it means the same as -n)
+  -s      stop the VM, keeping it; ./start.sh restarts it (macOS only)
+  -k      stop and DELETE the VM (macOS only)
+  -c      remove every MCP installation: unregister trumcp from Claude Code,
+          Claude Desktop and Codex, and delete ~/.local/bin/trumcp
+  -h      this help
+
+The VM lives in ./data/lima, downloads are cached in ./dist.
+On Windows use .\\start.ps1 (.\\start.ps1 -h).
+USAGE
+}
+
+case "${1:-}" in
+  ''|-n|-v|-s|-k) ;;
+  -h|--help) usage; exit 0 ;;
+  # Clean the MCP installations: touches no VM, so it runs before any check.
+  -c)
+    TRUMCP="$HOME/.local/bin/trumcp"
+    if [[ ! -x "$TRUMCP" ]]; then
+      warn "$TRUMCP not found: no MCP installation to clean"
+      exit 0
+    fi
+    "$TRUMCP" --clean || warn "trumcp --clean reported errors"
+    rm -f "$TRUMCP"
+    ok "MCP server removed from Claude Code, Claude Desktop and Codex, and $TRUMCP deleted"
+    echo "  restart the agents to drop it; ./start.sh registers it again"
+    exit 0 ;;
+  *) usage >&2; fail "unknown option: $1" ;;
+esac
+
 VM_NAME="trudev"
 # The macOS app's support dir is a fixed Apple location; on Linux there is no
 # such app, so the same two files (current.ip, apihost) live under XDG config.
@@ -1087,6 +1125,7 @@ finish() {
   echo "  stop:         ./start.sh -s   (keep the VM; restart with ./start.sh)"
   echo "  destroy:      ./start.sh -k"
 
+  ensure_mcp
   if [[ "$OPEN_VSCODE" == 1 ]]; then wait_for_ssh_ready; open_vscode; fi
   if [[ "$RUN_APP" == 1 ]]; then run_in_vm; fi
 }
@@ -1159,11 +1198,11 @@ finish_native() {
   # run_in_vm — setup.sh has just run above, so the toolchain is in place. This
   # stays in the foreground: run.sh owns kubefwd and `air`, so Ctrl-C here is how
   # you stop the dev server. `./start.sh -n` (or -v) stops before this point.
+  ensure_mcp
   if [[ "$RUN_APP" == 1 ]]; then
     restore_tty
     echo "--- Running ./run.sh as $(id -un) ---"
     echo "Press Control-C to stop. Use ./start.sh to start again."
-    mcp_hint
     bash ./run.sh
   else
     echo "  next:         ./run.sh"
@@ -1685,10 +1724,57 @@ open_vscode() {
   ok "VS Code opening — first connect installs the remote server, give it a moment"
 }
 
-# Printed before the dev server starts: trumcp runs on the host, next to the agents.
-mcp_hint() {
-  echo "Now you can install an MCP server to use Trustant with your agent: ./mcp.sh <flag>"
-  echo "  use -d for Claude Desktop, -c for Claude Code, -x for Codex"
+# Build trumcp and register it in every agent found on this host (Claude Code,
+# Claude Desktop, Codex), pointing at the dev server (:8910). trumcp runs on the
+# host, next to the agents, but is always COMPILED in the VM (util/trumcp-build.sh)
+# so the host needs no Go; native Linux has no VM and builds here. Idempotent, so
+# it runs on every start. Never fatal: a failure is a warning. start.ps1 sets
+# TRUSTANT_SKIP_MCP=1 because on Windows the agents live on the Windows side and
+# it registers them itself. See spec/22-mcpserver.md.
+ensure_mcp() {
+  [[ "${TRUSTANT_SKIP_MCP:-}" == 1 ]] && return 0
+  local flags=() names=() desktop_dir
+  if $NATIVE_LINUX; then desktop_dir="${XDG_CONFIG_HOME:-$HOME/.config}/Claude"
+  else desktop_dir="$HOME/Library/Application Support/Claude"; fi
+  if command -v claude >/dev/null 2>&1; then flags+=(-c); names+=("Claude Code"); fi
+  if [[ -d "$desktop_dir" || -d /Applications/Claude.app ]]; then flags+=(-d); names+=("Claude Desktop"); fi
+  if command -v codex >/dev/null 2>&1 || [[ -d "${CODEX_HOME:-$HOME/.codex}" ]]; then flags+=(-x); names+=("Codex"); fi
+  if [[ ${#flags[@]} -eq 0 ]]; then
+    warn "no agent found (Claude Code, Claude Desktop, Codex): MCP server not registered"
+    return 0
+  fi
+
+  local goos=linux goarch out bin="$HOME/.local/bin/trumcp"
+  $NATIVE_LINUX || goos=darwin
+  case "$(uname -m)" in
+    arm64|aarch64) goarch=arm64 ;;
+    *) goarch=amd64 ;;
+  esac
+  echo "--- Building trumcp ($goos/$goarch) in the VM ---"
+  if $NATIVE_LINUX; then
+    out="$(bash ./util/trumcp-build.sh "$goos" "$goarch")" || { warn "trumcp build failed: MCP server not registered"; return 0; }
+  else
+    out="$(limactl shell --workdir "$MOUNT_DIR" "$VM_NAME" bash ./util/trumcp-build.sh "$goos" "$goarch")" \
+      || { restore_tty; warn "trumcp build failed in the VM: MCP server not registered"; return 0; }
+    restore_tty
+  fi
+  out="$(echo "$out" | tail -n1 | tr -d '\r')"
+  mkdir -p "$(dirname "$bin")"
+  cp "$out" "$bin.tmp" && chmod +x "$bin.tmp" && mv -f "$bin.tmp" "$bin" \
+    || { warn "could not install $bin: MCP server not registered"; return 0; }
+
+  local i done_names=()
+  for i in "${!flags[@]}"; do
+    if "$bin" "${flags[$i]}" --port 8910; then done_names+=("${names[$i]}")
+    else warn "${names[$i]}: MCP server registration failed"; fi
+  done
+  if [[ ${#done_names[@]} -gt 0 ]]; then
+    local list
+    list="$(printf '%s, ' "${done_names[@]}")"; list="${list%, }"
+    ok "MCP server \"trustant\" registered in: $list"
+    echo "  restart ${list//, / \/ } to see it, then start by asking to list the MCP apps"
+    echo "  (to remove it: ./start.sh -c)"
+  fi
 }
 
 # Runs ./run.sh inside the VM, in the mounted repo dir, as the mirrored user.
@@ -1698,7 +1784,6 @@ run_in_vm() {
   restore_tty
   echo "--- Running ./run.sh in the VM as $HOST_USER ---"
   echo "Press Control-C to stop. Use ./start.sh to start again."
-  mcp_hint
   local rc=0
   limactl shell --workdir "$MOUNT_DIR" "$VM_NAME" bash ./run.sh || rc=$?
   restore_tty
@@ -1760,6 +1845,7 @@ if limactl list --quiet 2>/dev/null | grep -qx "$VM_NAME"; then
   refresh_support_files
   wait_for_ssh_ready
   # Existing VM flow intentionally skips setup/provisioning.
+  ensure_mcp
   if [[ "$OPEN_VSCODE" == 1 ]]; then open_vscode; fi
   if [[ "$RUN_APP" == 1 ]]; then run_in_vm; fi
   exit 0
