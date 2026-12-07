@@ -230,7 +230,7 @@ Licenses are issued by `trulicense` in the **trustant-installer** repo; this rep
 .\start.ps1           # Windows: create the WSL2 distro and run start.sh in it (-v, -n, -s, -k)
 ./setup.sh            # inside the VM: install/verify the toolchain
 ./run.sh              # dev loop, inside the VM or on the Linux host; air rebuilds on every .go change
-./mcp.sh              # build and register trumcp
+~/.local/bin/trumcp --clean  # unregister the MCP server that start.sh/start.ps1 registered
 ./util/ssh.sh         # SSH into the VM (no args: help)
 ./util/build.sh       # no args: help; --build [--no-deploy], --buildx, --tag
 ./util/hotfix.sh      # layers a rebuilt binary on the deployed image (minutes, not ~20)

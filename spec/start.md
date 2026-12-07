@@ -442,10 +442,14 @@ inside the VM (foreground, `limactl shell` in the mounted repo dir, as the
 mirrored user); `./start.sh -v` opens VS Code over Remote-SSH instead, and
 `./start.sh -n` finishes without either.
 
-Just before running `./run.sh` (VM and native paths alike), `start.sh` prints a
-hint that an MCP server can now be installed with `./mcp.sh <flag>`: `-d` for
-Claude Desktop, `-c` for Claude Code, `-x` for Codex (see
-[22-mcpserver.md](22-mcpserver.md)).
+Just before the final step (VM, existing-VM and native paths alike, also with
+`-n`/`-v`), `start.sh` runs `ensure_mcp`: it builds `trumcp` **in the VM**
+(`util/trumcp-build.sh`, so the host needs no Go), installs it as
+`~/.local/bin/trumcp`, registers it in Claude Code, Claude Desktop and Codex when
+found on the host, and says which agents got it and that they must be restarted.
+`start.ps1` does the same for the Windows agents (`Register-Mcp`, built in the WSL
+distro) and runs `start.sh` with `TRUSTANT_SKIP_MCP=1`. Failures are warnings
+(see [22-mcpserver.md](22-mcpserver.md)).
 
 ## .env seeding (first step)
 

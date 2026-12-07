@@ -543,12 +543,63 @@ Write-Step "Running ./start.sh in '$Distro' as '$User'"
 # the warning reads as a per-run price and invites destroying the cache.
 Write-Warn 'start.sh downloads a ~4GB package plus a ~1.5GB ollama build and installs k3s inside the distribution'
 Write-Warn 'both are cached in dist\ on this drive - later runs reuse them and do not re-download'
-& wsl.exe -d $Distro -u $User --cd $RepoWsl -- bash ./start.sh
+# TRUSTANT_SKIP_MCP: the agents to register trumcp in are on the Windows side,
+# so start.sh (Windows-unaware) must not register the ones inside WSL;
+# Register-Mcp below does it for Windows.
+& wsl.exe -d $Distro -u $User --cd $RepoWsl -- env TRUSTANT_SKIP_MCP=1 bash ./start.sh
 $startExit = $LASTEXITCODE
 if ($startExit -ne 0) {
     Restore-Console
     Fail "start.sh failed inside '$Distro' (exit $startExit)"
 }
+
+# --- MCP server: build trumcp in the VM, register it in the Windows agents ---
+# The Windows counterpart of start.sh's ensure_mcp. trumcp runs on Windows, next
+# to the agents, but is COMPILED in the WSL distro (util/trumcp-build.sh), so
+# Windows needs no Go. It reaches the dev server on 127.0.0.1:8910 through WSL's
+# localhost forwarding (trumcp's Windows default when current.ip is absent).
+# Never fatal: a failure is a warning. See spec/22-mcpserver.md.
+function Register-Mcp {
+    $flags = @(); $names = @()
+    $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
+    if (Get-Command claude -ErrorAction SilentlyContinue) { $flags += '-c'; $names += 'Claude Code' }
+    if ((Test-Path (Join-Path $env:APPDATA 'Claude')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'AnthropicClaude'))) {
+        $flags += '-d'; $names += 'Claude Desktop'
+    }
+    if ((Get-Command codex -ErrorAction SilentlyContinue) -or (Test-Path $codexHome)) { $flags += '-x'; $names += 'Codex' }
+    if ($flags.Count -eq 0) {
+        Write-Warn 'no agent found (Claude Code, Claude Desktop, Codex): MCP server not registered'
+        return
+    }
+    $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
+    Write-Step "Building trumcp (windows/$arch) in '$Distro'"
+    & wsl.exe -d $Distro -u $User --cd $RepoWsl -- bash ./util/trumcp-build.sh windows $arch | Out-Null
+    $built = Join-Path $RepoWin "dist\trumcp-windows-$arch.exe"
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $built)) {
+        Write-Warn 'trumcp build failed in the VM: MCP server not registered'
+        return
+    }
+    $binDir = Join-Path $env:USERPROFILE '.local\bin'
+    $bin = Join-Path $binDir 'trumcp.exe'
+    try {
+        New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+        Copy-Item -Force $built $bin
+    } catch {
+        Write-Warn "could not install ${bin}: MCP server not registered"
+        return
+    }
+    $done = @()
+    for ($i = 0; $i -lt $flags.Count; $i++) {
+        & $bin $flags[$i] --port 8910
+        if ($LASTEXITCODE -eq 0) { $done += $names[$i] } else { Write-Warn "$($names[$i]): MCP server registration failed" }
+    }
+    if ($done.Count -gt 0) {
+        Write-Ok "MCP server `"trustant`" registered in: $($done -join ', ')"
+        Write-Host "  restart $($done -join ' / ') to see it, then start by asking to list the MCP apps"
+        Write-Host "  (to remove it: $bin --clean)"
+    }
+}
+Register-Mcp
 
 # --- take the final step ------------------------------------------------------
 if ($VSCode) {
