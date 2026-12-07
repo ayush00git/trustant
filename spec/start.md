@@ -442,6 +442,11 @@ inside the VM (foreground, `limactl shell` in the mounted repo dir, as the
 mirrored user); `./start.sh -v` opens VS Code over Remote-SSH instead, and
 `./start.sh -n` finishes without either.
 
+Just before running `./run.sh` (VM and native paths alike), `start.sh` prints a
+hint that an MCP server can now be installed with `./mcp.sh <flag>`: `-d` for
+Claude Desktop, `-c` for Claude Code, `-x` for Codex (see
+[22-mcpserver.md](22-mcpserver.md)).
+
 ## .env seeding (first step)
 
 Before anything else on either host, `start.sh` ensures a `main/.env`
