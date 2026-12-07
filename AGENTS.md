@@ -88,7 +88,7 @@ Windows development is the Linux flow inside WSL2: `start.ps1` (PowerShell, at t
 ./util/hotfix.sh      # Same modes; layers a rebuilt binary + start.sh/env/trustant.json on the existing image (minutes, not ~20 min)
 ./legal/deps.sh        # Regenerate DEPS, LICENSE, NOTICE from legal/deps.manual.txt + go.mod/lockfiles/pi.version/requirements.txt/prereq.yml; rerun on any dependency change
 ./util/publish.sh     # Pushes the latest git tag, watches CI, then may push oplugins-truinst only with explicit user authorization
-cd main && go test ./...    # Unit tests (after ./util/build.sh or ./run.sh has staged LICENSE/NOTICE into main/) (currently only configure_test.go)
+cd main && go test ./...    # Unit tests (after ./util/build.sh or ./run.sh has staged LICENSE/NOTICE into main/)
 cd main && go test -run TestGenerateProjectAssetsForTruACP  # Single test
 ```
 
@@ -181,7 +181,7 @@ When a spec doc and a `.go` file disagree, **the spec is the source of truth** �
 [middleware.go](main/middleware.go) inspects the request hostname and routes by the first label:
 
 - `trustant.<domain>` → serves static `web/` + Go APIs (`http.DefaultServeMux`)
-- `opencode.<domain>` → reverse-proxies to `localhost:4096` (the AI coding assistant)
+- `truacp.<domain>` → reverse-proxies to `localhost:4096` (TruACP, the AI coding assistant; formerly the `opencode` label)
 - `vite.<domain>` → reverse-proxies to `localhost:5173` (the running user app)
 - Any other prefix → 400 with the corrected URL
 
@@ -242,26 +242,23 @@ Licenses are issued by the `trulicense` CLI, which lives in the **trustant-insta
 
 ## Submodules
 
-Six git submodules in [.gitmodules](.gitmodules), all checked out under `main/`. The rebrand to Trustant is **partial at the org level** — check `.gitmodules` rather than assuming an org from a repo name:
+Five git submodules in [.gitmodules](.gitmodules), all checked out under `main/`. The rebrand to Trustant is **partial at the org level** — check `.gitmodules` rather than assuming an org from a repo name:
 
 | Submodule | Upstream | Org |
 |---|---|---|
 | `oplugins-truinst` | `trustant/oplugins-truinst` | migrated |
 | `acp` | `trustant/trustant-acp` | migrated |
-| `packages` | `trustant/openserverless-packages` | migrated |
 | `oplugins` | `trustable-ai/openserverless-task` (branch `0.9.0`) | **still `trustable-ai`** |
 | `skills` | `trustable-ai/skills` | **still `trustable-ai`** |
 | `mcp` (submodule name `openserverless-mcp`) | `trustant/openserverless-mcp` | migrated (fork of `apache/openserverless-mcp`) |
 
-`acp` holds the TruACP/Pi runtime sources, checked out at path `main/acp`; it was formerly at path `trustant-acp`, a name much of the repo still uses — see below. The build flow writes the new image tag into `main/oplugins-truinst/opsroot.json`.
+`acp` holds the TruACP/Pi runtime sources, checked out at path `main/acp` (formerly `trustable-acp`; that rename is complete throughout the repo). The build flow writes the new image tag into `main/oplugins-truinst/opsroot.json`.
 Never push to any plugin repository without explicit user authorization, including `oplugins`, `oplugins-truinst`, local plugin copies, submodules, and scripts that would push those repos.
-
-The `acp` submodule is checked out at path `main/acp` (it was formerly `trustable-acp`; that rename is now complete throughout the repo).
 
 ## Tests
 
 - `cd cmd/trumcp && go test ./...` tests `trumcp` (add `-race` where cgo is available).
-- `cd main && go test ./...` runs Go unit tests (`*_test.go`) — coverage is minimal; mostly `configure_test.go`.
+- `cd main && go test ./...` runs the Go unit tests (`main/*_test.go`, one or more per feature file).
 - [tests/](tests/) holds **manual end-to-end test scenarios** (spec markdown + a runnable script per scenario, e.g. `1-reset.sh` wipes miniops users and workspace, then runs `air`). These are not part of `go test`.
 - Some `*_test.go` files assert on the *content* of shell scripts rather than on Go behaviour — `setup_test.go` guards `setup.sh`, and `screenshot_script_test.go` guards `screenshot.sh` (including the Vite plugin it injects). They exist to stop invariants that are easy to regress and hard to notice (browser runtimes creeping into `setup.sh`, ImageMagick replacing the direct ffmpeg call, an unscoped `git commit` sweeping the user's workbench, a frame size that varies with the user's window).
 
