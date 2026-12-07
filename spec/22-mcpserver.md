@@ -52,6 +52,8 @@ The agents launch it over stdio on the host. It is pure Go (darwin, linux, windo
   - `-c`/`-d`/`-x` build `~/.local/bin/trumcp` and register it in Claude Code, Claude Desktop, Codex.
   - `-u` unregisters it (from all, or from the `-c`/`-d`/`-x` given), with `go run . --clean`.
   - `-p PORT` sets the port, default 8910 (development); `--port` is passed only when not 80.
+  - Before building, `-c`/`-d`/`-x` check that Trustant answers on `current.ip:PORT` (any HTTP answer, `Host: trustant.miniops.me`). If not, it tells you to start the server with `./start.sh` in another terminal and exits 1 without registering.
+  - After registering it prints the next steps: the server must be running, restart Claude Desktop so it picks up the server, then start by asking to list the MCP apps.
 - **`util/mcptest.sh`** (host, `--port 8910`):
   - With no arguments it runs the pinned MCP Inspector on `go run .`.
   - `-k` stops a running test.
