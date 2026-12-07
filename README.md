@@ -21,31 +21,27 @@ You can use Trustant in two ways:
 [Click here to watch a demo](https://www.youtube.com/watch?v=ruSW9B_19eQ).
 
 
-## Architecture
+## Installation from sources
 
-[![Watch a demo](main/web/splash.png)](https://trustant.ai/#video?v=demo)
-
-[Click here to watch an introduction](https://trustant.ai/#video?v=demo).
-
-## Installation
-
-Convenience scripts that set up Trustant from sources:
+Convenience scripts that set up Trustant from sources and deploy the MCP servers are
 
 - [Windows](https://trustant.ai?download=win)
 - [macOS](https://trustant.ai?download=mac)
 - [Linux](https://trustant.ai?download=lin)
 
-Follow the instructions on screen to start the local vm and install the mcp server.  Hint:
+After installing remeber to restart Claude/Codex to pick up the mcp server. 
 
-```
-cd trustant
-./start.sh
-# on another terminal
-./mcp.sh -c
-# restart Claude Code
-```
+Check the MCP is registered asking the AI `list trustant apps` and `show trustant app` to see the default one you can modify.
 
-More user-frieldy one-click nstallers are available from [Trustant.ai](https://trustant.ai)
+More user-frieldy one-click installers are available from [Trustant.ai](https://trustant.ai)
+
+## Introduction
+
+
+[![Watch a demo](main/web/splash.png)](https://trustant.ai/#video?v=demo)
+
+[Click here to watch an introduction](https://trustant.ai/#video?v=demo).
+
 
 # Run Trustant from sources
 
@@ -113,29 +109,6 @@ git pull origin main --recurse-submodules
 ./setup.sh
 ./run.sh
 ```
-
-## Connect an agent (MCP)
-
-Trustant is also an MCP server at `/mcp`. Claude Code, Claude Desktop or Codex build your Trustant apps one at a time:
-
-- `apps_list` shows a view where you choose the current app, or create one from a starter or template
-- the agent edits the files, and every function it writes is deployed at once (`ops ide deploy packages/<pkg>/<name>`)
-- `app_show` shows the frontend inside the agent as an MCP App; its calls to `/api/my/...` reach the deployed functions through Trustant
-- `app_publish` shows a view where you install the license, create the app on your licensed host (or enter an apihost) and publish it. The license, token and password are typed there, never in the conversation
-- the app's own MCP servers (`postgres__*`, `s3__*`, ...) are available too
-
-No TruACP, Pi or Vite runs for it. Agents launch `trumcp` ([cmd/trumcp](cmd/trumcp/)) on your machine, outside the VM:
-
-```bash
-./mcp.sh                # help
-./mcp.sh -c             # build trumcp and register it in Claude Code (-d Claude Desktop, -x Codex); -p 80 for the VM port
-./mcp.sh -u             # deregister (all, or with -c, -d, -x)
-trumcp --all            # register in Claude Code, Claude Desktop and Codex
-trumcp --clean          # deregister (all, or only the ones given)
-./util/mcptest.sh       # development (port 8910): open the MCP Inspector
-```
-
-`trumcp` finds the VM from `current.ip`, connects to port 80 (8910 in development), manages the bearer token (`token.mcp` next to `current.ip`; no agent config holds it), and reports clearly when the VM is not available. See [spec/22-mcpserver.md](spec/22-mcpserver.md).
 
 # Architecture
 
