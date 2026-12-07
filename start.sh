@@ -1163,6 +1163,7 @@ finish_native() {
     restore_tty
     echo "--- Running ./run.sh as $(id -un) ---"
     echo "Press Control-C to stop. Use ./start.sh to start again."
+    mcp_hint
     bash ./run.sh
   else
     echo "  next:         ./run.sh"
@@ -1684,6 +1685,12 @@ open_vscode() {
   ok "VS Code opening — first connect installs the remote server, give it a moment"
 }
 
+# Printed before the dev server starts: trumcp runs on the host, next to the agents.
+mcp_hint() {
+  echo "Now you can install an MCP server to use Trustant with your agent: ./mcp.sh <flag>"
+  echo "  use -d for Claude Desktop, -c for Claude Code, -x for Codex"
+}
+
 # Runs ./run.sh inside the VM, in the mounted repo dir, as the mirrored user.
 # This is the default finish and it stays in the foreground: run.sh owns kubefwd
 # and `air`, so Ctrl-C here is how you stop the dev server.
@@ -1691,6 +1698,7 @@ run_in_vm() {
   restore_tty
   echo "--- Running ./run.sh in the VM as $HOST_USER ---"
   echo "Press Control-C to stop. Use ./start.sh to start again."
+  mcp_hint
   local rc=0
   limactl shell --workdir "$MOUNT_DIR" "$VM_NAME" bash ./run.sh || rc=$?
   restore_tty
