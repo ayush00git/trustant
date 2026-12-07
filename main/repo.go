@@ -244,24 +244,6 @@ var (
 	repoPattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)
 )
 
-func getExistingUsers() (map[string]bool, error) {
-	cmd := exec.Command("sh", "-c", "ops admin listuser | awk 'NR>1{print $1}'")
-	output, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("failed to list users: %w", err)
-	}
-
-	users := make(map[string]bool)
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line != "" {
-			users[line] = true
-		}
-	}
-	return users, nil
-}
-
 func handleGetRepo(w http.ResponseWriter, r *http.Request) {
 	apps := []Application{}
 
@@ -394,12 +376,18 @@ func extractRepoFromURL(url string) string {
 	return url
 }
 
+// whiskUserExists reports whether the OpenServerless user name exists. A
+// variable so tests can stub it.
+var whiskUserExists = func(name string) bool {
+	return exec.Command("ops", "util", "kubeget", "whiskuser/"+name, ".spec.password").Run() == nil
+}
+
 func handlePostRepo(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name string `json:"name"`
 		Repo string `json:"repo"`
 		// Password is accepted for backwards compatibility but ignored: the
-		// password is either reused from an existing user or generated here.
+		// password is always generated here.
 		Password string `json:"password"`
 		// Templates is the starter's notebook/templates repository. Empty means
 		// the app inherits the global notebook.repository default.
@@ -483,32 +471,28 @@ func handlePostRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Create or retrieve the password. The browser never supplies one: an
-	// existing OpenServerless user keeps its password, a new one gets a
-	// server-generated random password.
-	localPassword := ""
-	userExisted := false
-	kubegetCmd := exec.Command("ops", "util", "kubeget", "whiskuser/"+req.Name, ".spec.password")
-	if output, err := kubegetCmd.Output(); err == nil {
-		// User exists, use the retrieved password
-		localPassword = strings.TrimSpace(string(output))
-		userExisted = true
-		log.Printf("User %s exists, using existing password", req.Name)
-	} else {
-		// User doesn't exist, create the user
-		generated, err := generateAppPassword()
-		if err != nil {
-			http.Error(w, "Failed to generate password", http.StatusInternalServerError)
-			return
-		}
-		localPassword = generated
-		email := req.Name + "@n7s.co"
-		addUserCmd := exec.Command("ops", "admin", "adduser", req.Name, email, localPassword, "--all")
-		if output, err := addUserCmd.CombinedOutput(); err != nil {
-			log.Printf("Failed to add user: %s, output: %s", err, string(output))
-			http.Error(w, fmt.Sprintf("Failed to create user: %s", string(output)), http.StatusInternalServerError)
-			return
-		}
+	// The app's OpenServerless user is named after the app. An existing one
+	// belongs to another app, possibly of another Trustant on the same
+	// cluster: reusing it would let both overwrite each other's actions and
+	// data, so the name is refused.
+	if whiskUserExists(req.Name) {
+		http.Error(w, fmt.Sprintf("App name %q is already in use on this cluster. Choose another name.", req.Name), http.StatusConflict)
+		return
+	}
+
+	// Create the user with a server-generated password; the browser never
+	// supplies one.
+	localPassword, err := generateAppPassword()
+	if err != nil {
+		http.Error(w, "Failed to generate password", http.StatusInternalServerError)
+		return
+	}
+	email := req.Name + "@n7s.co"
+	addUserCmd := exec.Command("ops", "admin", "adduser", req.Name, email, localPassword, "--all")
+	if output, err := addUserCmd.CombinedOutput(); err != nil {
+		log.Printf("Failed to add user: %s, output: %s", err, string(output))
+		http.Error(w, fmt.Sprintf("Failed to create user: %s", string(output)), http.StatusInternalServerError)
+		return
 	}
 
 	// Clone the repo as bare. Managed accounts use only their isolated HTTPS
@@ -547,20 +531,14 @@ func handlePostRepo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !cloned {
-		if !userExisted {
-			deleteUserCmd := exec.Command("ops", "admin", "deleteuser", req.Name)
-			deleteUserCmd.Run()
-		}
+		exec.Command("ops", "admin", "deleteuser", req.Name).Run()
 		os.RemoveAll(workspacePath)
 		log.Printf("Failed to clone repo: %s", strings.TrimSpace(cloneOutput))
 		http.Error(w, "Failed to clone repository: "+strings.TrimSpace(cloneOutput), http.StatusInternalServerError)
 		return
 	}
 	rollbackCreate := func() {
-		if !userExisted {
-			deleteUserCmd := exec.Command("ops", "admin", "deleteuser", req.Name)
-			deleteUserCmd.Run()
-		}
+		exec.Command("ops", "admin", "deleteuser", req.Name).Run()
 		os.RemoveAll(workspacePath)
 	}
 	if lovableBranch != "" {
@@ -574,10 +552,7 @@ func handlePostRepo(w http.ResponseWriter, r *http.Request) {
 	if defaultBranch != "" {
 		headCmd := gitCommand(workspacePath, "symbolic-ref", "HEAD", "refs/heads/"+defaultBranch)
 		if output, err := headCmd.CombinedOutput(); err != nil {
-			if !userExisted {
-				deleteUserCmd := exec.Command("ops", "admin", "deleteuser", req.Name)
-				deleteUserCmd.Run()
-			}
+			exec.Command("ops", "admin", "deleteuser", req.Name).Run()
 			os.RemoveAll(workspacePath)
 			log.Printf("Failed to preserve repository default branch: %s", string(output))
 			http.Error(w, "Failed to preserve repository default branch", http.StatusInternalServerError)
@@ -669,9 +644,6 @@ func handlePostRepo(w http.ResponseWriter, r *http.Request) {
 	if defaultBranch != "" {
 		result["default_branch"] = defaultBranch
 		result["github_account"] = githubStatus.Login
-	}
-	if userExisted {
-		result["warning"] = "A user with this name already existed. Its existing local password was reused."
 	}
 	if lovableSummary != nil {
 		result["source"] = "lovable"
