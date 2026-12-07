@@ -1,8 +1,18 @@
 # Trustant TL;DR
 
+Trustant is an AI application builder full-stack based on [Apache OpenServerless](https://openserverless.apache.org)
+
+Think to the website Lovable.dev but all private and local: you have evyrything running locally and works with Local AI.
+
+Here is a screenshot of Trustant in action running on a Mac connected to a model Inkling-Mini-2 running on a DGX Spark:
+
+![Screenshot](./screenshot.jpg)
+
+Architecture:
+
 [![Watch a demo](main/web/splash.png)](https://trustant.ai/#video?v=demo)
 
-[Click here to watch a demo](https://trustant.ai/#video?v=demo)
+If you want to know more, you can [click here to watch a demo](https://trustant.ai/#video?v=demo).
 
 For convenience scripts to install from sources:
 - [Cick here for Windows](https://trustant.ai?download=win)
