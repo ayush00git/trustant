@@ -83,6 +83,44 @@ case "$(uname -s)" in
   *) fail "start.sh supports macOS (Lima VM) and Ubuntu Linux, not $(uname -s)" ;;
 esac
 
+usage() {
+  cat <<USAGE
+Usage: ./start.sh [-h | -n | -v | -s | -k | -c]
+
+  (none)  provision (or start) the dev environment, register the MCP server in
+          the agents found, then run ./run.sh (Ctrl-C stops the dev server)
+  -n      same, but finish without ./run.sh and without VS Code
+  -v      same, but open VS Code on the VM over Remote-SSH instead of ./run.sh
+          (macOS; on Linux it means the same as -n)
+  -s      stop the VM, keeping it; ./start.sh restarts it (macOS only)
+  -k      stop and DELETE the VM (macOS only)
+  -c      remove every MCP installation: unregister trumcp from Claude Code,
+          Claude Desktop and Codex, and delete ~/.local/bin/trumcp
+  -h      this help
+
+The VM lives in ./data/lima, downloads are cached in ./dist.
+On Windows use .\\start.ps1 (.\\start.ps1 -h).
+USAGE
+}
+
+case "${1:-}" in
+  ''|-n|-v|-s|-k) ;;
+  -h|--help) usage; exit 0 ;;
+  # Clean the MCP installations: touches no VM, so it runs before any check.
+  -c)
+    TRUMCP="$HOME/.local/bin/trumcp"
+    if [[ ! -x "$TRUMCP" ]]; then
+      warn "$TRUMCP not found: no MCP installation to clean"
+      exit 0
+    fi
+    "$TRUMCP" --clean || warn "trumcp --clean reported errors"
+    rm -f "$TRUMCP"
+    ok "MCP server removed from Claude Code, Claude Desktop and Codex, and $TRUMCP deleted"
+    echo "  restart the agents to drop it; ./start.sh registers it again"
+    exit 0 ;;
+  *) usage >&2; fail "unknown option: $1" ;;
+esac
+
 VM_NAME="trudev"
 # The macOS app's support dir is a fixed Apple location; on Linux there is no
 # such app, so the same two files (current.ip, apihost) live under XDG config.
@@ -1735,7 +1773,7 @@ ensure_mcp() {
     list="$(printf '%s, ' "${done_names[@]}")"; list="${list%, }"
     ok "MCP server \"trustant\" registered in: $list"
     echo "  restart ${list//, / \/ } to see it, then start by asking to list the MCP apps"
-    echo "  (to remove it: $bin --clean)"
+    echo "  (to remove it: ./start.sh -c)"
   fi
 }
 

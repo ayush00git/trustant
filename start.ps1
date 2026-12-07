@@ -39,15 +39,17 @@
 #   .\start.ps1 -User bob       mirror a different user name (default: $env:USERNAME)
 #   .\start.ps1 -Distro name    use a different WSL instance name (default: trudev)
 #   .\start.ps1 -BaseDistro X   install from a different image (default: Ubuntu-24.04)
+#   .\start.ps1 -c / -Clean     unregister the MCP server from every agent, delete trumcp.exe
+#   .\start.ps1 -h / -Help      list the options
 #
 # NOTE: this file is deliberately pure ASCII. Windows PowerShell 5.1 reads a
 # BOM-less .ps1 as ANSI, so any non-ASCII character here would be mangled.
 #
 #Requires -Version 5.1
 # Every flag carries start.sh's short form as an alias, so the same muscle
-# memory works on both hosts: -v, -n, -s, -k. The script has no
+# memory works on both hosts: -v, -n, -s, -k, -c, -h. The script has no
 # [CmdletBinding()], so there are no common parameters and -v cannot collide
-# with -Verbose. All four bind by exact alias match, which PowerShell resolves
+# with -Verbose. All six bind by exact alias match, which PowerShell resolves
 # ahead of any prefix match - so -n is -NoRun (not the -NoStart prefix) and -s
 # is -Stop.
 #
@@ -64,7 +66,9 @@ param(
     [Alias('n')][switch]$NoRun,
     [switch]$NoStart,
     [Alias('s')][switch]$Stop,
-    [Alias('k')][switch]$Destroy
+    [Alias('k')][switch]$Destroy,
+    [Alias('c')][switch]$Clean,
+    [Alias('h')][switch]$Help
 )
 
 $ErrorActionPreference = 'Stop'
@@ -148,6 +152,48 @@ function Test-WslInstallSupportsOption {
 
 function Restore-Console {
     [Console]::OutputEncoding = $prevOutputEncoding
+}
+
+# --- -h / -Help ---------------------------------------------------------------
+if ($Help) {
+    Write-Host @'
+Usage: .\start.ps1 [options]
+
+  (none)            create the WSL distro if needed, run ./start.sh in it,
+                    register the MCP server in the agents found, then ./run.sh
+  -n, -NoRun        same, but finish without ./run.sh and without VS Code
+  -v, -VSCode       same, but open VS Code on the mount instead of ./run.sh
+  -NoStart          provision the distro only, do not run ./start.sh
+  -s, -Stop         terminate the distro, keeping it (re-run to restart)
+  -k, -Destroy      unregister the distro - DELETES its Linux filesystem
+  -c, -Clean        remove every MCP installation: unregister trumcp from
+                    Claude Code, Claude Desktop and Codex, delete trumcp.exe
+  -User name        mirror a different user name (default: your Windows name)
+  -Distro name      WSL instance name (default: trudev)
+  -BaseDistro name  image to install from (default: Ubuntu-24.04)
+  -h, -Help         this help
+'@
+    Restore-Console
+    exit 0
+}
+
+# --- -c / -Clean: remove the MCP installations --------------------------------
+# The counterpart of ./start.sh -c. Touches no distro, so it runs before any
+# WSL check. trumcp --clean with no agent flag deregisters from all of them.
+if ($Clean) {
+    $bin = Join-Path $env:USERPROFILE '.local\bin\trumcp.exe'
+    if (-not (Test-Path $bin)) {
+        Write-Warn "$bin not found: no MCP installation to clean"
+        Restore-Console
+        exit 0
+    }
+    & $bin --clean
+    if ($LASTEXITCODE -ne 0) { Write-Warn 'trumcp --clean reported errors' }
+    Remove-Item -Force $bin -ErrorAction SilentlyContinue
+    Write-Ok "MCP server removed from Claude Code, Claude Desktop and Codex, and $bin deleted"
+    Write-Host '  restart the agents to drop it; .\start.ps1 registers it again'
+    Restore-Console
+    exit 0
 }
 
 # --- resolve the mirrored user name -----------------------------------------
@@ -596,7 +642,7 @@ function Register-Mcp {
     if ($done.Count -gt 0) {
         Write-Ok "MCP server `"trustant`" registered in: $($done -join ', ')"
         Write-Host "  restart $($done -join ' / ') to see it, then start by asking to list the MCP apps"
-        Write-Host "  (to remove it: $bin --clean)"
+        Write-Host '  (to remove it: .\start.ps1 -c)'
     }
 }
 Register-Mcp

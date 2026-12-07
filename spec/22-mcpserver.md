@@ -51,7 +51,8 @@ The agents launch it over stdio on the host. It is pure Go (darwin, linux, windo
   - **Detect** the agents on the host, where they run: Claude Code (`claude` on PATH), Claude Desktop (macOS `/Applications/Claude.app` or `~/Library/Application Support/Claude`; Linux `$XDG_CONFIG_HOME/Claude`; Windows `%APPDATA%\Claude` or `%LOCALAPPDATA%\AnthropicClaude`), Codex (`codex` on PATH or `$CODEX_HOME`/`~/.codex`). None found: a warning, nothing registered.
   - **Build in the VM, never with a host Go.** `util/trumcp-build.sh GOOS GOARCH` runs inside the Lima VM (`GOOS=darwin`) or the WSL distro (`GOOS=windows`), loads the toolchain `setup.sh` installed, and writes `dist/trumcp-<goos>-<goarch>[.exe]` on the shared mount (`CGO_ENABLED=0`). Native Linux has no VM and runs it directly. The host copies it to `~/.local/bin/trumcp` (Windows: `%USERPROFILE%\.local\bin\trumcp.exe`).
   - **Register** each detected agent with `trumcp -c|-d|-x --port 8910` (the dev server). No reachability check: registration works without a running server.
-  - **Notify**: `MCP server "trustant" registered in: <agents>`, then `restart <agents> to see it`, and how to remove it (`trumcp --clean`).
+  - **Notify**: `MCP server "trustant" registered in: <agents>`, then `restart <agents> to see it`, and how to remove it.
+  - **Remove**: `./start.sh -c` (`.\start.ps1 -c`) runs `trumcp --clean` (all agents) and deletes the binary.
   - Every failure is a warning; start goes on.
   - On Windows `start.ps1` runs `start.sh` with `TRUSTANT_SKIP_MCP=1` (the WSL agents are not the user's) and registers the Windows agents itself. trumcp there reaches the dev server on `127.0.0.1:8910` through WSL localhost forwarding (its default when `current.ip` is absent).
 - **`util/mcptest.sh`** (host, `--port 8910`):

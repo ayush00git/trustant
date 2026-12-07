@@ -491,6 +491,13 @@ Use `./start.sh -k` first only when you want a clean rebuild.
 ./start.sh -s stops the VM without deleting it, so a later `./start.sh` restarts
 it (no reinstall) — the Stopped path above.
 ./start.sh -k stops and deletes the VM.
+./start.sh -c removes every MCP installation: `~/.local/bin/trumcp --clean`
+(unregisters it from Claude Code, Claude Desktop and Codex), then deletes the
+binary. It touches no VM and runs before any check; a missing binary is a
+warning, nothing to clean. `.\start.ps1 -c` (`-Clean`) does the same on Windows
+with `%USERPROFILE%\.local\bin\trumcp.exe`.
+./start.sh -h (`.\start.ps1 -h`, `-Help`) lists the options and exits. Any other
+unknown `start.sh` option fails with the help.
 
 
 ---

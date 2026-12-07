@@ -64,6 +64,8 @@ cd trustant
 - `./start.sh -v` opens VS Code on the folder in the VM
 - `./start.sh -s` stops the VM
 - `./start.sh -k` destroys the VM
+- `./start.sh -c` removes the MCP server from Claude Code, Claude Desktop and Codex (each start registers it again)
+- `./start.sh -h` lists all the options
 - `./util/ssh.sh ./run.sh` restarts just the dev loop in a running VM
 
 ## Windows
@@ -226,11 +228,11 @@ Licenses are issued by `trulicense` in the **trustant-installer** repo; this rep
 
 ```bash
 ./install             # installer: checks requirements, clones into <target>/trustant, preloads downloads (spec/install.md)
-./start.sh            # macOS: provision the VM and run setup.sh + run.sh in it (-v, -s, -k); Linux: prepare the host (-n)
-.\start.ps1           # Windows: create the WSL2 distro and run start.sh in it (-v, -n, -s, -k)
+./start.sh            # macOS: provision the VM and run setup.sh + run.sh in it (-v, -s, -k, -c, -h); Linux: prepare the host (-n)
+.\start.ps1           # Windows: create the WSL2 distro and run start.sh in it (-v, -n, -s, -k, -c, -h)
 ./setup.sh            # inside the VM: install/verify the toolchain
 ./run.sh              # dev loop, inside the VM or on the Linux host; air rebuilds on every .go change
-~/.local/bin/trumcp --clean  # unregister the MCP server that start.sh/start.ps1 registered
+./start.sh -c         # unregister the MCP server that start.sh/start.ps1 registered, delete trumcp
 ./util/ssh.sh         # SSH into the VM (no args: help)
 ./util/build.sh       # no args: help; --build [--no-deploy], --buildx, --tag
 ./util/hotfix.sh      # layers a rebuilt binary on the deployed image (minutes, not ~20)
