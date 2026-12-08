@@ -17,7 +17,11 @@ root = "."
 tmp_dir = "tmp"
 
 [build]
-  cmd = "go build -o ./tmp/main ."
+  # -buildvcs=false: stamping runs `git status` in the worktree, which exits 128
+  # whenever the host touches the index at that moment (a checkout, an editor) —
+  # the mount is shared — and one failed build leaves no server until the next
+  # .go edit. The version comes from _build.txt, not from VCS stamps.
+  cmd = "go build -buildvcs=false -o ./tmp/main ."
   bin = "./tmp/main"
   delay = 1000
   # Air runs from main/ (run.sh). Every .go file is at the top of main/ (one
