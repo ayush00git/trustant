@@ -423,24 +423,37 @@ textarea {
 }
 
 /* The Chat panel's tab strip: Chat and the data browsers
- * (spec/3-app.md "Chat tabs"). Scrolls sideways when the panel is narrow. */
+ * (spec/3-app.md "Chat tabs"). Scrolls sideways when the panel is narrow.
+ * It wears the chat's own header gray (TruACP --bg-alt, which follows
+ * prefers-color-scheme) so it reads as part of the chat. In the dark scheme
+ * the labels and the active tab's line are white; white would vanish on the
+ * light gray, so there they take the chat's text color. */
 .wb-tabs {
+    --wb-tabs-bg: #f4f4f5;
+    --wb-tabs-ink: #1f2328;
     flex-shrink: 0;
     display: flex;
     align-items: stretch;
     height: 2rem;
     overflow-x: auto;
     overflow-y: hidden;
-    border-bottom: 1px solid var(--nu-rule);
-    background: #fff;
+    background: var(--wb-tabs-bg);
     scrollbar-width: none;
+}
+
+@media (prefers-color-scheme: dark) {
+    .wb-tabs {
+        --wb-tabs-bg: #26272b;
+        --wb-tabs-ink: #ffffff;
+    }
 }
 
 .wb-tab {
     flex: none;
     padding: 0 .75rem;
     border-bottom: 2px solid transparent;
-    color: var(--nu-muted);
+    color: var(--wb-tabs-ink);
+    opacity: .7;
     font-size: var(--nu-label-size);
     font-weight: var(--nu-label-weight);
     text-transform: uppercase;
@@ -448,17 +461,17 @@ textarea {
 }
 
 .wb-tab:hover:not(:disabled) {
-    color: var(--nu-ink);
+    opacity: 1;
 }
 
 .wb-tab.is-active {
-    color: var(--nu-ink);
-    border-bottom-color: var(--nu-brand);
+    opacity: 1;
+    border-bottom-color: var(--wb-tabs-ink);
 }
 
 .wb-tab:disabled {
     cursor: not-allowed;
-    opacity: .45;
+    opacity: .35;
 }
 
 .wb-tab-view {

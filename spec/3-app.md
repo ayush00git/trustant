@@ -123,7 +123,11 @@ once. The order in the workspace is the order of the menu.
 The Chat panel starts with a tab strip (`#chatTabs`, `.wb-tabs`, one
 `#chatTab-<id>` button each): **Chat**, **PostgreSQL**, **Redis**, **Milvus**,
 **Web** and **Data** — the data browsers of [23-browsers.md](23-browsers.md).
-Below it, `#chatBody` holds `#leftFrame` and the browser views. Clicking a tab
+The strip has the chat header's gray background (TruACP `--bg-alt`:
+`#26272b` in the dark color scheme, `#f4f4f5` in the light one) and no rule
+under it. In the dark scheme the labels and the active tab's underline are
+white; in the light one they take the chat's text color (`#1f2328`), since white
+would not read on light gray. Inactive tabs are dimmed. Below it, `#chatBody` holds `#leftFrame` and the browser views. Clicking a tab
 shows that browser in place of the chat; clicking **Chat** goes back to the
 assistant. The active tab is underlined and saved as `tab` in
 `localStorage['trustant.panels']`.
