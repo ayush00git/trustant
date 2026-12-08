@@ -124,7 +124,7 @@
         : "Enter the OpenServerless to publish to.";
     }
     $("provisionBtn").textContent = "Create App on " + hostOf(host || "");
-    show($("provisionBtn"), !!host && !prod.configured);
+    show($("provisionBtn"), !!host && (!prod.configured || manual)); // also offered on Change
     $("manualBtn").textContent = manual ? "Cancel" : (prod.configured ? "Change" : "Enter API host, user and password");
     show($("manualForm"), manual);
     if (manual && !$("apihost").value) { $("apihost").value = prod.apihost || ""; $("user").value = prod.user || ""; }
