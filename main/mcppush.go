@@ -22,6 +22,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -50,6 +51,96 @@ type mcpPushArgs struct {
 	Repo    string `json:"repo" jsonschema:"the GitHub repository, as org/repo"`
 	Message string `json:"message,omitempty" jsonschema:"commit message"`
 	Create  bool   `json:"create,omitempty" jsonschema:"create the repository on GitHub, private, when it does not exist"`
+}
+
+type mcpEnvStateArgs struct {
+	Name string `json:"name"`
+}
+
+type mcpEnvSetArgs struct {
+	Name    string            `json:"name"`
+	Choices map[string]string `json:"choices,omitempty" jsonschema:"variable -> the shared variable it takes its value from"`
+	Values  map[string]string `json:"values,omitempty" jsonschema:"variable -> the value typed by the user"`
+}
+
+// mcpEnvState is the variables an app declares in .env.dist and how each one
+// resolves (spec/19-import.md), for the view's form. It never carries a
+// value: the form only needs to know which are pending and what they can
+// be bound to.
+func mcpEnvState(ctx context.Context, name string) (map[string]any, error) {
+	if !mcpAppExists(name) {
+		return nil, fmt.Errorf("there is no app named %q", name)
+	}
+	r, err := callAPI(ctx, nil, http.MethodGet, "/api/imports/"+name, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	if r.failed() {
+		return nil, errors.New(apiErrorText(r))
+	}
+	var got struct {
+		Resolutions []ImportResolution `json:"resolutions"`
+	}
+	if err := json.Unmarshal(r.Body, &got); err != nil {
+		return nil, fmt.Errorf("unexpected variable list: %w", err)
+	}
+	vars := make([]map[string]any, 0, len(got.Resolutions))
+	pending := 0
+	for _, v := range got.Resolutions {
+		if v.Pending {
+			pending++
+		}
+		matches := v.Matches
+		if matches == nil {
+			matches = []string{}
+		}
+		vars = append(vars, map[string]any{"name": v.Name, "pattern": v.Pattern, "matches": matches,
+			"source": v.Source, "suggested": v.Suggested, "pending": v.Pending, "has_value": strings.TrimSpace(v.Value) != ""})
+	}
+	return map[string]any{"name": name, "variables": vars, "pending": pending}, nil
+}
+
+// setMCPEnv applies the form's answers (POST /api/imports/<app>, as the
+// launch popup does) and, for the current app, runs init again: it failed, or
+// would fail, on the variables just set.
+func setMCPEnv(ctx context.Context, a mcpEnvSetArgs) (map[string]any, error) {
+	if !mcpAppExists(a.Name) {
+		return nil, fmt.Errorf("there is no app named %q", a.Name)
+	}
+	if len(a.Choices) == 0 && len(a.Values) == 0 {
+		return nil, errors.New("there is nothing to set")
+	}
+	r, err := callAPI(ctx, nil, http.MethodPost, "/api/imports/"+a.Name, map[string]any{"choices": a.Choices, "values": a.Values}, false)
+	if err != nil {
+		return nil, err
+	}
+	if r.failed() {
+		return nil, errors.New(apiErrorText(r))
+	}
+	if a.Name == mcpApp() {
+		mcpInit.reset()
+		mcpInit.start()
+	}
+	return mcpEnvState(ctx, a.Name)
+}
+
+// mcpGitHubRepos is the repositories of the connected GitHub account, for
+// "load an application you pushed".
+func mcpGitHubRepos(ctx context.Context) map[string]any {
+	ctx, cancel := context.WithTimeout(ctx, 2*managedGitHubCommandTimeout)
+	defer cancel()
+	gh := getManagedGitHubStatus(ctx)
+	out := map[string]any{"available": gh.Available, "authenticated": gh.Authenticated, "login": gh.Login, "repositories": []githubRepository{}}
+	if !gh.Authenticated {
+		return out
+	}
+	repos, err := listManagedGitHubRepositories(ctx, 1, 50)
+	if err != nil {
+		out["warning"] = err.Error()
+	} else if repos != nil {
+		out["repositories"] = repos
+	}
+	return out
 }
 
 // deleteMCPApp deletes name locally (DELETE /api/repo: its OpenWhisk user,
@@ -180,6 +271,29 @@ func registerMCPPushTools(s *mcp.Server) {
 			}
 			gh := getManagedGitHubStatus(ctx)
 			return structuredResult(map[string]any{"authenticated": gh.Authenticated, "login": gh.Login}), nil, nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "github_repos", Description: "The repositories of the connected GitHub account (for the apps view).", Meta: appOnly()},
+		func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
+			return structuredResult(mcpGitHubRepos(ctx)), nil, nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "app_env_state", Description: "The variables an app needs to initialize and which are still missing (for the apps view).", Meta: appOnly()},
+		func(ctx context.Context, req *mcp.CallToolRequest, a mcpEnvStateArgs) (*mcp.CallToolResult, any, error) {
+			out, err := mcpEnvState(ctx, a.Name)
+			if err != nil {
+				return mcpError("%s", err), nil, nil
+			}
+			return structuredResult(out), nil, nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "app_env_set", Description: "Set the variables an app needs to initialize (for the apps view).", Meta: appOnly()},
+		func(ctx context.Context, req *mcp.CallToolRequest, a mcpEnvSetArgs) (*mcp.CallToolResult, any, error) {
+			out, err := setMCPEnv(ctx, a)
+			if err != nil {
+				return mcpError("%s", err), nil, nil
+			}
+			return structuredResult(out), nil, nil
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "app_push", Description: "Start committing an app's changes and pushing it to its GitHub repository (for the apps view).", Meta: appOnly()},

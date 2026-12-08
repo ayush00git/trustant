@@ -93,11 +93,23 @@
     <pre class="out hidden" id="pushOut"></pre>
   </section>
 
+  <section id="envPane" class="panel hidden">
+    <h2 id="envTitle">Required variables</h2>
+    <div class="muted" id="envText"></div>
+    <div id="envRows" style="margin-top:8px"></div>
+    <div class="msg err hidden" id="envError"></div>
+    <div class="actions">
+      <button class="primary" id="envBtn">Save and initialize</button>
+      <button id="envCancel">Later</button>
+    </div>
+  </section>
+
   <section id="formPane" class="hidden">
     <h2 id="formTitle">New Application</h2>
     <div class="switch" id="modeSwitch">
       <button id="modeNew" class="on">New application<small>start from a starter skeleton</small></button>
       <button id="modeTemplate">From a template<small>copy a ready-made application</small></button>
+      <button id="modeMine">My application<small>load one you pushed to GitHub</small></button>
     </div>
     <div class="muted" id="modeHint">Create a NEW application from a minimal starter. You build the features with the AI assistant.</div>
 
@@ -108,6 +120,18 @@
     <div id="templatePane" class="hidden">
       <div class="tabs" id="tabs"></div>
       <div class="cards" id="cards"></div>
+    </div>
+
+    <div id="minePane" class="hidden" style="margin-top:10px">
+      <div class="muted" id="mineAccount">Checking the GitHub login…</div>
+      <div id="mineTokenBox" class="hidden" style="margin-top:6px">
+        <div class="muted" style="margin-bottom:4px">GitHub personal access token (needed for a private repository)</div>
+        <input type="password" id="mineToken" autocomplete="off" spellcheck="false" placeholder="ghp_… or github_pat_…">
+        <div class="actions"><button id="mineLogin">Log in to GitHub</button></div>
+      </div>
+      <div id="mineRepos" class="cards" style="margin-top:8px"></div>
+      <div class="muted" style="margin:8px 0 4px">Repository</div>
+      <input type="text" id="mineRepo" autocomplete="off" spellcheck="false" placeholder="org/repo">
     </div>
 
     <div style="margin-top:12px">
@@ -186,6 +210,7 @@
       apps = d.apps || [];
       renderApps(d.current);
       if (!apps.length) openForm();
+      else if (d.current && $("formPane").classList.contains("hidden") && $("envPane").classList.contains("hidden")) checkEnv(d.current);
     }).catch(function (e) { $("currentLine").textContent = ""; status(e.message, "err"); });
   }
 
@@ -196,7 +221,9 @@
       apps.forEach(function (a) { a.current = a.name === name; });
       renderApps(name);
       status("The current app is now " + name + ".", "ok");
-      TV.say("I chose " + name + " as the current Trustant app. Continue working on it.");
+      return checkEnv(name).then(function (needs) {
+        TV.say("I chose " + name + " as the current Trustant app." + (needs ? " It needs some variables first: I am setting them in the view." : " Continue working on it."));
+      });
     }).catch(function (e) { status(e.message, "err"); btn.disabled = false; })
       .then(function () { busy = false; });
   }
@@ -204,7 +231,55 @@
   // ---- Delete (local) ----
   var deleting = null;
   function paneError(id, msg) { $(id).textContent = msg || ""; show($(id), !!msg); }
-  function closePanels() { show($("deletePane"), false); show($("pushPane"), false); deleting = null; pushing = null; }
+  function closePanels() { show($("deletePane"), false); show($("pushPane"), false); show($("envPane"), false); deleting = null; pushing = null; envApp = null; }
+
+  // ---- Variables an app needs to initialize ----
+  var envApp = null, envVars = [];
+  // checkEnv opens the form when the app still misses variables; it resolves
+  // to true when it did.
+  function checkEnv(name) {
+    return TV.call("app_env_state", { name: name }).then(function (r) {
+      var d = TV.data(r);
+      envVars = (d.variables || []).filter(function (v) { return v.pending; });
+      if (!envVars.length) return false;
+      closePanels(); envApp = name; paneError("envError", "");
+      $("envTitle").textContent = name + " needs these variables";
+      $("envText").textContent = "It cannot initialize until they are set. They are stored by Trustant and are not shown to the AI.";
+      $("envRows").innerHTML = "";
+      envVars.forEach(function (v, i) {
+        var box = document.createElement("div"); box.style.marginTop = "8px";
+        var label = '<div class="name">' + esc(v.name) + "</div>";
+        if (v.matches && v.matches.length) {
+          box.innerHTML = label + '<div class="muted" style="margin-bottom:4px">Take it from a shared variable</div><select id="env' + i + '">' +
+            v.matches.map(function (m) { return '<option value="' + esc(m) + '"' + (m === v.suggested ? " selected" : "") + ">" + esc(m) + "</option>"; }).join("") + "</select>";
+        } else {
+          box.innerHTML = label + '<input type="password" id="env' + i + '" autocomplete="off" spellcheck="false" placeholder="value">';
+        }
+        $("envRows").appendChild(box);
+      });
+      show($("envPane"), true);
+      return true;
+    }).catch(function () { return false; });
+  }
+
+  function saveEnv() {
+    if (busy || !envApp) return;
+    var name = envApp, choices = {}, values = {}, missing = [];
+    envVars.forEach(function (v, i) {
+      var val = $("env" + i).value;
+      if (!val.trim()) return missing.push(v.name);
+      if (v.matches && v.matches.length) choices[v.name] = val; else values[v.name] = val;
+    });
+    if (missing.length) return paneError("envError", "Set a value for: " + missing.join(", "));
+    busy = true; $("envBtn").disabled = true; paneError("envError", "");
+    TV.call("app_env_set", { name: name, choices: choices, values: values }).then(function () {
+      var names = envVars.map(function (v) { return v.name; }).join(", ");
+      closePanels();
+      status("The variables of " + name + " are set: it is initializing.", "ok");
+      TV.say("I set the variables " + names + " of the Trustant app " + name + ". Continue working on it.");
+    }).catch(function (e) { paneError("envError", e.message); })
+      .then(function () { busy = false; $("envBtn").disabled = false; });
+  }
 
   function openDelete(a) {
     if (busy) return;
@@ -310,7 +385,7 @@
     formError(""); status(""); nameTouched = false; mode = "new";
     loadCatalog().then(function (c) {
       var hasTemplates = (c.templates || []).length > 0;
-      show($("modeSwitch"), hasTemplates); show($("modeHint"), hasTemplates);
+      show($("modeTemplate"), hasTemplates);
       renderStarters(); renderMode();
       if (c.warning) status(c.warning, "err");
     }).catch(function (e) { formError(e.message); });
@@ -335,12 +410,16 @@
   function renderMode() {
     $("modeNew").classList.toggle("on", mode === "new");
     $("modeTemplate").classList.toggle("on", mode === "template");
-    show($("starterPane"), mode === "new"); show($("templatePane"), mode === "template");
-    $("formTitle").textContent = mode === "new" ? "New Application" : "Application from Template";
+    $("modeMine").classList.toggle("on", mode === "mine");
+    show($("starterPane"), mode === "new"); show($("templatePane"), mode === "template"); show($("minePane"), mode === "mine");
+    $("formTitle").textContent = mode === "new" ? "New Application" : mode === "mine" ? "My Application" : "Application from Template";
     $("modeHint").textContent = mode === "new"
       ? "Create a NEW application from a minimal starter. You build the features with the AI assistant."
+      : mode === "mine" ? "Load an application you pushed to GitHub with Git Push, and continue working on it."
       : "Copy an EXISTING working application, then run and customize it as your own.";
-    if (mode === "template") {
+    if (mode === "mine") {
+      loadMine();
+    } else if (mode === "template") {
       var groups = catalog.templates || [];
       if (!group && groups.length) group = groups[0].group;
       renderTemplates();
@@ -349,6 +428,39 @@
       var s = c && (catalog.starters || []).filter(function (x) { return x.repo === c.value; })[0];
       $("name").value = suggest(s ? s.name : "myapplication");
     }
+  }
+
+  // ---- My application: a repository pushed to GitHub ----
+  function loadMine() {
+    $("mineAccount").textContent = "Checking the GitHub login…"; $("mineRepos").innerHTML = "";
+    TV.call("github_repos", {}).then(function (r) {
+      var d = TV.data(r);
+      show($("mineTokenBox"), d.available && !d.authenticated);
+      $("mineAccount").textContent = !d.available ? "The GitHub CLI is not available in Trustant."
+        : d.authenticated ? "Connected to GitHub as " + d.login + ". Choose a repository, or type one."
+        : "Trustant is not logged in to GitHub: log in to list your repositories, or type a public one.";
+      if (d.warning) formError(d.warning);
+      (d.repositories || []).forEach(function (repo) {
+        var c = document.createElement("div");
+        c.className = "card" + ($("mineRepo").value === repo.name ? " on" : "");
+        c.innerHTML = '<div class="name">' + esc(repo.name) + '</div><div class="sub">' + esc(repo.visibility) + "</div>";
+        c.onclick = function () {
+          $("mineRepo").value = repo.name;
+          if (!nameTouched) $("name").value = suggest(repo.name.split("/")[1]);
+          Array.prototype.forEach.call($("mineRepos").children, function (x) { x.classList.toggle("on", x === c); });
+        };
+        $("mineRepos").appendChild(c);
+      });
+    }).catch(function (e) { $("mineAccount").textContent = ""; formError(e.message); });
+  }
+
+  function mineLogin() {
+    var token = $("mineToken").value.trim();
+    if (!token) return formError("Enter a GitHub personal access token.");
+    formError(""); $("mineLogin").disabled = true;
+    TV.call("github_token_set", { token: token }).then(function () { $("mineToken").value = ""; loadMine(); })
+      .catch(function (e) { formError(e.message); })
+      .then(function () { $("mineLogin").disabled = false; });
   }
 
   function renderTemplates() {
@@ -381,7 +493,10 @@
     if (!NAME.test(name)) return formError("The name must be 6-20 alphanumeric characters and start with a letter.");
     if (taken(name)) return formError('An application named "' + name + '" already exists. Please choose a different name.');
     var args = { name: name };
-    if (mode === "template") {
+    if (mode === "mine") {
+      args.repo = $("mineRepo").value.trim();
+      if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(args.repo)) return formError("Enter the repository as org/repo.");
+    } else if (mode === "template") {
       if (!chosenTemplate) return formError("Choose an application to copy.");
       args.template = chosenTemplate.repo;
     } else {
@@ -393,10 +508,11 @@
     TV.call("app_create", args).then(function (r) {
       var d = TV.data(r);
       closeForm();
-      var note = d.missing_env ? " It needs these variables: " + d.missing_env.join(", ") + ": set them in the Trustant UI." : "";
-      status("Application \"" + name + "\" created: it is now the current app." + note, d.missing_env ? "err" : "ok");
-      TV.say("I created the Trustant app " + name + " (from " + d.repo + ") and made it the current app." + note + " Continue working on it.");
-      return load();
+      var note = d.missing_env ? " It needs these variables: " + d.missing_env.join(", ") + "." : "";
+      status("Application \"" + name + "\" created: it is now the current app." + note, "ok");
+      TV.say("I created the Trustant app " + name + " (from " + d.repo + ") and made it the current app." +
+        (d.missing_env ? note + " I am setting them in the view." : " Continue working on it."));
+      return load(); // it opens the variables form when some are missing
     }).catch(function (e) { formError(e.message); })
       .then(function () { busy = false; $("createBtn").disabled = false; $("creating").textContent = ""; });
   }
@@ -412,6 +528,11 @@
   $("createBtn").onclick = create;
   $("modeNew").onclick = function () { mode = "new"; renderMode(); };
   $("modeTemplate").onclick = function () { mode = "template"; renderMode(); };
+  $("modeMine").onclick = function () { mode = "mine"; renderMode(); };
+  $("mineLogin").onclick = mineLogin;
+  $("mineRepo").addEventListener("input", function () { formError(""); });
+  $("envBtn").onclick = saveEnv;
+  $("envCancel").onclick = closePanels;
   $("name").addEventListener("input", function () { nameTouched = true; formError(""); });
   $("uiLink").onclick = function () { loadCatalog().then(function (c) { TV.open(c.ui_url + "/applist.html"); }); };
   load();

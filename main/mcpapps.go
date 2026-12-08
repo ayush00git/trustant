@@ -282,8 +282,19 @@ func createMCPApp(ctx context.Context, req *mcp.CallToolRequest, a mcpCreateArgs
 	if mcpAppExists(a.Name) {
 		return nil, fmt.Errorf("an app named %q already exists: choose another name, or app_select it", a.Name)
 	}
-	body, err := mcpCreateBody(a.Name, a.Starter, a.Template)
-	if err != nil {
+	var body map[string]any
+	var err error
+	if repo := strings.TrimSpace(a.Repo); repo != "" {
+		// An application the user pushed (Git Push): cloned as it is, with no
+		// notebook templates. A private one needs the GitHub login.
+		if a.Starter != "" || a.Template != "" {
+			return nil, errors.New("give a repo, a starter or a template, not several")
+		}
+		if !repoPattern.MatchString(repo) {
+			return nil, errors.New("the repository must be in the format org/repo")
+		}
+		body = map[string]any{"name": a.Name, "repo": repo}
+	} else if body, err = mcpCreateBody(a.Name, a.Starter, a.Template); err != nil {
 		return nil, err
 	}
 	r, err := callAPI(ctx, req, http.MethodPost, "/api/repo", body, false)
@@ -304,7 +315,7 @@ func createMCPApp(ctx context.Context, req *mcp.CallToolRequest, a mcpCreateArgs
 		}
 		if len(created.MissingEnv) > 0 {
 			out["missing_env"] = created.MissingEnv
-			out["note"] = "the app needs these variables: set them in the Trustant UI (Configure, or launch the app once), then use it here"
+			out["note"] = "the app needs these variables: the user sets them in the apps view (apps_list), then it initializes"
 		}
 	}
 	if err := selectMCPApp(a.Name); err != nil {
@@ -314,16 +325,30 @@ func createMCPApp(ctx context.Context, req *mcp.CallToolRequest, a mcpCreateArgs
 	return out, nil
 }
 
+// defaultStarterFirst puts trureact first, so it is the one the form
+// preselects; it is added when the index does not list it (or is unreachable).
+func defaultStarterFirst(starters []starter) []starter {
+	out := make([]starter, 0, len(starters)+1)
+	out = append(out, starter{Name: "React", Repo: mcpDefaultStarter, Templates: mcpDefaultStarterTemplates,
+		Description: "The default Trustant starter: a React frontend with OpenServerless functions."})
+	for _, s := range starters {
+		if strings.EqualFold(s.Repo, mcpDefaultStarter) {
+			out[0] = s
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
 // mcpCatalog is apps_catalog: the starters and the template applications,
 // grouped, as the Add App dialog shows them.
 func mcpCatalog() map[string]any {
 	starters, applications, warning := mcpLoadCatalog()
+	starters = defaultStarterFirst(starters)
 	groups := make([]map[string]any, 0, len(applications))
 	for _, name := range sortedKeys(applications) {
 		groups = append(groups, map[string]any{"group": name, "applications": applications[name]})
-	}
-	if starters == nil {
-		starters = []starter{}
 	}
 	out := map[string]any{"starters": starters, "templates": groups, "ui_url": currentMCPBase()}
 	if warning != "" {
@@ -356,13 +381,14 @@ type mcpCreateArgs struct {
 	Name     string `json:"name" jsonschema:"the new app's name: 6-20 letters or digits, starting with a letter"`
 	Starter  string `json:"starter,omitempty" jsonschema:"a starter (name or repo) to build a new app from; default trustable-ai/trureact"`
 	Template string `json:"template,omitempty" jsonschema:"a template application (name, title or repo) to copy instead of a starter"`
+	Repo     string `json:"repo,omitempty" jsonschema:"load an application already pushed to GitHub, as org/repo, instead of a starter or a template"`
 }
 
 func registerMCPAppsTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "apps_list",
 		Description: "List the Trustant apps and show them to the user in a view, where they choose the app to work on or create a new one " +
-			"(from a starter or a template). Call it first when there is no current app.",
+			"(from a starter, a template or a repository they pushed), delete one or push it to GitHub. Call it first when there is no current app.",
 		Meta: viewMeta(mcpAppsURI),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
 		apps, err := listMCPApps(ctx)
@@ -388,7 +414,7 @@ func registerMCPAppsTools(s *mcp.Server) {
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "app_create",
-		Description: "Create a new Trustant app from a starter (default trustable-ai/trureact) or by copying a template application, and make it current. " +
+		Description: "Create a new Trustant app from a starter (default trustable-ai/trureact), by copying a template application, or by loading a repository the user pushed to GitHub, and make it current. " +
 			"Prefer apps_list, which lets the user choose in a form."},
 		func(ctx context.Context, req *mcp.CallToolRequest, a mcpCreateArgs) (*mcp.CallToolResult, any, error) {
 			out, err := createMCPApp(ctx, req, a)

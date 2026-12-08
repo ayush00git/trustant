@@ -240,3 +240,94 @@ func TestGitHubTokenLogin(t *testing.T) {
 		t.Fatalf("GET: %d", rec.Code)
 	}
 }
+
+// trureact is always the first starter, so the form preselects it, also when
+// the index lists it later or not at all.
+func TestMCPCatalogDefaultStarterFirst(t *testing.T) {
+	names := func(in []starter) string {
+		var out []string
+		for _, s := range defaultStarterFirst(in) {
+			out = append(out, s.Repo)
+		}
+		return strings.Join(out, " ")
+	}
+	if got := names(nil); got != mcpDefaultStarter {
+		t.Errorf("empty index: %s", got)
+	}
+	if got := names([]starter{{Repo: "a/py"}, {Repo: mcpDefaultStarter, Name: "Indexed"}, {Repo: "a/go"}}); got != mcpDefaultStarter+" a/py a/go" {
+		t.Errorf("reordered: %s", got)
+	}
+	if s := defaultStarterFirst([]starter{{Repo: mcpDefaultStarter, Name: "Indexed"}}); len(s) != 1 || s[0].Name != "Indexed" {
+		t.Errorf("the index entry must be kept: %+v", s)
+	}
+}
+
+// app_create loads a repository the user pushed: cloned as it is.
+func TestMCPAppCreateFromRepo(t *testing.T) {
+	mcpTestEnv(t)
+	posts := fakeRepoAPI(t, []string{"STRIPE_KEY"})
+	fakeCatalog(t)
+	initSeams(t, func(context.Context, string, func(string)) error { return nil })
+	ctx := context.Background()
+	for _, bad := range []mcpCreateArgs{{Name: "shopapp", Repo: "norepo"}, {Name: "shopapp", Repo: "a/b", Starter: "React"}} {
+		if _, err := createMCPApp(ctx, nil, bad); err == nil {
+			t.Fatalf("%+v accepted", bad)
+		}
+	}
+	out, err := createMCPApp(ctx, nil, mcpCreateArgs{Name: "shopapp", Repo: " alice/shop "})
+	if err != nil || out["current"] != "shopapp" || out["repo"] != "alice/shop" || out["missing_env"] == nil {
+		t.Fatalf("%v %v", out, err)
+	}
+	if p := *posts; len(p) != 1 || p[0]["repo"] != "alice/shop" || p[0]["templates"] != nil {
+		t.Fatalf("POST /api/repo bodies: %v", p)
+	}
+}
+
+// The variables form: the state never carries a value, and setting the
+// variables of the current app runs its init again.
+func TestMCPAppEnv(t *testing.T) {
+	app, _ := mcpTestEnv(t)
+	var posted map[string]any
+	pending := true
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/imports/"+app, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			json.NewDecoder(r.Body).Decode(&posted)
+			pending = false
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"resolutions": []ImportResolution{
+			{Name: "STRIPE_KEY", Pending: pending, Value: "sk_live_secret"},
+			{Name: "DB_URL", Pattern: "*__POSTGRES_URL", Matches: []string{"SUITE__POSTGRES_URL"}, Suggested: "SUITE__POSTGRES_URL", Pending: pending},
+		}})
+	})
+	saved := mcpAPIHandler
+	mcpAPIHandler = mux
+	t.Cleanup(func() { mcpAPIHandler = saved })
+	var inits int
+	var mu sync.Mutex
+	initSeams(t, func(context.Context, string, func(string)) error { mu.Lock(); inits++; mu.Unlock(); return nil })
+	ctx := context.Background()
+
+	st, err := mcpEnvState(ctx, app)
+	data, _ := json.Marshal(st)
+	if err != nil || st["pending"] != 2 || strings.Contains(string(data), "sk_live_secret") || !strings.Contains(string(data), "SUITE__POSTGRES_URL") {
+		t.Fatalf("state: %s %v", data, err)
+	}
+	if _, err := setMCPEnv(ctx, mcpEnvSetArgs{Name: app}); err == nil {
+		t.Fatal("an empty set was accepted")
+	}
+	st, err = setMCPEnv(ctx, mcpEnvSetArgs{Name: app, Choices: map[string]string{"DB_URL": "SUITE__POSTGRES_URL"}, Values: map[string]string{"STRIPE_KEY": "sk_1"}})
+	if err != nil || st["pending"] != 0 {
+		t.Fatalf("set: %v %v", st, err)
+	}
+	if posted["values"].(map[string]any)["STRIPE_KEY"] != "sk_1" || posted["choices"].(map[string]any)["DB_URL"] != "SUITE__POSTGRES_URL" {
+		t.Fatalf("posted: %v", posted)
+	}
+	waitInit(t, "ready")
+	mu.Lock()
+	defer mu.Unlock()
+	if inits != 1 {
+		t.Fatalf("init ran %d times after the variables were set, want 1", inits)
+	}
+}

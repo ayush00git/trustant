@@ -106,8 +106,8 @@ The UI lists the app like any other, and launching it there does the normal full
 |---|---|---|
 | `apps_list` | model, app | `_meta.ui.resourceUri = ui://trustant/apps.html`. `{apps: [{name, repo, current, production_url, invalid?}], current, note?}` from `GET /api/repo`; `invalid` marks a name `namePattern` rejects (an older version created `myapp`): the view disables its Use button and `app_select` refuses it with that reason |
 | `app_select {name}` | model, app | makes an existing app current; `{current, init}` (does not wait for init) |
-| `app_create {name, starter?, template?}` | model, app | validates the name (`^[a-zA-Z][a-zA-Z0-9]{5,19}$`, not taken), resolves `starter` (name or repo) to `{name, repo, templates}` or `template` (name, title or repo of a catalog application) to `{name, repo}` from the starter index, as the Add App dialog sends them; neither means `trustable-ai/trureact` with its templates; both is an error. `POST /api/repo` in process, then selects it. Returns `{created, repo, current, warning?, missing_env?, note?}` |
-| `apps_catalog` | app | `{starters, templates: [{group, applications}], ui_url, warning?}` from `/api/starters` |
+| `app_create {name, starter?, template?, repo?}` | model, app | validates the name (`^[a-zA-Z][a-zA-Z0-9]{5,19}$`, not taken), resolves `starter` (name or repo) to `{name, repo, templates}` or `template` (name, title or repo of a catalog application) to `{name, repo}` from the starter index, as the Add App dialog sends them; neither means `trustable-ai/trureact` with its templates; both is an error. `repo` (`org/repo`, exclusive with the other two) loads an application the user pushed to GitHub: `{name, repo}` with no templates, cloned as it is. `POST /api/repo` in process, then selects it. Returns `{created, repo, current, warning?, missing_env?, note?}` |
+| `apps_catalog` | app | `{starters, templates: [{group, applications}], ui_url, warning?}` from `/api/starters`. `trustable-ai/trureact` is **always the first starter**, so the form preselects it: moved to the front, or added when the index does not list it or cannot be loaded |
 | `ui://trustant/apps.html` | — | the view, with the bridge inlined and the same CSP `_meta` as the app view |
 
 The view (plain HTML/JS; `mcpview-bridge.js` does the `ui/*` handshake in inline mode, tool calls, `ui/message`, `ui/open-link` and size reports):
@@ -120,7 +120,7 @@ The view (plain HTML/JS; `mcpview-bridge.js` does the `ui/*` handshake in inline
 
 ## 3b. Delete and Git Push from the apps view (`mcppush.go`, issue #283)
 
-Every usable row of the apps view also has **Git Push** and **Delete**. All four tools are app-only: a delete is confirmed by the user in the view, and the GitHub token is typed there and never reaches the model.
+Every usable row of the apps view also has **Git Push** and **Delete**. All these tools are app-only: a delete is confirmed by the user in the view, and the GitHub token is typed there and never reaches the model.
 
 | Tool | Visible to | Does |
 |---|---|---|
@@ -128,6 +128,14 @@ Every usable row of the apps view also has **Git Push** and **Delete**. All four
 | `push_state {name}` | app | `{name, repo, github: {available, authenticated, login}, job}`: `repo` is `apps.<name>.production.OPS_REPO` |
 | `github_token_set {token}` | app | `POST /api/github/token` ([github.md](github.md)); `{authenticated, login}`, or the sanitized error |
 | `app_push {name, repo, message?, create?}` | app | starts the `push` job (the publish job of §7a, polled with `publish_progress`): `POST /api/git/save {name, message}` when the app has a checkout (default message `Saved from MCP`; "nothing to save" is fine; a failure stops the job); with `create`, `POST /api/github/repos {repo}`, which creates the repository when it does not exist, **always private** ([github.md](github.md)); then `POST /api/publish/push {name, repo}`, which stores the repo. An app never checked out is pushed as it is. No force push |
+
+| `github_repos` | app | `{available, authenticated, login, repositories: [{name, visibility, default_branch}], warning?}`: the first 50 repositories of the connected account |
+| `app_env_state {name}` | app | the variables the app declares in `.env.dist` and how each resolves (`GET /api/imports/<app>`, [19-import.md](19-import.md)): `{name, pending, variables: [{name, pattern, matches, source, suggested, pending, has_value}]}`. **No value is returned** |
+| `app_env_set {name, choices?, values?}` | app | `POST /api/imports/<app> {choices, values}`, as the launch popup does; for the current app init is then reset and started again. Returns the new state |
+
+**New application form.** Three modes: *New application* (starters, trureact first and preselected), *From a template* (when the catalog has any), and *My application*: load an application pushed to GitHub. That pane shows the GitHub account (or the token field of the Git Push panel, to log in), the account's repositories to pick from, and a free `org/repo` field (a public repository needs no login); Create calls `app_create {name, repo}`.
+
+**Required variables form.** When the app misses variables it cannot initialize (init fails naming them, §3). The view calls `app_env_state` for the current app when it loads, after **Use** and after a create, and when some are pending it shows them in a form: a pull-down of the matching shared variables (the suggested one preselected) for an import that matches the pool, a password field otherwise. *Save and initialize* calls `app_env_set`, which runs init again; *Later* closes the form, which comes back at the next load. The values are typed in the view only.
 
 **Delete: there is always an app.**
 
