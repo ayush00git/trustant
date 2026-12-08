@@ -41,8 +41,9 @@ var (
 	upInitWait    = 10 * time.Minute // for init to be ready
 	upServersWait = 60 * time.Second // for the app's MCP servers
 	upPoll        = time.Second
-	upSettle      = 2 * time.Second // lets run.sh print its URL first
+	upSettle      = 2 * time.Second  // lets run.sh print its URL first
 	upQuiet       = 90 * time.Second // then say what it is waiting for
+	upFlap        = 30 * time.Second // connection errors tolerated once Trustant answered
 )
 
 // coreTools must be listed by a working MCP entry point.
@@ -158,6 +159,7 @@ func upCheck(ctx context.Context, v *vm, say func(string, ...any)) (string, erro
 	// 2. Init: the last app used, or mcpapp (created when missing).
 	var st struct{ State, App, Message, Error string }
 	post, last := true, ""
+	var down time.Time // since when requests fail (issue #290)
 	for end := time.Now().Add(upInitWait); ; {
 		method := http.MethodGet
 		if post {
@@ -165,8 +167,15 @@ func upCheck(ctx context.Context, v *vm, say func(string, ...any)) (string, erro
 		}
 		code, body, err := v.authed(ctx, method, initPath)
 		if err != nil {
-			return "", err
+			if down.IsZero() {
+				down = time.Now()
+			}
+			if time.Since(down) > upFlap || !sleep(upPoll) {
+				return "", err
+			}
+			continue
 		}
+		down = time.Time{}
 		if code != http.StatusOK && code != http.StatusAccepted || json.Unmarshal(body, &st) != nil {
 			return "", fmt.Errorf("init answered HTTP %d: %s", code, strings.TrimSpace(string(body)))
 		}
@@ -190,6 +199,21 @@ func upCheck(ctx context.Context, v *vm, say func(string, ...any)) (string, erro
 	}
 
 	// 3. The MCP entry point lists the tools and the app's servers are up.
+	for start := time.Now(); ; {
+		summary, err := upTools(ctx, v, sleep)
+		var f flap
+		if err == nil || !errors.As(err, &f) || time.Since(start) > upFlap || !sleep(upPoll) {
+			return summary, err
+		}
+	}
+}
+
+// flap marks a transport error, worth another try (issue #290).
+type flap struct{ error }
+
+func (f flap) Unwrap() error { return f.error }
+
+func upTools(ctx context.Context, v *vm, sleep func(time.Duration) bool) (string, error) {
 	cctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	timer := time.AfterFunc(connectTimeout, cancel)
@@ -203,7 +227,7 @@ func upCheck(ctx context.Context, v *vm, say func(string, ...any)) (string, erro
 		err = errors.New("timeout")
 	}
 	if err != nil {
-		return "", fmt.Errorf("cannot connect to %s/mcp: %w", v.base(), err)
+		return "", flap{fmt.Errorf("cannot connect to %s/mcp: %w", v.base(), err)}
 	}
 	defer s.Close()
 
@@ -214,7 +238,7 @@ func upCheck(ctx context.Context, v *vm, say func(string, ...any)) (string, erro
 	for end := time.Now().Add(upServersWait); ; {
 		res, err := s.CallTool(cctx, &mcp.CallToolParams{Name: "app_status", Arguments: map[string]any{}})
 		if err != nil {
-			return "", fmt.Errorf("app_status: %w", err)
+			return "", flap{fmt.Errorf("app_status: %w", err)}
 		}
 		text := ""
 		if len(res.Content) > 0 {
@@ -246,7 +270,7 @@ func upCheck(ctx context.Context, v *vm, say func(string, ...any)) (string, erro
 	have := map[string]bool{}
 	for t, err := range s.Tools(cctx, nil) {
 		if err != nil {
-			return "", fmt.Errorf("listing tools: %w", err)
+			return "", flap{fmt.Errorf("listing tools: %w", err)}
 		}
 		have[t.Name] = true
 	}
