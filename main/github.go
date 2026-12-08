@@ -58,6 +58,37 @@ type githubRepository struct {
 	Visibility    string `json:"visibility"`
 	DefaultBranch string `json:"default_branch"`
 	CloneURL      string `json:"-"`
+	// Topics are filled by the listing only.
+	Topics []string `json:"topics,omitempty"`
+}
+
+// managedGitHubAppTopic marks a repository as a Trustant application: set on
+// create and on every Git Push from the MCP apps view, and what that view's
+// "My application" list filters on (issue #283).
+const managedGitHubAppTopic = "trustant"
+
+func (r githubRepository) trustantApp() bool {
+	for _, t := range r.Topics {
+		if t == managedGitHubAppTopic {
+			return true
+		}
+	}
+	return false
+}
+
+// markManagedGitHubRepository adds the topic, keeping the others.
+func markManagedGitHubRepository(ctx context.Context, repository string) error {
+	if !repoPattern.MatchString(repository) {
+		return errors.New("repository must use org/repo format")
+	}
+	cmd, err := managedGitHubCommand(ctx, "repo", "edit", repository, "--add-topic", managedGitHubAppTopic)
+	if err != nil {
+		return err
+	}
+	if cmd.Run() != nil { // gh's output is not returned
+		return fmt.Errorf("could not add the topic %s to %s: the account or its token may not administer it", managedGitHubAppTopic, repository)
+	}
+	return nil
 }
 
 type githubLoginSnapshot struct {
@@ -263,9 +294,10 @@ func listManagedGitHubRepositories(ctx context.Context, page, perPage int) ([]gi
 		return nil, errors.New("GitHub repository listing failed")
 	}
 	var response []struct {
-		FullName      string `json:"full_name"`
-		Visibility    string `json:"visibility"`
-		DefaultBranch string `json:"default_branch"`
+		FullName      string   `json:"full_name"`
+		Visibility    string   `json:"visibility"`
+		DefaultBranch string   `json:"default_branch"`
+		Topics        []string `json:"topics"`
 	}
 	if json.Unmarshal(output, &response) != nil {
 		return nil, errors.New("GitHub returned invalid repository metadata")
@@ -283,6 +315,7 @@ func listManagedGitHubRepositories(ctx context.Context, page, perPage int) ([]gi
 			Name:          item.FullName,
 			Visibility:    item.Visibility,
 			DefaultBranch: defaultBranch,
+			Topics:        item.Topics,
 		})
 	}
 	return repositories, nil
@@ -628,7 +661,124 @@ func handleGitHubLogout(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// loginManagedGitHubWithToken logs the managed account in with a personal
+// access token (issue #283), for surfaces where the device flow is not
+// available (the MCP apps view). The token goes to gh on stdin and is kept
+// only in the managed gh configuration: never logged, never returned.
+func loginManagedGitHubWithToken(ctx context.Context, token string) (githubAccountStatus, error) {
+	cmd, err := managedGitHubCommand(ctx, "auth", "login", "--hostname", managedGitHubHost, "--git-protocol", "https", "--with-token")
+	if err != nil {
+		return githubAccountStatus{}, err
+	}
+	cmd.Stdin = strings.NewReader(token + "\n")
+	if cmd.Run() != nil { // gh's output may echo details: not returned
+		return githubAccountStatus{}, errGitHubTokenRejected
+	}
+	if err := setupManagedGitHubCredentials(); err != nil {
+		return githubAccountStatus{}, err
+	}
+	status := getManagedGitHubStatus(ctx)
+	if !status.Authenticated {
+		return githubAccountStatus{}, errGitHubTokenRejected
+	}
+	managedGitHubLogin.reconcileAuthenticated()
+	return status, nil
+}
+
+var errGitHubTokenRejected = errors.New("GitHub rejected the token: use a classic token with the repo and read:org scopes, or a fine-grained token with read and write access to Contents")
+
+// handleGitHubToken is POST /api/github/token {token}.
+func handleGitHubToken(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeGitHubJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	token := strings.TrimSpace(req.Token)
+	if token == "" || len(token) > 512 || strings.ContainsAny(token, " \t\r\n") {
+		writeGitHubJSON(w, http.StatusBadRequest, map[string]string{"error": "A GitHub personal access token is required"})
+		return
+	}
+	if managedGitHubLogin.snapshot().State == "connecting" {
+		writeGitHubJSON(w, http.StatusConflict, map[string]string{"error": errGitHubLoginInProgress.Error()})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*managedGitHubCommandTimeout)
+	defer cancel()
+	status, err := loginManagedGitHubWithToken(ctx, token)
+	if errors.Is(err, errGitHubTokenRejected) {
+		writeGitHubJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+		return
+	}
+	if err != nil {
+		writeGitHubJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+		return
+	}
+	writeGitHubJSON(w, http.StatusOK, status)
+}
+
+// ensureManagedGitHubRepository makes sure repository exists on GitHub,
+// creating it when the connected account cannot see it (issue #283). A
+// repository Trustant creates is ALWAYS private: there is no option for
+// anything else. created is false when it was already there.
+func ensureManagedGitHubRepository(ctx context.Context, repository string) (details githubRepository, created bool, err error) {
+	if details, err = lookupManagedGitHubRepository(ctx, repository); err == nil {
+		return details, false, nil
+	}
+	if !repoPattern.MatchString(repository) {
+		return githubRepository{}, false, err
+	}
+	cmd, err := managedGitHubCommand(ctx, "repo", "create", repository, "--private")
+	if err != nil {
+		return githubRepository{}, false, err
+	}
+	if cmd.Run() != nil { // gh's output is not returned
+		return githubRepository{}, false, fmt.Errorf("GitHub could not create %s: it may exist without access for the connected account, or the account or its token may not create repositories there", repository)
+	}
+	if details, err = lookupManagedGitHubRepository(ctx, repository); err != nil {
+		return details, false, err
+	}
+	// Best effort: the push that follows marks it again and reports a failure.
+	_ = markManagedGitHubRepository(ctx, repository)
+	return details, true, nil
+}
+
+// handleGitHubRepoCreate is POST /api/github/repos {repo}.
+func handleGitHubRepoCreate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Repo string `json:"repo"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil || !repoPattern.MatchString(req.Repo) {
+		writeGitHubJSON(w, http.StatusBadRequest, map[string]string{"error": "repo must be in format org/repo"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*managedGitHubCommandTimeout)
+	defer cancel()
+	if !getManagedGitHubStatus(ctx).Authenticated {
+		writeGitHubJSON(w, http.StatusUnauthorized, map[string]string{"error": "Connect a GitHub account first"})
+		return
+	}
+	details, created, err := ensureManagedGitHubRepository(ctx, req.Repo)
+	if err != nil {
+		writeGitHubJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeGitHubJSON(w, http.StatusOK, map[string]interface{}{
+		"created": created, "name": details.Name, "visibility": details.Visibility, "default_branch": details.DefaultBranch,
+	})
+}
+
 func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		handleGitHubRepoCreate(w, r)
+		return
+	}
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return

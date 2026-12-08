@@ -2,7 +2,7 @@
 
 An external agent (Claude Code, Claude Desktop, Codex) builds **one OpenServerless app at a time, the current app**, through an MCP server in Trustant. The user chooses it, or creates it from a starter or a template, in an MCP App view (§3a), and publishes it from another view (§7a). The agent is the coding assistant, so Trustant starts **no TruACP, no Pi and no Vite dev server** for it. It writes files. Every function it writes is deployed on its own. The frontend is bundled into one HTML page and shown inside the agent as an **MCP App**, with `fetch` turned into tool calls.
 
-Issues #266 and #268. Code: `main/mcpapps.go` (current app, app list view), `main/mcppublish.go` (publish view), `main/mcpview-*.html` + `mcpview-bridge.js`, `main/mcpserver.go` (endpoint, token, file and lifecycle tools, resources), `main/mcpinit.go`, `main/mcpdeploy.go`, `main/mcpapp.go` (+ `mcpapp-shim.js`, `mcpapp-vite.config.mjs`), `main/mcpproxy*.go`, `cmd/trumcp/`, `util/trumcp-build.sh`, `start.sh` (`ensure_mcp`), `start.ps1` (`Register-Mcp`), `util/mcptest.sh`. Issue #277 replaced `mcp.sh` with the start-time registration.
+Issues #266, #268 and #283. Code: `main/mcpapps.go` (current app, app list view), `main/mcppush.go` (delete and Git Push from that view), `main/mcppublish.go` (publish view), `main/mcpview-*.html` + `mcpview-bridge.js`, `main/mcpserver.go` (endpoint, token, file and lifecycle tools, resources), `main/mcpinit.go`, `main/mcpdeploy.go`, `main/mcpapp.go` (+ `mcpapp-shim.js`, `mcpapp-vite.config.mjs`), `main/mcpproxy*.go`, `cmd/trumcp/`, `util/trumcp-build.sh`, `start.sh` (`ensure_mcp`), `start.ps1` (`Register-Mcp`), `util/mcptest.sh`. Issue #277 replaced `mcp.sh` with the start-time registration.
 
 ## 1. Transport and token
 
@@ -106,8 +106,8 @@ The UI lists the app like any other, and launching it there does the normal full
 |---|---|---|
 | `apps_list` | model, app | `_meta.ui.resourceUri = ui://trustant/apps.html`. `{apps: [{name, repo, current, production_url, invalid?}], current, note?}` from `GET /api/repo`; `invalid` marks a name `namePattern` rejects (an older version created `myapp`): the view disables its Use button and `app_select` refuses it with that reason |
 | `app_select {name}` | model, app | makes an existing app current; `{current, init}` (does not wait for init) |
-| `app_create {name, starter?, template?}` | model, app | validates the name (`^[a-zA-Z][a-zA-Z0-9]{5,19}$`, not taken), resolves `starter` (name or repo) to `{name, repo, templates}` or `template` (name, title or repo of a catalog application) to `{name, repo}` from the starter index, as the Add App dialog sends them; neither means `trustable-ai/trureact` with its templates; both is an error. `POST /api/repo` in process, then selects it. Returns `{created, repo, current, warning?, missing_env?, note?}` |
-| `apps_catalog` | app | `{starters, templates: [{group, applications}], ui_url, warning?}` from `/api/starters` |
+| `app_create {name, starter?, template?, repo?}` | model, app | validates the name (`^[a-zA-Z][a-zA-Z0-9]{5,19}$`, not taken), resolves `starter` (name or repo) to `{name, repo, templates}` or `template` (name, title or repo of a catalog application) to `{name, repo}` from the starter index, as the Add App dialog sends them; neither means `trustable-ai/trureact` with its templates; both is an error. `repo` (`org/repo`, exclusive with the other two) loads an application the user pushed to GitHub: `{name, repo}` with no templates, cloned as it is. `POST /api/repo` in process, then selects it. Returns `{created, repo, current, warning?, missing_env?, note?}` |
+| `apps_catalog` | app | `{starters, templates: [{group, applications}], ui_url, warning?}` from `/api/starters`. `trustable-ai/trureact` is **always the first starter**, so the form preselects it: moved to the front, or added when the index does not list it or cannot be loaded. `trustable-ai/truchat` is **not offered for now** (`mcpHiddenStarters`), and `app_create` refuses it: it streams its answers, which the MCP app view cannot show yet. The Trustant UI still offers it |
 | `ui://trustant/apps.html` | — | the view, with the bridge inlined and the same CSP `_meta` as the app view |
 
 The view (plain HTML/JS; `mcpview-bridge.js` does the `ui/*` handshake in inline mode, tool calls, `ui/message`, `ui/open-link` and size reports):
@@ -117,6 +117,34 @@ The view (plain HTML/JS; `mcpview-bridge.js` does the `ui/*` handshake in inline
 - the form follows `applist.html` ([1-applist.md](1-applist.md) "Adding an application"): the **New application** / **From a template** switch (hidden when the index has no applications), the starter radio list, the group tabs and application cards, the name with the same rule and messages, prefilled from the chosen starter or template and made unique;
 - "Lovable project repo" and "My Application Starter" are not offered: a link opens the Trustant UI for them;
 - after a create or a switch it sends `ui/message` to the agent ("I chose / created <name> … Continue working on it."). `missing_env` is shown and passed on: init fails naming the variables until they are set in the UI.
+
+## 3b. Delete and Git Push from the apps view (`mcppush.go`, issue #283)
+
+Every usable row of the apps view also has **Git Push** and **Delete**. All these tools are app-only: a delete is confirmed by the user in the view, and the GitHub token is typed there and never reaches the model.
+
+| Tool | Visible to | Does |
+|---|---|---|
+| `app_delete {name, next?}` | app | deletes the app **locally** (`DELETE /api/repo` in process: OpenWhisk user, bare repo, checkout, configuration); its GitHub repository and the published app are not touched. Returns `{deleted, current}` |
+| `push_state {name}` | app | `{name, repo, github: {available, authenticated, login}, job}`: `repo` is `apps.<name>.production.OPS_REPO` |
+| `github_token_set {token}` | app | `POST /api/github/token` ([github.md](github.md)); `{authenticated, login}`, or the sanitized error |
+| `app_push {name, repo, message?, create?}` | app | starts the `push` job (the publish job of §7a, polled with `publish_progress`): `POST /api/git/save {name, message}` when the app has a checkout (default message `Saved from MCP`; "nothing to save" is fine; a failure stops the job); with `create`, `POST /api/github/repos {repo}`, which creates the repository when it does not exist, **always private** ([github.md](github.md)); then `POST /api/publish/push {name, repo}`, which stores the repo; after a successful push the repository gets the topic `trustant` (a failure is a `warning:` line in the job output, the push stays done). An app never checked out is pushed as it is. No force push |
+
+| `github_repos` | app | `{available, authenticated, login, topic, repositories: [{name, visibility, default_branch}], warning?}`: of the 200 most recently updated repositories the connected account can see, **only those with the topic `trustant`**, i.e. the applications pushed with Trustant. To list a repository pushed before the topic existed, push it again or add the topic on GitHub |
+| `app_env_state {name}` | app | the variables the app declares in `.env.dist` and how each resolves (`GET /api/imports/<app>`, [19-import.md](19-import.md)): `{name, pending, variables: [{name, pattern, matches, source, suggested, pending, has_value}]}`. **No value is returned** |
+| `app_env_set {name, choices?, values?}` | app | `POST /api/imports/<app> {choices, values}`, as the launch popup does; for the current app init is then reset and started again. Returns the new state |
+
+**New application form.** Three modes: *New application* (starters, trureact first and preselected), *From a template* (when the catalog has any), and *My application*: load an application pushed to GitHub. That pane shows the GitHub account (or the token field of the Git Push panel, to log in), the account's Trustant applications to pick from (or a note on how a repository gets listed when there is none), and a free `org/repo` field for any other repository (a public one needs no login); Create calls `app_create {name, repo}`.
+
+**Required variables form.** When the app misses variables it cannot initialize (init fails naming them, §3). The view calls `app_env_state` for the current app when it loads, after **Use** and after a create, and when some are pending it shows them in a form: a pull-down of the matching shared variables (the suggested one preselected) for an import that matches the pool, a password field otherwise. *Save and initialize* calls `app_env_set`, which runs init again; *Later* closes the form, which comes back at the next load. The values are typed in the view only.
+
+**Delete: there is always an app.**
+
+- `app_delete` refuses when no other usable app (valid name) would remain; the view disables the button with "At least one application is required".
+- Deleting the **current** app needs `next`, another usable app: it is selected first (as `app_select`, so the old app's init, deploy login and MCP servers leave the checkout), then the delete runs. The view shows a required "use next" choice and keeps Delete disabled until one is picked.
+- It is refused while a publish or push job runs.
+- A delete from the web UI still falls back to `mcpapp` (§3).
+
+**Git Push panel.** Repository (`org/repo`, prefilled, required), with an unticked "Create the repository on GitHub if it does not exist. It is always created private." checkbox; the GitHub account ("Connected to GitHub as <login>"), or, when not logged in, a password field for a personal access token with the scopes it needs and a link to create one; Push logs in first when a token was typed, then starts the job and shows its message, output and error. After a delete or a push the view sends `ui/message` to the agent.
 
 ## 4. File tools
 

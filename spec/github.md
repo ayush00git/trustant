@@ -36,10 +36,31 @@ or API responses.
   stale terminal login state is reconciled to `connected` and cannot be
   returned alongside a valid authenticated status.
 - `POST /api/github/login/cancel`: cancels the active login process.
+- `POST /api/github/token {token}` (issue #283): logs in with a personal
+  access token, for surfaces without the device flow (the MCP apps view). The
+  token goes to `gh auth login --hostname github.com --git-protocol https
+  --with-token` on stdin, then the credential helper is set up as after a
+  device login. It answers the same body as `status`; 400 for a missing or
+  malformed token, 409 while a device login is connecting, 401 with a fixed
+  message when `gh` refuses it (a classic token needs `repo` and `read:org`; a
+  fine-grained one read/write access to Contents). The token is never logged
+  or returned, and `gh` output is discarded.
 - `POST /api/github/logout`: invokes managed `gh auth logout`, then removes
   only Trustant-owned GitHub state.
+- `POST /api/github/repos {repo}` (issue #283): requires authentication and
+  makes sure `org/repo` exists: when the account cannot see it, it runs
+  `gh repo create <repo> --private`. A repository Trustant creates is **always
+  private**; there is no option for another visibility, and an existing
+  repository is never changed. Answers `{created, name, visibility,
+  default_branch}`, or 502 with a fixed message when GitHub refuses.
+  A created repository gets the topic `trustant`
+  (`gh repo edit <repo> --add-topic trustant`, which keeps the other
+  topics). The topic marks a Trustant application: the MCP apps view sets it
+  again after every Git Push and lists only repositories carrying it
+  ([22-mcpserver.md](22-mcpserver.md) §3b). Failing to set it is never an
+  error of the create or of the push.
 - `GET /api/github/repos`: requires authentication and returns a bounded page
-  of `name`, `visibility`, and `default_branch`.
+  of `name`, `visibility`, `default_branch`, and `topics` when it has any.
 
 Login has a finite ten-minute deadline. Ordinary status and repository commands
 have finite deadlines. Raw `gh` output is not logged or returned. Login output
