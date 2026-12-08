@@ -449,13 +449,22 @@ URL="http://trustant.${IP}.nip.io:8910/"
 
 # Wait until air has built and the server is actually listening on :8910, then
 # print the URL LAST so it is not buried under air's build output.
+SERVER_UP=false
 for _ in $(seq 1 60); do
-    ss -ltn 2>/dev/null | grep -q ':8910 ' && break
+    if ss -ltn 2>/dev/null | grep -q ':8910 '; then SERVER_UP=true; break; fi
     sleep 1
 done
 echo ""
-echo "Trustant is running. open this URL in your browser:"
-echo "    $URL"
+if [[ "$SERVER_UP" == true ]]; then
+    echo "Trustant is running. open this URL in your browser:"
+    echo "    $URL"
+else
+    # air stays up after a failed build and rebuilds on the next .go change, so
+    # this is not fatal — but it must not be announced as running.
+    echo "Trustant is NOT running: nothing listens on :8910 after 60 seconds."
+    echo "Look for a build error above; air rebuilds when a .go file changes. Then open:"
+    echo "    $URL"
+fi
 # Started by start.sh / start.ps1 (TRUSTANT_FROM_START=1, issue #281) the rest of
 # the banner belongs to `trumcp --up` on the host: it checks and registers the
 # MCP server first, then prints how to interrupt and restart.

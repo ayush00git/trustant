@@ -115,7 +115,9 @@ host-reachable address, resolved in this order: the `current.ip` written by
 `start.sh` under `${XDG_CONFIG_HOME:-$HOME/.config}/trustant/` (on a native
 Linux host this is the LAN address, so the printed URL also works from another
 machine), then the lima0 address inside the VM, then 127.0.0.1;
-no deployment URL is printed. Started by `start.sh`/`start.ps1` with
+no deployment URL is printed. When nothing listens on :8910 after 60 seconds
+(a failed build: air stays up and rebuilds on the next change) it prints
+"Trustant is NOT running" with that hint instead of "Trustant is running". Started by `start.sh`/`start.ps1` with
 `TRUSTANT_FROM_START=1` it stops there: `trumcp --up` on the host prints the
 rest after checking and registering the MCP server (22-mcpserver.md).
 Otherwise, right after the URL it prints "Interrupt with ^C"

@@ -42,6 +42,7 @@ var (
 	upServersWait = 60 * time.Second // for the app's MCP servers
 	upPoll        = time.Second
 	upSettle      = 2 * time.Second // lets run.sh print its URL first
+	upQuiet       = 90 * time.Second // then say what it is waiting for
 )
 
 // coreTools must be listed by a working MCP entry point.
@@ -135,9 +136,14 @@ func upCheck(ctx context.Context, v *vm, say func(string, ...any)) (string, erro
 	}
 	// 1. Trustant listens and holds our token.
 	var err error
-	for end := time.Now().Add(upServerWait); ; {
+	start, told := time.Now(), false
+	for end := start.Add(upServerWait); ; {
 		if err = v.check(ctx); err == nil {
 			break
+		}
+		if !told && time.Since(start) > upQuiet {
+			told = true
+			say("Waiting for Trustant on port %d before registering the MCP server...", v.port)
 		}
 		if time.Now().After(end) || !sleep(upPoll) {
 			return "", err

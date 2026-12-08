@@ -48,7 +48,7 @@ The agents launch it over stdio on the host. It is pure Go (darwin, linux, windo
   - Codex: a marked block in `config.toml`, with a `.bak` backup.
   - `--clean` removes the entry.
 - **`--up`** (issue #281, `up.go`), run by `start.sh` / `start.ps1` in the background next to `run.sh`. With the agent flags it:
-  1. waits up to 5 minutes for Trustant to answer and hold the token, silently;
+  1. waits up to 5 minutes for Trustant to answer and hold the token; silent for 90 seconds, then it says once what it is waiting for;
   2. prints `Checking the MCP server...`, sends `POST /api/v1/init` and polls it until `ready` (10 minutes), printing each new state; so the current app is the last one used, or `mcpapp`, created and selected when missing (§3);
   3. connects to `/mcp`, waits up to 60 s for every proxied MCP server in `app_status` to be `ok`, and checks that the core tools (`app_status`, `app_save`, `files_list`, `files_read`, `files_write`) are listed; prints `✓ MCP server ready: app "<name>", <N> tools, MCP servers: …`;
   4. for each agent prints `<Agent> found - adding MCP server` and registers it (a failure is a warning);
