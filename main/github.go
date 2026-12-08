@@ -628,6 +628,68 @@ func handleGitHubLogout(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// loginManagedGitHubWithToken logs the managed account in with a personal
+// access token (issue #283), for surfaces where the device flow is not
+// available (the MCP apps view). The token goes to gh on stdin and is kept
+// only in the managed gh configuration: never logged, never returned.
+func loginManagedGitHubWithToken(ctx context.Context, token string) (githubAccountStatus, error) {
+	cmd, err := managedGitHubCommand(ctx, "auth", "login", "--hostname", managedGitHubHost, "--git-protocol", "https", "--with-token")
+	if err != nil {
+		return githubAccountStatus{}, err
+	}
+	cmd.Stdin = strings.NewReader(token + "\n")
+	if cmd.Run() != nil { // gh's output may echo details: not returned
+		return githubAccountStatus{}, errGitHubTokenRejected
+	}
+	if err := setupManagedGitHubCredentials(); err != nil {
+		return githubAccountStatus{}, err
+	}
+	status := getManagedGitHubStatus(ctx)
+	if !status.Authenticated {
+		return githubAccountStatus{}, errGitHubTokenRejected
+	}
+	managedGitHubLogin.reconcileAuthenticated()
+	return status, nil
+}
+
+var errGitHubTokenRejected = errors.New("GitHub rejected the token: use a classic token with the repo and read:org scopes, or a fine-grained token with read and write access to Contents")
+
+// handleGitHubToken is POST /api/github/token {token}.
+func handleGitHubToken(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeGitHubJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	token := strings.TrimSpace(req.Token)
+	if token == "" || len(token) > 512 || strings.ContainsAny(token, " \t\r\n") {
+		writeGitHubJSON(w, http.StatusBadRequest, map[string]string{"error": "A GitHub personal access token is required"})
+		return
+	}
+	if managedGitHubLogin.snapshot().State == "connecting" {
+		writeGitHubJSON(w, http.StatusConflict, map[string]string{"error": errGitHubLoginInProgress.Error()})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*managedGitHubCommandTimeout)
+	defer cancel()
+	status, err := loginManagedGitHubWithToken(ctx, token)
+	if errors.Is(err, errGitHubTokenRejected) {
+		writeGitHubJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+		return
+	}
+	if err != nil {
+		writeGitHubJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+		return
+	}
+	writeGitHubJSON(w, http.StatusOK, status)
+}
+
 func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)

@@ -122,6 +122,7 @@ func main() {
 	http.HandleFunc("/api/github/login", handleGitHubLogin)
 	http.HandleFunc("/api/github/login/cancel", handleGitHubLoginCancel)
 	http.HandleFunc("/api/github/logout", handleGitHubLogout)
+	http.HandleFunc("/api/github/token", handleGitHubToken)
 	http.HandleFunc("/api/github/repos", handleGitHubRepos)
 	http.HandleFunc("/api/publish/force-push", handlePublish)
 	http.HandleFunc("/api/sshkey", handleSSHKey)

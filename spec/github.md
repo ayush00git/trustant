@@ -36,6 +36,15 @@ or API responses.
   stale terminal login state is reconciled to `connected` and cannot be
   returned alongside a valid authenticated status.
 - `POST /api/github/login/cancel`: cancels the active login process.
+- `POST /api/github/token {token}` (issue #283): logs in with a personal
+  access token, for surfaces without the device flow (the MCP apps view). The
+  token goes to `gh auth login --hostname github.com --git-protocol https
+  --with-token` on stdin, then the credential helper is set up as after a
+  device login. It answers the same body as `status`; 400 for a missing or
+  malformed token, 409 while a device login is connecting, 401 with a fixed
+  message when `gh` refuses it (a classic token needs `repo` and `read:org`; a
+  fine-grained one read/write access to Contents). The token is never logged
+  or returned, and `gh` output is discarded.
 - `POST /api/github/logout`: invokes managed `gh auth logout`, then removes
   only Trustant-owned GitHub state.
 - `GET /api/github/repos`: requires authentication and returns a bounded page

@@ -351,6 +351,7 @@ func newTrustantMCPServer() *mcp.Server {
 	registerMCPAppTools(s)
 	registerMCPAppsTools(s)
 	registerMCPPublishTools(s)
+	registerMCPPushTools(s)
 	return s
 }
 

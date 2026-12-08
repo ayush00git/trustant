@@ -37,6 +37,11 @@
   .sub.err { color:var(--err); }
   .actions { display:flex; gap:8px; margin-top:12px; align-items:center; }
   a { color:var(--accent); cursor:pointer; }
+  button.danger { border-color:var(--err); color:var(--err); }
+  button.danger.primary { background:var(--err); color:#fff; }
+  .panel { border:1px solid var(--line); border-radius:9px; padding:12px; margin-top:12px; }
+  .panel select, .panel input { width:100%; box-sizing:border-box; }
+  pre.out { max-height:160px; overflow:auto; font-size:12px; background:#f6f7f9; border-radius:7px; padding:8px; white-space:pre-wrap; }
   .hidden { display:none !important; }
 </style>
 <!--TRUSTANT-BRIDGE-->
@@ -48,6 +53,43 @@
   <section id="listPane">
     <div id="apps" style="margin-top:12px"></div>
     <div class="actions"><button class="primary" id="newBtn">New application</button></div>
+  </section>
+
+  <section id="deletePane" class="panel hidden">
+    <h2 id="deleteTitle">Delete application</h2>
+    <div id="deleteText"></div>
+    <div id="deleteNextBox" class="hidden" style="margin-top:10px">
+      <div class="muted" style="margin-bottom:4px">It is the current app: choose the app to use next</div>
+      <select id="deleteNext"></select>
+    </div>
+    <div class="msg err hidden" id="deleteError"></div>
+    <div class="actions">
+      <button class="danger primary" id="deleteBtn">Delete</button>
+      <button id="deleteCancel">Cancel</button>
+    </div>
+  </section>
+
+  <section id="pushPane" class="panel hidden">
+    <h2 id="pushTitle">Git Push</h2>
+    <div class="muted">Commits all the changes, then pushes the application to its GitHub repository.</div>
+    <div style="margin-top:10px">
+      <div class="muted" style="margin-bottom:4px">GitHub repository</div>
+      <input type="text" id="pushRepo" autocomplete="off" spellcheck="false" placeholder="org/repo">
+    </div>
+    <div class="muted" id="pushAccount" style="margin-top:10px"></div>
+    <div id="pushTokenBox" class="hidden" style="margin-top:6px">
+      <div class="muted" style="margin-bottom:4px">GitHub personal access token</div>
+      <input type="password" id="pushToken" autocomplete="off" spellcheck="false" placeholder="ghp_… or github_pat_…">
+      <div class="muted" style="margin-top:4px">A classic token with the <b>repo</b> and <b>read:org</b> scopes, or a fine-grained token with read and write access to Contents.
+        <a id="tokenLink">Create a token on GitHub</a>. It is stored by Trustant only and is not shown to the AI.</div>
+    </div>
+    <div class="msg err hidden" id="pushError"></div>
+    <div class="actions">
+      <button class="primary" id="pushBtn">Push</button>
+      <button id="pushCancel">Close</button>
+      <span class="muted" id="pushing"></span>
+    </div>
+    <pre class="out hidden" id="pushOut"></pre>
   </section>
 
   <section id="formPane" class="hidden">
@@ -114,6 +156,7 @@
       row.innerHTML = '<div class="grow"><div class="name">' + esc(a.name) + '</div><div class="sub">' + esc(a.repo) +
         (a.production_url ? " · published at " + esc(a.production_url) : "") +
         (a.invalid ? '</div><div class="sub err">Cannot be used: ' + esc(a.invalid) : "") + "</div></div>";
+      var usable = apps.filter(function (x) { return !x.invalid; }).length;
       if (a.invalid) {
         var off = document.createElement("button"); off.textContent = "Use"; off.disabled = true; row.appendChild(off);
       } else if (a.current) {
@@ -122,6 +165,15 @@
         var b = document.createElement("button"); b.textContent = "Use";
         b.onclick = function () { useApp(a.name, b); };
         row.appendChild(b);
+      }
+      if (!a.invalid) {
+        var p = document.createElement("button"); p.textContent = "Git Push";
+        p.onclick = function () { openPush(a); };
+        row.appendChild(p);
+        var d = document.createElement("button"); d.textContent = "Delete"; d.className = "danger";
+        if (usable < 2) { d.disabled = true; d.title = "At least one application is required"; }
+        d.onclick = function () { openDelete(a); };
+        row.appendChild(d);
       }
       $("apps").appendChild(row);
     });
@@ -148,6 +200,103 @@
       .then(function () { busy = false; });
   }
 
+  // ---- Delete (local) ----
+  var deleting = null;
+  function paneError(id, msg) { $(id).textContent = msg || ""; show($(id), !!msg); }
+  function closePanels() { show($("deletePane"), false); show($("pushPane"), false); deleting = null; pushing = null; }
+
+  function openDelete(a) {
+    if (busy) return;
+    closePanels(); deleting = a; status(""); paneError("deleteError", "");
+    $("deleteTitle").textContent = "Delete " + a.name;
+    $("deleteText").textContent = "Delete " + a.name + " from this machine: its repository, its checkout and its local account are removed. " +
+      "Its GitHub repository and the published app are not touched.";
+    var sel = $("deleteNext"); sel.innerHTML = '<option value="">Choose…</option>';
+    apps.forEach(function (x) {
+      if (x.name === a.name || x.invalid) return;
+      var o = document.createElement("option"); o.value = x.name; o.textContent = x.name; sel.appendChild(o);
+    });
+    show($("deleteNextBox"), !!a.current);
+    $("deleteBtn").disabled = !!a.current;
+    show($("deletePane"), true);
+  }
+
+  function doDelete() {
+    if (busy || !deleting) return;
+    var a = deleting, args = { name: a.name };
+    if (a.current) {
+      args.next = $("deleteNext").value;
+      if (!args.next) return paneError("deleteError", "Choose the app to use next.");
+    }
+    busy = true; $("deleteBtn").disabled = true; paneError("deleteError", "");
+    TV.call("app_delete", args).then(function (r) {
+      var d = TV.data(r);
+      closePanels();
+      status(a.name + " was deleted." + (a.current ? " The current app is now " + d.current + "." : ""), "ok");
+      TV.say("I deleted the Trustant app " + a.name + " from this machine." +
+        (a.current ? " The current app is now " + d.current + ". Continue working on it." : ""));
+      return load();
+    }).catch(function (e) { paneError("deleteError", e.message); $("deleteBtn").disabled = false; })
+      .then(function () { busy = false; });
+  }
+
+  // ---- Git Push to GitHub ----
+  var pushing = null, needsToken = false;
+  function openPush(a) {
+    if (busy) return;
+    closePanels(); pushing = a; status(""); paneError("pushError", "");
+    $("pushTitle").textContent = "Git Push " + a.name;
+    $("pushRepo").value = ""; $("pushToken").value = ""; $("pushAccount").textContent = "Checking the GitHub login…";
+    show($("pushTokenBox"), false); show($("pushOut"), false); $("pushOut").textContent = ""; $("pushing").textContent = "";
+    $("pushBtn").disabled = true;
+    show($("pushPane"), true);
+    TV.call("push_state", { name: a.name }).then(function (r) {
+      var d = TV.data(r), gh = d.github || {};
+      if (pushing !== a) return;
+      $("pushRepo").value = d.repo || "";
+      needsToken = !gh.authenticated;
+      show($("pushTokenBox"), needsToken);
+      $("pushAccount").textContent = !gh.available ? "The GitHub CLI is not available in Trustant."
+        : gh.authenticated ? "Connected to GitHub as " + gh.login + "." : "Trustant is not logged in to GitHub.";
+      $("pushBtn").disabled = !gh.available;
+    }).catch(function (e) { $("pushAccount").textContent = ""; paneError("pushError", e.message); });
+  }
+
+  function pollPush(a) {
+    return TV.call("publish_progress", {}).then(function (r) {
+      var j = TV.data(r);
+      $("pushing").textContent = j.state === "running" ? (j.message || "Working…") : "";
+      if (j.output && j.output.length) { $("pushOut").textContent = j.output.join("\n"); show($("pushOut"), true); }
+      if (j.state === "running") return new Promise(function (ok) { setTimeout(ok, 1000); }).then(function () { return pollPush(a); });
+      if (j.state === "failed") throw new Error(j.error || "The push failed.");
+      return j;
+    });
+  }
+
+  function doPush() {
+    if (busy || !pushing) return;
+    var a = pushing, repo = $("pushRepo").value.trim(), token = $("pushToken").value.trim();
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return paneError("pushError", "Enter the repository as org/repo.");
+    if (needsToken && !token) return paneError("pushError", "Enter a GitHub personal access token.");
+    busy = true; $("pushBtn").disabled = true; paneError("pushError", "");
+    var login = needsToken
+      ? (function () { $("pushing").textContent = "Logging in to GitHub…";
+          return TV.call("github_token_set", { token: token }).then(function (r) {
+            needsToken = false; $("pushToken").value = ""; show($("pushTokenBox"), false);
+            $("pushAccount").textContent = "Connected to GitHub as " + TV.data(r).login + ".";
+          }); })()
+      : Promise.resolve();
+    login.then(function () {
+      $("pushing").textContent = "Starting…";
+      return TV.call("app_push", { name: a.name, repo: repo });
+    }).then(function () { return pollPush(a); }).then(function () {
+      status(a.name + " was pushed to github.com/" + repo + ".", "ok");
+      TV.say("I pushed the Trustant app " + a.name + " to the GitHub repository " + repo + ".");
+      return load();
+    }).catch(function (e) { paneError("pushError", e.message); })
+      .then(function () { busy = false; $("pushBtn").disabled = false; $("pushing").textContent = ""; });
+  }
+
   // ---- New application form ----
   function loadCatalog() {
     if (catalog) return Promise.resolve(catalog);
@@ -155,6 +304,7 @@
   }
 
   function openForm() {
+    closePanels();
     show($("listPane"), false); show($("formPane"), true); show($("cancelBtn"), apps.length > 0);
     formError(""); status(""); nameTouched = false; mode = "new";
     loadCatalog().then(function (c) {
@@ -250,6 +400,12 @@
       .then(function () { busy = false; $("createBtn").disabled = false; $("creating").textContent = ""; });
   }
 
+  $("deleteBtn").onclick = doDelete;
+  $("deleteCancel").onclick = closePanels;
+  $("deleteNext").onchange = function () { $("deleteBtn").disabled = !$("deleteNext").value; paneError("deleteError", ""); };
+  $("pushBtn").onclick = doPush;
+  $("pushCancel").onclick = closePanels;
+  $("tokenLink").onclick = function () { TV.open("https://github.com/settings/tokens/new?scopes=repo,read:org&description=Trustant"); };
   $("newBtn").onclick = openForm;
   $("cancelBtn").onclick = closeForm;
   $("createBtn").onclick = create;

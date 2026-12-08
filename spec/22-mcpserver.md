@@ -2,7 +2,7 @@
 
 An external agent (Claude Code, Claude Desktop, Codex) builds **one OpenServerless app at a time, the current app**, through an MCP server in Trustant. The user chooses it, or creates it from a starter or a template, in an MCP App view (§3a), and publishes it from another view (§7a). The agent is the coding assistant, so Trustant starts **no TruACP, no Pi and no Vite dev server** for it. It writes files. Every function it writes is deployed on its own. The frontend is bundled into one HTML page and shown inside the agent as an **MCP App**, with `fetch` turned into tool calls.
 
-Issues #266 and #268. Code: `main/mcpapps.go` (current app, app list view), `main/mcppublish.go` (publish view), `main/mcpview-*.html` + `mcpview-bridge.js`, `main/mcpserver.go` (endpoint, token, file and lifecycle tools, resources), `main/mcpinit.go`, `main/mcpdeploy.go`, `main/mcpapp.go` (+ `mcpapp-shim.js`, `mcpapp-vite.config.mjs`), `main/mcpproxy*.go`, `cmd/trumcp/`, `util/trumcp-build.sh`, `start.sh` (`ensure_mcp`), `start.ps1` (`Register-Mcp`), `util/mcptest.sh`. Issue #277 replaced `mcp.sh` with the start-time registration.
+Issues #266, #268 and #283. Code: `main/mcpapps.go` (current app, app list view), `main/mcppush.go` (delete and Git Push from that view), `main/mcppublish.go` (publish view), `main/mcpview-*.html` + `mcpview-bridge.js`, `main/mcpserver.go` (endpoint, token, file and lifecycle tools, resources), `main/mcpinit.go`, `main/mcpdeploy.go`, `main/mcpapp.go` (+ `mcpapp-shim.js`, `mcpapp-vite.config.mjs`), `main/mcpproxy*.go`, `cmd/trumcp/`, `util/trumcp-build.sh`, `start.sh` (`ensure_mcp`), `start.ps1` (`Register-Mcp`), `util/mcptest.sh`. Issue #277 replaced `mcp.sh` with the start-time registration.
 
 ## 1. Transport and token
 
@@ -117,6 +117,26 @@ The view (plain HTML/JS; `mcpview-bridge.js` does the `ui/*` handshake in inline
 - the form follows `applist.html` ([1-applist.md](1-applist.md) "Adding an application"): the **New application** / **From a template** switch (hidden when the index has no applications), the starter radio list, the group tabs and application cards, the name with the same rule and messages, prefilled from the chosen starter or template and made unique;
 - "Lovable project repo" and "My Application Starter" are not offered: a link opens the Trustant UI for them;
 - after a create or a switch it sends `ui/message` to the agent ("I chose / created <name> … Continue working on it."). `missing_env` is shown and passed on: init fails naming the variables until they are set in the UI.
+
+## 3b. Delete and Git Push from the apps view (`mcppush.go`, issue #283)
+
+Every usable row of the apps view also has **Git Push** and **Delete**. All four tools are app-only: a delete is confirmed by the user in the view, and the GitHub token is typed there and never reaches the model.
+
+| Tool | Visible to | Does |
+|---|---|---|
+| `app_delete {name, next?}` | app | deletes the app **locally** (`DELETE /api/repo` in process: OpenWhisk user, bare repo, checkout, configuration); its GitHub repository and the published app are not touched. Returns `{deleted, current}` |
+| `push_state {name}` | app | `{name, repo, github: {available, authenticated, login}, job}`: `repo` is `apps.<name>.production.OPS_REPO` |
+| `github_token_set {token}` | app | `POST /api/github/token` ([github.md](github.md)); `{authenticated, login}`, or the sanitized error |
+| `app_push {name, repo, message?}` | app | starts the `push` job (the publish job of §7a, polled with `publish_progress`): `POST /api/git/save {name, message}` when the app has a checkout (default message `Saved from MCP`; "nothing to save" is fine; a failure stops the job), then `POST /api/publish/push {name, repo}`, which stores the repo. An app never checked out is pushed as it is. No force push |
+
+**Delete: there is always an app.**
+
+- `app_delete` refuses when no other usable app (valid name) would remain; the view disables the button with "At least one application is required".
+- Deleting the **current** app needs `next`, another usable app: it is selected first (as `app_select`, so the old app's init, deploy login and MCP servers leave the checkout), then the delete runs. The view shows a required "use next" choice and keeps Delete disabled until one is picked.
+- It is refused while a publish or push job runs.
+- A delete from the web UI still falls back to `mcpapp` (§3).
+
+**Git Push panel.** Repository (`org/repo`, prefilled, required); the GitHub account ("Connected to GitHub as <login>"), or, when not logged in, a password field for a personal access token with the scopes it needs and a link to create one; Push logs in first when a token was typed, then starts the job and shows its message, output and error. After a delete or a push the view sends `ui/message` to the agent.
 
 ## 4. File tools
 
