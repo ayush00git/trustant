@@ -478,7 +478,7 @@ You can click the button `edit` to open an app
 
 ## Revert
 
-The Revert action is part of the **Utils** pulldown in the application screen (`app.html`). See "Utils Pulldown" and "Revert" in [3-app.md](3-app.md) for the full behavior.
+The Revert action is part of the **Changes** menu on the right rail of the application screen (`app.html`). See "Changes" and "Revert" in [3-app.md](3-app.md) for the full behavior.
 
 # Git Push
 

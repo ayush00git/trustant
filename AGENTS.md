@@ -210,7 +210,7 @@ Plain HTML + Tailwind (via [web/tailwind.js](main/web/tailwind.js)) — **no bui
 Pages talk to the backend only through `/api/*` JSON endpoints.
 
 [web/js/tutorial.js](main/web/js/tutorial.js) ([spec/16-tutorial.md](spec/16-tutorial.md)) adds the
-spotlight tutorials started from the Tutorial pulldown in `app.html`; `applist.html` loads it too
+spotlight tutorials started from the Tutorial menu on the left rail of `app.html`; `applist.html` loads it too
 because the Commit and Push tutorial resumes there. Steps that point inside the TruACP iframe are
 served by the tour bridge in the `acp` submodule ([acp/web/tour-bridge.ts](main/acp/web/tour-bridge.ts)), which reports
 `data-tour` rects and notebook state across the origin boundary.
