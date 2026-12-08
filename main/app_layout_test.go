@@ -78,4 +78,19 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 			t.Errorf("PANELS lacks the %s browser", b)
 		}
 	}
+	// Browser panels are hosted by viewhost.js, in a sandbox without
+	// allow-same-origin.
+	if !strings.Contains(src, `<script src="js/viewhost.js"></script>`) {
+		t.Error("app.html must load js/viewhost.js")
+	}
+	host, err := os.ReadFile("web/js/viewhost.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(host), "allow-same-origin") && !strings.Contains(string(host), "Never allow-same-origin") {
+		t.Error("the browser views must not run same-origin")
+	}
+	if !strings.Contains(string(host), "'allow-scripts allow-forms allow-popups allow-downloads'") {
+		t.Error("viewhost.js sandbox changed")
+	}
 }

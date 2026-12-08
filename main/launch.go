@@ -2143,6 +2143,11 @@ func generateLaunchProjectFiles(workbenchPath string) (*opsConfig, error) {
 		log.Printf("Failed to load post-login service configuration: %s", err)
 		return nil, fmt.Errorf("%w: %s", errServiceConfig, err)
 	}
+	// The data browsers read this app's own copy: the global file is rewritten
+	// by every other app's login (spec/23-browsers.md).
+	if err := saveBrowseServices(filepath.Base(workbenchPath), serviceConfig); err != nil {
+		log.Printf("Warning: failed to save the browser service snapshot: %s", err)
+	}
 
 	// Generate the project assets consumed by Pi: standard .mcp.json,
 	// AGENTS.md, the OpenServerless contract, and local checkers.

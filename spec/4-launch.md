@@ -289,6 +289,12 @@ editable `.env`; if an action wrapper needs `MONGODB_URI`, Trustant derives it
 from the post-login config and passes it only to the launch/deploy process
 environment.
 
+In the same step, `generateLaunchProjectFiles` saves the app's service bindings
+to `~/.config/trustant/runtime/<app>/services.json` (mode `0600`): the data
+browsers read this per-app snapshot, because `~/.ops/config.json` is rewritten by
+every app's login. A failure to save is logged and does not stop the launch. See
+[23-browsers.md](23-browsers.md).
+
 ## generate the per-app project assets
 
 The generation must happen AFTER `ops ide login` (which refreshes

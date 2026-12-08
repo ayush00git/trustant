@@ -1,0 +1,120 @@
+/*
+ * Copyright 2025-2026 Nuvolaris Inc
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/*
+ * The workbench as a minimal MCP Apps host (spec/23-browsers.md).
+ *
+ * A browser panel is the same single-file view the /mcp server serves as
+ * ui://trustant/<name>.html. Here it runs in a sandboxed iframe with no
+ * allow-same-origin, so it has an opaque origin: it cannot read this page,
+ * its cookies or the session, and it talks to us only through postMessage,
+ * speaking the MCP Apps ui/* JSON-RPC of mcpview-bridge.js. We answer the
+ * handshake and relay tools/call to POST /api/browse/call, which runs the same
+ * Go handlers as the MCP tools. trustant-auth.js adds the CSRF header to that
+ * fetch, as for every other /api call of this page.
+ *
+ * window.TrustantViewHost.mount(container, browserId)
+ */
+(function () {
+    'use strict';
+
+    const PROTOCOL = '2026-01-26';
+
+    function cookie(name) {
+        const m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+        return m ? decodeURIComponent(m[1]) : '';
+    }
+
+    async function callTool(params) {
+        const p = params || {};
+        const resp = await fetch('/api/browse/call', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ app: cookie('NAME'), name: p.name, arguments: p.arguments || {} })
+        });
+        let data = null;
+        try { data = await resp.json(); } catch (e) { data = null; }
+        if (!resp.ok) throw new Error((data && data.error) || ('HTTP ' + resp.status));
+        return data;
+    }
+
+    function mount(container, browserId) {
+        const frame = document.createElement('iframe');
+        // allow-downloads: the bucket views save files; allow-popups: open
+        // links. Never allow-same-origin — that would hand the view this page.
+        frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-downloads');
+        frame.setAttribute('title', browserId + ' browser');
+        frame.src = '/api/browse/view/' + encodeURIComponent(browserId);
+        frame.style.cssText = 'border:0;width:100%;height:100%;display:block;background:#fff';
+        container.appendChild(frame);
+
+        function post(msg) {
+            if (frame.contentWindow) frame.contentWindow.postMessage(msg, '*');
+        }
+        function reply(id, result) { post({ jsonrpc: '2.0', id: id, result: result }); }
+        function fail(id, code, message) { post({ jsonrpc: '2.0', id: id, error: { code: code, message: message } }); }
+
+        function onMessage(ev) {
+            // The panel was closed: stop listening.
+            if (!frame.isConnected) {
+                window.removeEventListener('message', onMessage);
+                return;
+            }
+            if (ev.source !== frame.contentWindow) return;
+            const m = ev.data;
+            if (!m || m.jsonrpc !== '2.0' || typeof m.method !== 'string') return;
+            const hasId = m.id !== undefined && m.id !== null;
+
+            switch (m.method) {
+            case 'ui/initialize':
+                reply(m.id, {
+                    protocolVersion: PROTOCOL,
+                    hostInfo: { name: 'trustant-workbench', version: '1' },
+                    hostCapabilities: { openLinks: {}, serverTools: {} },
+                    hostContext: { displayMode: 'inline', availableDisplayModes: ['inline'] }
+                });
+                break;
+            case 'tools/call':
+                callTool(m.params).then(
+                    (result) => reply(m.id, result),
+                    (err) => fail(m.id, -32603, err.message || String(err))
+                );
+                break;
+            case 'ui/open-link': {
+                const url = m.params && m.params.url;
+                if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+                    window.open(url, '_blank', 'noopener');
+                    reply(m.id, {});
+                } else {
+                    fail(m.id, -32602, 'only http(s) links can be opened');
+                }
+                break;
+            }
+            default:
+                // Notifications (initialized, size-changed) need no answer: the
+                // panel gives the view its full size. Requests we do not
+                // support (ui/message has no chat to go to here) are refused,
+                // which the bridge handles.
+                if (hasId) fail(m.id, -32601, 'not supported in the workbench: ' + m.method);
+            }
+        }
+        window.addEventListener('message', onMessage);
+        return frame;
+    }
+
+    window.TrustantViewHost = { mount: mount };
+})();
