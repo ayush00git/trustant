@@ -252,7 +252,7 @@ func TestHealthErrors(t *testing.T) {
 	v.dir = t.TempDir()
 	expect("missing", v, "never started")
 	v.goos = "windows"
-	if ip, err := v.ip(); ip != "127.0.0.1" || err != nil {
+	if ip, err := v.ip(); ip != "localhost" || err != nil {
 		t.Errorf("windows fallback: %s %v", ip, err)
 	}
 	v = testVM(t, 1)
@@ -680,7 +680,7 @@ func TestUp(t *testing.T) {
 	}
 	for _, want := range []string{`MCP server ready: app "shop"`, "MCP servers: postgres, s3", "Claude Code found - adding MCP server",
 		"Codex found - adding MCP server", "Codex: broken", "Please ask your agent to list Trustant apps",
-		"MCP server for Claude Code, Claude Desktop are available\r\n", "Interrupt with ^C", "Restart with ./start.sh"} {
+		"MCP server for Claude Code, Claude Desktop are available\r\n", "Interrupt with ^C", "Restart with " + restartCommand()} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in\n%s", want, out)
 		}

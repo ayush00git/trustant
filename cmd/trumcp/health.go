@@ -84,8 +84,12 @@ func (v *vm) ip() (string, error) {
 	path := filepath.Join(v.dir, "current.ip")
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		if v.goos == "windows" { // start.ps1: current.ip is inside WSL, which forwards localhost
-			return "127.0.0.1", nil
+		if v.goos == "windows" {
+			// start.ps1: current.ip is inside WSL, which forwards localhost. The
+			// name, not 127.0.0.1: Trustant listens on the IPv6 wildcard, so the
+			// relay (wslrelay.exe) binds only [::1]:port on Windows, and the dialer
+			// tries both ::1 and 127.0.0.1 for "localhost" (also mirrored networking).
+			return "localhost", nil
 		}
 		return "", &unavailable{msg: fmt.Sprintf("Trustant is not installed or its VM was never started (%s is missing): start Trustant first", path)}
 	}
