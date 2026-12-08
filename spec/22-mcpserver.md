@@ -20,7 +20,7 @@ Issues #266 and #268. Code: `main/mcpapps.go` (current app, app list view), `mai
 
 The agents launch it over stdio on the host. It is pure Go (darwin, linux, windows), and its only direct dependency is `go-sdk`, at the version pinned in `main/go.mod` (a test checks this).
 
-`trumcp [--port N] [-c|--claude-code] [-d|--claude-desktop] [-x|--codex] [--all] [--clean]`
+`trumcp [--port N] [-c|--claude-code] [-d|--claude-desktop] [-x|--codex] [--all] [--clean] [--up]`
 
 - **Port and logging.** `--port` defaults to 80 (production); development uses 8910. stdout carries the protocol only; logs go to stderr. Started from a terminal, it prints its usage.
 - **Finding Trustant.**
@@ -47,14 +47,22 @@ The agents launch it over stdio on the host. It is pure Go (darwin, linux, windo
   - Claude Desktop: `mcpServers.trustant` in its config, with a `.bak` backup; invalid JSON is left untouched.
   - Codex: a marked block in `config.toml`, with a `.bak` backup.
   - `--clean` removes the entry.
-- **Installed by `start.sh` / `start.ps1`** (issue #277; there is no `mcp.sh`). Just before the final step (`run.sh`, VS Code, or none with `-n`), on every start:
+- **`--up`** (issue #281, `up.go`), run by `start.sh` / `start.ps1` in the background next to `run.sh`. With the agent flags it:
+  1. waits up to 5 minutes for Trustant to answer and hold the token, silently;
+  2. prints `Checking the MCP server...`, sends `POST /api/v1/init` and polls it until `ready` (10 minutes), printing each new state; so the current app is the last one used, or `mcpapp`, created and selected when missing (§3);
+  3. connects to `/mcp`, waits up to 60 s for every proxied MCP server in `app_status` to be `ok`, and checks that the core tools (`app_status`, `app_save`, `files_list`, `files_read`, `files_write`) are listed; prints `✓ MCP server ready: app "<name>", <N> tools, MCP servers: …`;
+  4. for each agent prints `<Agent> found - adding MCP server` and registers it (a failure is a warning);
+  5. prints `Please ask your agent to list Trustant apps`, `MCP server for <agents> are available`, `Interrupt with ^C`, `Restart with ./start.sh` (`.\start.ps1` on Windows).
+  - A failed check prints `✗ MCP server check failed: <why>` and `MCP server not registered`, then the last two lines, and registers nothing. Exit code 0 only when at least one agent was registered; 130 when interrupted.
+  - Lines end in `\r\n`: on macOS the terminal is in raw mode while `limactl shell` runs `run.sh`.
+- **Installed by `start.sh` / `start.ps1`** (issues #277 and #281; there is no `mcp.sh`). Just before the final step (`run.sh`, VS Code, or none with `-n`), on every start:
   - **Detect** the agents on the host, where they run: Claude Code (`claude` on PATH), Claude Desktop (macOS `/Applications/Claude.app` or `~/Library/Application Support/Claude`; Linux `$XDG_CONFIG_HOME/Claude`; Windows `%APPDATA%\Claude` or `%LOCALAPPDATA%\AnthropicClaude`), Codex (`codex` on PATH or `$CODEX_HOME`/`~/.codex`). None found: a warning, nothing registered.
   - **Build in the VM, never with a host Go.** `util/trumcp-build.sh GOOS GOARCH` runs inside the Lima VM (`GOOS=darwin`) or the WSL distro (`GOOS=windows`), loads the toolchain `setup.sh` installed, and writes `dist/trumcp-<goos>-<goarch>[.exe]` on the shared mount (`CGO_ENABLED=0`). Native Linux has no VM and runs it directly. The host copies it to `~/.local/bin/trumcp` (Windows: `%USERPROFILE%\.local\bin\trumcp.exe`).
-  - **Register** each detected agent with `trumcp -c|-d|-x --port 8910` (the dev server). No reachability check: registration works without a running server.
-  - **Notify**: `MCP server "trustant" registered in: <agents>`, then `restart <agents> to see it`, and how to remove it.
+  - **Default start (run.sh follows): register after the server is up, remove at shutdown.** Nothing is registered yet. `trumcp --up <flags> --port 8910` is started in the background on the host (`mcp_up`; `Start-Process` in `start.ps1`) and `run.sh` in the foreground with `TRUSTANT_FROM_START=1`, so `run.sh` prints the URL and `--up` the rest. When `run.sh` ends, Ctrl-C included (`mcp_down`, also on the `INT`/`TERM` trap; `finally` in `start.ps1`), a `--up` still running is killed, `trumcp --clean <flags>` deregisters, and `MCP server removed from <agents>` is printed when `--up` had registered (exit 0). A killed terminal leaves the registration; the next start registers again.
+  - **`-n` / `-v` (no run.sh): register at once and keep.** `trumcp -c|-d|-x --port 8910` for each detected agent, with no reachability check; then `MCP server "trustant" registered in: <agents>`, `restart <agents> to see it`, and how to remove it.
   - **Remove**: `./start.sh -c` (`.\start.ps1 -c`) runs `trumcp --clean` (all agents) and deletes the binary.
   - Every failure is a warning; start goes on.
-  - On Windows `start.ps1` runs `start.sh` with `TRUSTANT_SKIP_MCP=1` (the WSL agents are not the user's) and registers the Windows agents itself. trumcp there reaches the dev server on `127.0.0.1:8910` through WSL localhost forwarding (its default when `current.ip` is absent).
+  - On Windows `start.ps1` runs `start.sh -n` with `TRUSTANT_SKIP_MCP=1` (the WSL agents are not the user's) and registers the Windows agents itself. trumcp there reaches the dev server on `127.0.0.1:8910` through WSL localhost forwarding (its default when `current.ip` is absent).
 - **`util/mcptest.sh`** (host, `--port 8910`):
   - With no arguments it runs the pinned MCP Inspector on `go run .`.
   - `-k` stops a running test.

@@ -16,8 +16,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -47,6 +49,8 @@ type fake struct {
 	calls  atomic.Int32
 	starts atomic.Int32
 	noAuto bool
+	init   atomic.Pointer[string] // GET/POST /api/v1/init body; initializing when nil
+	status atomic.Pointer[string] // app_status text; the tool is absent when nil
 	mcps   atomic.Pointer[http.Handler]
 	ln     net.Listener
 	srv    atomic.Pointer[mcp.Server]
@@ -90,6 +94,13 @@ func (f *fake) newMCP() {
 	s.AddPrompt(&mcp.Prompt{Name: "p"}, func(context.Context, *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 		return &mcp.GetPromptResult{Description: "prompt"}, nil
 	})
+	if st := f.status.Load(); st != nil {
+		for _, name := range coreTools {
+			s.AddTool(&mcp.Tool{Name: name, InputSchema: schema}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: *f.status.Load()}}}, nil
+			})
+		}
+	}
 	var h http.Handler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s },
 		&mcp.StreamableHTTPOptions{DisableLocalhostProtection: true})
 	f.mcps.Store(&h)
@@ -130,6 +141,10 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if r.Method == "POST" {
 			f.starts.Add(1)
+		}
+		if body := f.init.Load(); body != nil {
+			w.Write([]byte(*body))
+			return
 		}
 		w.Write([]byte(`{"state":"initializing"}`))
 	case r.URL.Path == "/mcp":
@@ -625,5 +640,83 @@ func TestBridgeAppView(t *testing.T) {
 		case <-deadline:
 			t.Fatal("resources/updated not relayed")
 		}
+	}
+}
+
+func TestUp(t *testing.T) {
+	for name, d := range map[string]*time.Duration{"server": &upServerWait, "init": &upInitWait, "servers": &upServersWait, "poll": &upPoll, "settle": &upSettle} {
+		old := *d
+		t.Cleanup(func() { *d = old })
+		*d = 300 * time.Millisecond
+		if name == "poll" || name == "settle" {
+			*d = 5 * time.Millisecond
+		}
+	}
+	str := func(s string) *string { return &s }
+	run := func(f *fake, v *vm, o options) (int, string, []string) {
+		if f != nil {
+			f.newMCP()
+		}
+		var out bytes.Buffer
+		var reg []string
+		code := up(context.Background(), o, v, &out, func(o options) error {
+			if o.code {
+				return errors.New("Codex: broken")
+			}
+			reg = append(reg, fmt.Sprintf("%v%v:%d", o.claude, o.desktop, o.port))
+			return nil
+		})
+		return code, out.String(), reg
+	}
+	ready, okStatus := `{"state":"ready","app":"shop"}`, `{"app":"shop","mcp_servers":{"postgres":"ok (3 tools)","s3":"ok (1 tools)"}}`
+	all := options{claude: true, desktop: true, code: true, port: 8910}
+
+	f, v := startFake(t)
+	f.init.Store(str(ready))
+	f.status.Store(str(okStatus))
+	code, out, reg := run(f, v, all)
+	if code != 0 || len(reg) != 2 || reg[0] != "truefalse:8910" || reg[1] != "falsetrue:8910" {
+		t.Fatalf("code=%d reg=%v\n%s", code, reg, out)
+	}
+	for _, want := range []string{`MCP server ready: app "shop"`, "MCP servers: postgres, s3", "Claude Code found - adding MCP server",
+		"Codex found - adding MCP server", "Codex: broken", "Please ask your agent to list Trustant apps",
+		"MCP server for Claude Code, Claude Desktop are available\r\n", "Interrupt with ^C", "Restart with ./start.sh"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+	if f.starts.Load() != 1 {
+		t.Errorf("%d init POSTs, want 1", f.starts.Load())
+	}
+
+	// Nothing is registered when the check fails; the closing lines still come.
+	for name, c := range map[string]struct{ init, status *string }{
+		"init failed":  {str(`{"state":"failed","app":"shop","error":"OPENAI_KEY is not set"}`), str(okStatus)},
+		"init slow":    {nil, str(okStatus)},
+		"server down":  {str(ready), str(`{"app":"shop","mcp_servers":{"postgres":"exited"}}`)},
+		"tool missing": {str(ready), nil},
+	} {
+		f.init.Store(c.init)
+		f.status.Store(c.status)
+		code, out, reg := run(f, v, all)
+		if code != 1 || len(reg) != 0 || !strings.Contains(out, "MCP server check failed") || !strings.Contains(out, "Interrupt with ^C") {
+			t.Errorf("%s: code=%d reg=%v\n%s", name, code, reg, out)
+		}
+	}
+	if code, out, reg := run(nil, testVM(t, 1), all); code != 1 || len(reg) != 0 || !strings.Contains(out, "check failed") {
+		t.Errorf("unreachable: code=%d\n%s", code, out)
+	}
+	f.init.Store(str(ready))
+	f.status.Store(str(okStatus))
+	if code, out, _ := run(f, v, options{port: 8910}); code != 1 || !strings.Contains(out, "MCP server ready") || !strings.Contains(out, "not registered: no agent") {
+		t.Errorf("no agent: code=%d\n%s", code, out)
+	}
+
+	o, err := parseArgs([]string{"--up", "-c"}, io.Discard)
+	if err != nil || !o.up || o.registering() {
+		t.Errorf("--up: %+v %v", o, err)
+	}
+	if _, err := parseArgs([]string{"--up", "--clean"}, io.Discard); err == nil {
+		t.Error("--up --clean accepted")
 	}
 }

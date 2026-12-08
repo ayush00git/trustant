@@ -160,8 +160,11 @@ if ($Help) {
 Usage: .\start.ps1 [options]
 
   (none)            create the WSL distro if needed, run ./start.sh in it,
-                    register the MCP server in the agents found, then ./run.sh
-  -n, -NoRun        same, but finish without ./run.sh and without VS Code
+                    ./run.sh, then check the MCP server and register it in
+                    the agents found; Ctrl-C stops the dev server and removes
+                    the MCP server from the agents
+  -n, -NoRun        provision and register the MCP server (kept until -c), but
+                    finish without ./run.sh and without VS Code
   -v, -VSCode       same, but open VS Code on the mount instead of ./run.sh
   -NoStart          provision the distro only, do not run ./start.sh
   -s, -Stop         terminate the distro, keeping it (re-run to restart)
@@ -549,11 +552,10 @@ function Show-NextSteps {
 }
 
 # --- final step: ./run.sh (default), VS Code (-v), or neither (-n) ------------
-# The Windows counterpart of start.sh's finish block. start.sh cannot take this
-# step itself: its native-Linux path - the one WSL takes - deliberately disables
-# both ("if $NATIVE_LINUX; then OPEN_VSCODE=0; RUN_APP=0; fi"), because on a
-# native host it has no VM to shell into. So the choice is made here instead,
-# and start.sh stays Windows-unaware.
+# The Windows counterpart of start.sh's finish block. start.sh is run with -n,
+# so its native-Linux path - the one WSL takes - stops before run.sh: the agents
+# and trumcp live on the Windows side, so the step is taken here instead, and
+# start.sh stays Windows-unaware.
 
 # Opens VS Code on the mounted worktree over the WSL remote authority. There is
 # no Remote-SSH hop as there is on macOS: the sources are on the Windows
@@ -592,7 +594,8 @@ Write-Warn 'both are cached in dist\ on this drive - later runs reuse them and d
 # TRUSTANT_SKIP_MCP: the agents to register trumcp in are on the Windows side,
 # so start.sh (Windows-unaware) must not register the ones inside WSL;
 # Register-Mcp below does it for Windows.
-& wsl.exe -d $Distro -u $User --cd $RepoWsl -- env TRUSTANT_SKIP_MCP=1 bash ./start.sh
+# -n: the final step (run.sh, VS Code or neither) is taken below, not by start.sh.
+& wsl.exe -d $Distro -u $User --cd $RepoWsl -- env TRUSTANT_SKIP_MCP=1 bash ./start.sh -n
 $startExit = $LASTEXITCODE
 if ($startExit -ne 0) {
     Restore-Console
@@ -605,6 +608,14 @@ if ($startExit -ne 0) {
 # Windows needs no Go. It reaches the dev server on 127.0.0.1:8910 through WSL's
 # localhost forwarding (trumcp's Windows default when current.ip is absent).
 # Never fatal: a failure is a warning. See spec/22-mcpserver.md.
+#
+# When run.sh follows (the default, issue #281) this only builds and installs:
+# `trumcp --up` registers once the server is up and the registration is removed
+# when run.sh ends (see the final step). With -v/-n nothing owns that lifetime,
+# so the registration is done here and stays until .\start.ps1 -c.
+$script:McpBin = $null
+$script:McpFlags = @()
+$script:McpNames = ''
 function Register-Mcp {
     $flags = @(); $names = @()
     $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
@@ -632,6 +643,12 @@ function Register-Mcp {
         Copy-Item -Force $built $bin
     } catch {
         Write-Warn "could not install ${bin}: MCP server not registered"
+        return
+    }
+    if (-not ($VSCode -or $NoRun)) {
+        $script:McpBin = $bin
+        $script:McpFlags = $flags
+        $script:McpNames = $names -join ', '
         return
     }
     $done = @()
@@ -669,8 +686,31 @@ if ($NoRun) {
 # run.sh takes none.
 Write-Step "Running ./run.sh in '$Distro' as '$User'"
 Write-Host 'Press Control-C to stop. Use .\start.ps1 to start again.'
-& wsl.exe -d $Distro -u $User --cd $RepoWsl -- bash ./run.sh
-$runExit = $LASTEXITCODE
+# `trumcp --up` runs next to it, on Windows: it waits for the server, checks the
+# MCP entry point and the current app, registers the agents and prints the
+# closing lines, which is why run.sh is told (TRUSTANT_FROM_START=1) to print
+# the URL only. The finally block also runs on Ctrl-C: the server the agents
+# were pointed at is gone, so the registration is removed.
+$up = $null
+$fromStart = '0'
+if ($script:McpBin) {
+    $up = Start-Process -FilePath $script:McpBin -ArgumentList (@('--up') + $script:McpFlags + @('--port', '8910')) -NoNewWindow -PassThru
+    $null = $up.Handle   # without it ExitCode stays empty after the exit
+    $fromStart = '1'
+}
+$runExit = 0
+try {
+    & wsl.exe -d $Distro -u $User --cd $RepoWsl -- env "TRUSTANT_FROM_START=$fromStart" bash ./run.sh
+    $runExit = $LASTEXITCODE
+} finally {
+    if ($up) {
+        $registered = $up.HasExited -and ($up.ExitCode -eq 0)
+        if (-not $up.HasExited) { try { $up.Kill() } catch { } }
+        $cleanFlags = $script:McpFlags
+        & $script:McpBin --clean @cleanFlags *> $null
+        if ($registered) { Write-Ok "MCP server removed from $($script:McpNames)" }
+    }
+}
 
 Show-NextSteps 'Trustant development environment ready'
 Restore-Console

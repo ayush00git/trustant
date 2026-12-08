@@ -413,12 +413,17 @@ done
 echo ""
 echo "Trustant is running. open this URL in your browser:"
 echo "    $URL"
-echo "Interrupt with ^C"
-# WSL is restarted from PowerShell; Lima and native Ubuntu from start.sh.
-if [[ -n "${WSL_DISTRO_NAME:-}" ]] || grep -qi microsoft /proc/version 2>/dev/null; then
-    echo "Use .\\start.ps1 to restart"
-else
-    echo "Use ./start.sh to restart"
+# Started by start.sh / start.ps1 (TRUSTANT_FROM_START=1, issue #281) the rest of
+# the banner belongs to `trumcp --up` on the host: it checks and registers the
+# MCP server first, then prints how to interrupt and restart.
+if [[ "${TRUSTANT_FROM_START:-}" != 1 ]]; then
+    echo "Interrupt with ^C"
+    # WSL is restarted from PowerShell; Lima and native Ubuntu from start.sh.
+    if [[ -n "${WSL_DISTRO_NAME:-}" ]] || grep -qi microsoft /proc/version 2>/dev/null; then
+        echo "Use .\\start.ps1 to restart"
+    else
+        echo "Use ./start.sh to restart"
+    fi
 fi
 echo ""
 

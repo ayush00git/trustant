@@ -87,9 +87,11 @@ usage() {
   cat <<USAGE
 Usage: ./start.sh [-h | -n | -v | -s | -k | -c]
 
-  (none)  provision (or start) the dev environment, register the MCP server in
-          the agents found, then run ./run.sh (Ctrl-C stops the dev server)
-  -n      same, but finish without ./run.sh and without VS Code
+  (none)  provision (or start) the dev environment, run ./run.sh, then check the
+          MCP server and register it in the agents found; Ctrl-C stops the dev
+          server and removes the MCP server from the agents
+  -n      provision and register the MCP server (kept until -c), but finish
+          without ./run.sh and without VS Code
   -v      same, but open VS Code on the VM over Remote-SSH instead of ./run.sh
           (macOS; on Linux it means the same as -n)
   -s      stop the VM, keeping it; ./start.sh restarts it (macOS only)
@@ -1203,7 +1205,11 @@ finish_native() {
     restore_tty
     echo "--- Running ./run.sh as $(id -un) ---"
     echo "Press Control-C to stop. Use ./start.sh to start again."
-    bash ./run.sh
+    local rc=0
+    mcp_up
+    TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh || rc=$?
+    mcp_down
+    return "$rc"
   else
     echo "  next:         ./run.sh"
   fi
@@ -1731,6 +1737,16 @@ open_vscode() {
 # it runs on every start. Never fatal: a failure is a warning. start.ps1 sets
 # TRUSTANT_SKIP_MCP=1 because on Windows the agents live on the Windows side and
 # it registers them itself. See spec/22-mcpserver.md.
+#
+# When run.sh follows (RUN_APP=1, issue #281) this only builds and installs:
+# the registration waits for the server (mcp_up, next to run.sh) and is removed
+# when run.sh ends (mcp_down). With -n/-v nothing owns that lifetime, so the
+# registration is done here and stays until ./start.sh -c.
+MCP_BIN=""
+MCP_FLAGS=()
+MCP_NAMES=""
+MCP_UP_PID=""
+MCP_FROM_START=0
 ensure_mcp() {
   [[ "${TRUSTANT_SKIP_MCP:-}" == 1 ]] && return 0
   local flags=() names=() desktop_dir
@@ -1763,6 +1779,13 @@ ensure_mcp() {
   cp "$out" "$bin.tmp" && chmod +x "$bin.tmp" && mv -f "$bin.tmp" "$bin" \
     || { warn "could not install $bin: MCP server not registered"; return 0; }
 
+  if [[ "$RUN_APP" == 1 ]]; then
+    MCP_BIN="$bin"
+    MCP_FLAGS=("${flags[@]}")
+    MCP_NAMES="$(printf '%s, ' "${names[@]}")"; MCP_NAMES="${MCP_NAMES%, }"
+    return 0
+  fi
+
   local i done_names=()
   for i in "${!flags[@]}"; do
     if "$bin" "${flags[$i]}" --port 8910; then done_names+=("${names[$i]}")
@@ -1785,9 +1808,38 @@ run_in_vm() {
   echo "--- Running ./run.sh in the VM as $HOST_USER ---"
   echo "Press Control-C to stop. Use ./start.sh to start again."
   local rc=0
-  limactl shell --workdir "$MOUNT_DIR" "$VM_NAME" bash ./run.sh || rc=$?
+  mcp_up
+  limactl shell --workdir "$MOUNT_DIR" "$VM_NAME" \
+    env TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh || rc=$?
   restore_tty
+  mcp_down
   return "$rc"
+}
+
+# Starts `trumcp --up` in the background, on the host, right before run.sh takes
+# the foreground: it waits for the server, checks the MCP entry point and the
+# current app, registers the agents and prints the closing lines — which is why
+# run.sh is then told (TRUSTANT_FROM_START=1) to print the URL only.
+mcp_up() {
+  [[ -n "$MCP_BIN" ]] || return 0
+  "$MCP_BIN" --up "${MCP_FLAGS[@]}" --port 8910 &
+  MCP_UP_PID=$!
+  MCP_FROM_START=1
+  # A Ctrl-C that reaches this shell (native Linux) must deregister too.
+  trap 'restore_tty; mcp_down; exit 130' INT TERM
+}
+
+# The other half: run.sh is over (Ctrl-C included), so the server the agents
+# were pointed at is gone. Stops a `trumcp --up` still waiting and deregisters.
+# The removal is announced only when --up had registered (it exited 0).
+mcp_down() {
+  [[ -n "$MCP_UP_PID" ]] || return 0
+  local pid="$MCP_UP_PID" rc=0
+  MCP_UP_PID=""
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || rc=$?
+  "$MCP_BIN" --clean "${MCP_FLAGS[@]}" >/dev/null 2>&1 || true
+  if [[ "$rc" == 0 ]]; then ok "MCP server removed from $MCP_NAMES"; fi
 }
 
 # --- teardown: ./start.sh -k -----------------------------------------------

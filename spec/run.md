@@ -104,7 +104,10 @@ host-reachable address, resolved in this order: the `current.ip` written by
 `start.sh` under `${XDG_CONFIG_HOME:-$HOME/.config}/trustant/` (on a native
 Linux host this is the LAN address, so the printed URL also works from another
 machine), then the lima0 address inside the VM, then 127.0.0.1;
-no deployment URL is printed. Right after the URL it prints "Interrupt with ^C"
+no deployment URL is printed. Started by `start.sh`/`start.ps1` with
+`TRUSTANT_FROM_START=1` it stops there: `trumcp --up` on the host prints the
+rest after checking and registering the MCP server (22-mcpserver.md).
+Otherwise, right after the URL it prints "Interrupt with ^C"
 and how to restart: "Use .\start.ps1 to restart" inside WSL (detected by
 `WSL_DISTRO_NAME`, or `microsoft` in `/proc/version`), otherwise — the Lima VM
 or a native Ubuntu host — "Use ./start.sh to restart";
