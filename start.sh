@@ -536,7 +536,10 @@ ensure_ollama() {
     OLLAMA_TARBALL="${OLLAMA_TARBALL:+$MOUNT_DIR/$OLLAMA_TARBALL}" \
     <<'GUEST'
 have="$(command -v ollama >/dev/null 2>&1 && ollama --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
-if [ -n "$have" ] && { [ -z "$OLLAMA_VERSION" ] || [ "$have" = "$OLLAMA_VERSION" ]; }; then
+# "Installed" means the whole install, not just a bin/ollama that reports its
+# version: the unit is the last file written, by this script and by upstream's
+# install.sh alike, so without it a previous install did not finish (issue #285).
+if [ -n "$have" ] && [ -f /etc/systemd/system/ollama.service ] && { [ -z "$OLLAMA_VERSION" ] || [ "$have" = "$OLLAMA_VERSION" ]; }; then
   echo "ollama already installed (${have})"
 elif [ -n "$OLLAMA_TARBALL" ] && [ -s "$OLLAMA_TARBALL" ]; then
   echo "installing ollama ${OLLAMA_VERSION} from the host cache"
@@ -544,12 +547,34 @@ elif [ -n "$OLLAMA_TARBALL" ] && [ -s "$OLLAMA_TARBALL" ]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq && apt-get install -y -qq zstd
   }
+  # Extract into a staging dir on the same filesystem and move into place only
+  # once the whole archive is out. Reading the tarball off the mount fails
+  # transiently on WSL (drvfs: "zstd: error 37 : Read error"), and extracting
+  # straight into /usr/local then left a bin/ollama without its lib/ollama,
+  # which the version check above accepted on the next start. So: retried, and
+  # a failed attempt leaves /usr/local exactly as it was.
+  attempt=1
+  while :; do
+    staging="$(mktemp -d /usr/local/.ollama-XXXXXX)"
+    if zstd -d -c "$OLLAMA_TARBALL" | tar -xf - -C "$staging" && [ -x "$staging/bin/ollama" ]; then
+      break
+    fi
+    rm -rf "$staging"
+    if [ "$attempt" -ge 3 ]; then
+      echo "could not extract $OLLAMA_TARBALL after $attempt attempts" >&2
+      exit 1
+    fi
+    echo "extracting the ollama tarball failed (attempt $attempt of 3), retrying in 5s" >&2
+    attempt=$((attempt + 1))
+    sleep 5
+  done
   # Same layout upstream installs: bin/ollama + lib/ollama/* under /usr/local,
   # with the stale lib/ollama removed first so an upgrade cannot mix versions.
+  install -o0 -g0 -m755 -d /usr/local/bin /usr/local/lib
   rm -rf /usr/local/lib/ollama
-  install -o0 -g0 -m755 -d /usr/local/bin /usr/local/lib/ollama
-  zstd -d -c "$OLLAMA_TARBALL" | tar -xf - -C /usr/local
-  [ -x /usr/local/bin/ollama ] || { echo "ollama tarball did not contain bin/ollama" >&2; exit 1; }
+  if [ -d "$staging/lib/ollama" ]; then mv "$staging/lib/ollama" /usr/local/lib/ollama; fi
+  mv -f "$staging/bin/ollama" /usr/local/bin/ollama
+  rm -rf "$staging"
 
   # The service account and unit upstream's install.sh would have created.
   id ollama >/dev/null 2>&1 || useradd -r -s /bin/false -U -m -d /usr/share/ollama ollama

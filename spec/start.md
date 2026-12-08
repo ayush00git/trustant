@@ -318,6 +318,18 @@ created. The guest reads the cache entry straight off the mount — same path in
 the VM as on the host — so nothing is copied in. An existing cache entry is
 reused as-is; the download runs only when the file is absent.
 
+The extraction is **staged** (issue #285): the archive is unpacked into a
+temporary directory under `/usr/local` and `bin/ollama` + `lib/ollama` are moved
+into place only once the whole archive is out, so a failed extraction leaves the
+previous state untouched. It is retried up to 3 times, because reading the
+tarball off the mount fails transiently on WSL (drvfs, `zstd: error 37 : Read
+error`) while the cache entry itself is intact; only the last failure aborts the
+start. Extracting straight into `/usr/local` once left a `bin/ollama` without its
+`lib/ollama` or unit, and the next start accepted it as installed. "Already
+installed" therefore requires the pinned version **and**
+`/etc/systemd/system/ollama.service`, the last file the install writes (upstream's
+installer writes it too); anything less is reinstalled.
+
 `OLLAMA_VERSION` is a plain variable near the top of `start.sh`, defaulting to
 the image's `ARG OLLAMA_VERSION=` and overridable from the environment. It names
 the cache entry, so changing it downloads that version once and leaves the
