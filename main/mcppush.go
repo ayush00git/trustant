@@ -135,7 +135,7 @@ var mcpMarkRepo = markManagedGitHubRepository
 
 // mcpGitHubRepos is the Trustant applications of the connected GitHub
 // account, for "load an application you pushed": of the repositories it can
-// see (the 200 most recently updated), those carrying the trustant-app topic,
+// see (the 200 most recently updated), those carrying the trustant topic,
 // which Git Push sets.
 func mcpGitHubRepos(ctx context.Context) map[string]any {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(mcpGitHubRepoPages+1)*managedGitHubCommandTimeout)

@@ -244,13 +244,13 @@ func TestGitHubTokenLogin(t *testing.T) {
 	if code, body := create(`{"repo":"alice/private-app"}`); code != http.StatusOK || !strings.Contains(body, `"created":true`) {
 		t.Fatalf("missing repo: %d %s", code, body)
 	}
-	if log, _ := os.ReadFile(repoLog); strings.TrimSpace(string(log)) != "repo create alice/private-app --private\nrepo edit alice/private-app --add-topic trustant-app" {
+	if log, _ := os.ReadFile(repoLog); strings.TrimSpace(string(log)) != "repo create alice/private-app --private\nrepo edit alice/private-app --add-topic trustant" {
 		t.Fatalf("gh repo create calls: %q", log)
 	}
 	// "My application" lists only the repositories marked with the topic.
 	t.Setenv("TRUSTANT_GH_TOPICS", "1")
 	listed, _ := json.Marshal(mcpGitHubRepos(context.Background()))
-	if got := string(listed); !strings.Contains(got, "alice/shop") || strings.Contains(got, "alice/other") || strings.Contains(got, "alice/plain") || !strings.Contains(got, `"topic":"trustant-app"`) {
+	if got := string(listed); !strings.Contains(got, "alice/shop") || strings.Contains(got, "alice/other") || strings.Contains(got, "alice/plain") || !strings.Contains(got, `"topic":"trustant"`) {
 		t.Fatalf("github_repos: %s", got)
 	}
 	t.Setenv("TRUSTANT_GH_EDIT_FAIL", "1")

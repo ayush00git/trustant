@@ -53,8 +53,8 @@ or API responses.
   private**; there is no option for another visibility, and an existing
   repository is never changed. Answers `{created, name, visibility,
   default_branch}`, or 502 with a fixed message when GitHub refuses.
-  A created repository gets the topic `trustant-app`
-  (`gh repo edit <repo> --add-topic trustant-app`, which keeps the other
+  A created repository gets the topic `trustant`
+  (`gh repo edit <repo> --add-topic trustant`, which keeps the other
   topics). The topic marks a Trustant application: the MCP apps view sets it
   again after every Git Push and lists only repositories carrying it
   ([22-mcpserver.md](22-mcpserver.md) §3b). Failing to set it is never an

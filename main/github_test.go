@@ -44,7 +44,7 @@ case "$1:$2" in
     ;;
   api:--method)
     if [ -n "${TRUSTANT_GH_TOPICS:-}" ]; then
-      printf '[{"full_name":"alice/shop","visibility":"private","default_branch":"main","topics":["x","trustant-app"]},{"full_name":"alice/other","visibility":"public","default_branch":"main","topics":["x"]},{"full_name":"alice/plain","visibility":"public","default_branch":"main"}]\n'
+      printf '[{"full_name":"alice/shop","visibility":"private","default_branch":"main","topics":["x","trustant"]},{"full_name":"alice/other","visibility":"public","default_branch":"main","topics":["x"]},{"full_name":"alice/plain","visibility":"public","default_branch":"main"}]\n'
       exit 0
     fi
     printf '[{"full_name":"alice/private-app","visibility":"private","default_branch":"trunk"}]\n'

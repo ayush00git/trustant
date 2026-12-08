@@ -65,7 +65,7 @@ type githubRepository struct {
 // managedGitHubAppTopic marks a repository as a Trustant application: set on
 // create and on every Git Push from the MCP apps view, and what that view's
 // "My application" list filters on (issue #283).
-const managedGitHubAppTopic = "trustant-app"
+const managedGitHubAppTopic = "trustant"
 
 func (r githubRepository) trustantApp() bool {
 	for _, t := range r.Topics {
