@@ -211,7 +211,10 @@
       renderApps(d.current);
       if (!apps.length) openForm();
       else if (d.current && $("formPane").classList.contains("hidden") && $("envPane").classList.contains("hidden")) checkEnv(d.current);
-    }).catch(function (e) { $("currentLine").textContent = ""; status(e.message, "err"); });
+    }).catch(function (e) {
+      if (e.unsupportedHost) return TV.notice();
+      $("currentLine").textContent = ""; status(e.message, "err");
+    });
   }
 
   function useApp(name, btn) {

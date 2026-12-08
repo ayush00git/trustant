@@ -85,12 +85,26 @@
   var pending = {};
   var realFetch = window.fetch ? window.fetch.bind(window) : null;
 
+  // The Claude Desktop Code tab mounts the page but refuses its tools/call
+  // ("IPC not available for MCP tool call", anthropics/claude-code#106708):
+  // no app_fetch, no live reload. Say so once in the banner and stop asking.
+  var UNSUPPORTED = "This host cannot reach Trustant from the app view: open Trustant from a Chat or Cowork session of Claude Desktop, not the Code tab.";
+  function refused(method, err) {
+    if (method !== "tools/call") return false;
+    return /IPC not available/i.test(err.message || "") || err.code === -32601;
+  }
+  function unsupported() {
+    T.unsupported = true;
+    banner(UNSUPPORTED);
+    return new Error(UNSUPPORTED);
+  }
+
   function send(msg) { window.parent.postMessage(msg, "*"); }
   function notify(method, params) { send({ jsonrpc: "2.0", method: method, params: params || {} }); }
   function request(method, params) {
     return new Promise(function (resolve, reject) {
       var id = "trustant-" + (++seq);
-      pending[id] = { resolve: resolve, reject: reject };
+      pending[id] = { resolve: resolve, reject: reject, method: method };
       send({ jsonrpc: "2.0", id: id, method: method, params: params || {} });
     });
   }
@@ -103,7 +117,8 @@
       var p = pending[m.id];
       if (!p) return;
       delete pending[m.id];
-      if (m.error) p.reject(new Error(m.error.message || "MCP host error"));
+      if (m.error && refused(p.method, m.error)) p.reject(unsupported());
+      else if (m.error) p.reject(new Error(m.error.message || "MCP host error"));
       else p.resolve(m.result);
       return;
     }
@@ -144,6 +159,7 @@
   }
   function call(name, args) {
     return T.ready.then(function () {
+      if (T.unsupported) throw new Error(UNSUPPORTED);
       return request("tools/call", { name: name, arguments: args || {} });
     }).then(function (r) {
       if (r && r.isError) throw new Error(text(r) || name + " failed");
@@ -238,7 +254,7 @@
   // Live reload: when the server built a new bundle, swap the document in place.
   var busy = false;
   function poll() {
-    if (busy) return;
+    if (busy || T.unsupported) return;
     busy = true;
     call("app_version", {}).then(function (r) {
       var o = structured(r);

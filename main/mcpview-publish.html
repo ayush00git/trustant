@@ -94,7 +94,10 @@
 
   function refresh() {
     return TV.call("publish_state", {}).then(function (r) { state = TV.data(r); render(); })
-      .catch(function (e) { $("licenseInfo").textContent = e.message; badge($("licenseBadge"), "error", "err"); });
+      .catch(function (e) {
+        if (e.unsupportedHost) return TV.notice();
+        $("licenseInfo").textContent = e.message; badge($("licenseBadge"), "error", "err");
+      });
   }
 
   function render() {
