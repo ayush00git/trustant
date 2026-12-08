@@ -31,7 +31,14 @@ const (
 	codexEnd   = "# <<< trustant mcp <<<"
 )
 
-func done(format string, a ...any) { fmt.Printf("✓ "+format+"\n", a...) }
+// quiet silences done: --up prints its own lines.
+var quiet bool
+
+func done(format string, a ...any) {
+	if !quiet {
+		fmt.Printf("✓ "+format+"\n", a...)
+	}
+}
 func warn(format string, a ...any) { fmt.Fprintf(os.Stderr, "⚠ "+format+"\n", a...) }
 
 func register(o options) error {

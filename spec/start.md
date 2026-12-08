@@ -445,11 +445,22 @@ mirrored user); `./start.sh -v` opens VS Code over Remote-SSH instead, and
 Just before the final step (VM, existing-VM and native paths alike, also with
 `-n`/`-v`), `start.sh` runs `ensure_mcp`: it builds `trumcp` **in the VM**
 (`util/trumcp-build.sh`, so the host needs no Go), installs it as
-`~/.local/bin/trumcp`, registers it in Claude Code, Claude Desktop and Codex when
-found on the host, and says which agents got it and that they must be restarted.
-`start.ps1` does the same for the Windows agents (`Register-Mcp`, built in the WSL
-distro) and runs `start.sh` with `TRUSTANT_SKIP_MCP=1`. Failures are warnings
-(see [22-mcpserver.md](22-mcpserver.md)).
+`~/.local/bin/trumcp`, for the agents found on the host (Claude Code, Claude
+Desktop, Codex). With `-n`/`-v` it registers them at once and says which agents
+got it and that they must be restarted. On a default start (issue #281) the
+registration follows the server instead: `trumcp --up` runs in the background
+next to `run.sh` (`mcp_up`), which is started with `TRUSTANT_FROM_START=1` and
+prints the URL only; `--up` then checks the MCP server and the current app,
+registers the agents and prints `Interrupt with ^C` / `Restart with ./start.sh`.
+When `run.sh` ends, Ctrl-C included, `mcp_down` removes the registration
+(`trumcp --clean`) and prints `MCP server removed from <agents>`.
+`start.ps1` does the same for the Windows agents (`Register-Mcp` and its final
+step, built in the WSL distro) and runs `start.sh -n` with `TRUSTANT_SKIP_MCP=1`.
+Its native calls (`wsl.exe`, `trumcp.exe`) pipe to `Out-Null` and never redirect
+stderr (`*>`, `2>&1`): Windows PowerShell 5.1 turns a redirected stderr line of a
+native command into a terminating error under `$ErrorActionPreference = 'Stop'`,
+which in the `finally` block would skip the removal.
+Failures are warnings (see [22-mcpserver.md](22-mcpserver.md)).
 
 ## .env seeding (first step)
 
@@ -824,7 +835,8 @@ fi`) because a native host has no VM to shell into. `-v`/`-n` handed to
   `wsl -d <distro> -u <user> --cd <path> -- bash ./run.sh`. `bash ./run.sh` for
   the same reason `start.sh` is invoked that way. It stays in the foreground
   because `run.sh` owns `kubefwd` and `air`, so Ctrl-C is how the dev server is
-  stopped; its exit code is the script's exit code.
+  stopped; its exit code is the script's exit code. `trumcp.exe --up` runs next
+  to it and the registration is removed in a `finally` block (see above).
 - **`-v`** — open VS Code on the mounted worktree instead, over the **WSL remote
   authority**: `code --remote wsl+<distro> <linux path>`. Never `ssh-remote+` —
   there is no ssh hop here. The launch comes from Windows rather than a `code .`

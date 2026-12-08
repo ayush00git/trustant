@@ -40,14 +40,15 @@ type options struct {
 	port                  int
 	claude, desktop, code bool // code: Codex
 	all, clean            bool
+	up                    bool // --up: check, register, closing lines
 }
 
 func (o options) registering() bool {
-	return o.claude || o.desktop || o.code || o.all || o.clean
+	return !o.up && (o.claude || o.desktop || o.code || o.all || o.clean)
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintf(w, `Usage: trumcp [--port N] [-c|--claude-code] [-d|--claude-desktop] [-x|--codex] [--all] [--clean]
+	fmt.Fprintf(w, `Usage: trumcp [--port N] [-c|--claude-code] [-d|--claude-desktop] [-x|--codex] [--all] [--clean] [--up]
 
 Without registration flags it is the Trustant MCP server on stdin/stdout,
 launched by an agent.
@@ -57,6 +58,8 @@ launched by an agent.
   -x, --codex           register in Codex
       --all             register in all of them
       --clean           deregister from all, or only from the ones given
+      --up              wait for Trustant, check its MCP server and the current app,
+                        then register in the ones given (run by start.sh/start.ps1)
       --port N          Trustant port (default %d; development uses 8910)
   -h, --help            this help
 `, defaultPort)
@@ -78,6 +81,7 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	}
 	fs.BoolVar(&o.all, "all", false, "")
 	fs.BoolVar(&o.clean, "clean", false, "")
+	fs.BoolVar(&o.up, "up", false, "")
 	fs.IntVar(&o.port, "port", defaultPort, "")
 	if err := fs.Parse(args); err != nil {
 		return o, err
@@ -86,6 +90,11 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 		err := fmt.Errorf("unexpected argument %q", fs.Arg(0))
 		fmt.Fprintln(stderr, err)
 		usage(stderr)
+		return o, err
+	}
+	if o.up && o.clean {
+		err := errors.New("--up and --clean exclude each other")
+		fmt.Fprintln(stderr, err)
 		return o, err
 	}
 	if o.port < 1 || o.port > 65535 {
@@ -110,6 +119,12 @@ func main() {
 	}
 	if err != nil {
 		os.Exit(2)
+	}
+	if o.up {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		code := up(ctx, o, newVM(o.port), os.Stdout, register)
+		stop()
+		os.Exit(code)
 	}
 	if o.registering() {
 		if err := register(o); err != nil {
