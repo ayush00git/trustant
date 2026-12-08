@@ -47,6 +47,12 @@ or API responses.
   or returned, and `gh` output is discarded.
 - `POST /api/github/logout`: invokes managed `gh auth logout`, then removes
   only Trustant-owned GitHub state.
+- `POST /api/github/repos {repo}` (issue #283): requires authentication and
+  makes sure `org/repo` exists: when the account cannot see it, it runs
+  `gh repo create <repo> --private`. A repository Trustant creates is **always
+  private**; there is no option for another visibility, and an existing
+  repository is never changed. Answers `{created, name, visibility,
+  default_branch}`, or 502 with a fixed message when GitHub refuses.
 - `GET /api/github/repos`: requires authentication and returns a bounded page
   of `name`, `visibility`, and `default_branch`.
 

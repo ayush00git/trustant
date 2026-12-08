@@ -127,7 +127,7 @@ Every usable row of the apps view also has **Git Push** and **Delete**. All four
 | `app_delete {name, next?}` | app | deletes the app **locally** (`DELETE /api/repo` in process: OpenWhisk user, bare repo, checkout, configuration); its GitHub repository and the published app are not touched. Returns `{deleted, current}` |
 | `push_state {name}` | app | `{name, repo, github: {available, authenticated, login}, job}`: `repo` is `apps.<name>.production.OPS_REPO` |
 | `github_token_set {token}` | app | `POST /api/github/token` ([github.md](github.md)); `{authenticated, login}`, or the sanitized error |
-| `app_push {name, repo, message?}` | app | starts the `push` job (the publish job of §7a, polled with `publish_progress`): `POST /api/git/save {name, message}` when the app has a checkout (default message `Saved from MCP`; "nothing to save" is fine; a failure stops the job), then `POST /api/publish/push {name, repo}`, which stores the repo. An app never checked out is pushed as it is. No force push |
+| `app_push {name, repo, message?, create?}` | app | starts the `push` job (the publish job of §7a, polled with `publish_progress`): `POST /api/git/save {name, message}` when the app has a checkout (default message `Saved from MCP`; "nothing to save" is fine; a failure stops the job); with `create`, `POST /api/github/repos {repo}`, which creates the repository when it does not exist, **always private** ([github.md](github.md)); then `POST /api/publish/push {name, repo}`, which stores the repo. An app never checked out is pushed as it is. No force push |
 
 **Delete: there is always an app.**
 
@@ -136,7 +136,7 @@ Every usable row of the apps view also has **Git Push** and **Delete**. All four
 - It is refused while a publish or push job runs.
 - A delete from the web UI still falls back to `mcpapp` (§3).
 
-**Git Push panel.** Repository (`org/repo`, prefilled, required); the GitHub account ("Connected to GitHub as <login>"), or, when not logged in, a password field for a personal access token with the scopes it needs and a link to create one; Push logs in first when a token was typed, then starts the job and shows its message, output and error. After a delete or a push the view sends `ui/message` to the agent.
+**Git Push panel.** Repository (`org/repo`, prefilled, required), with an unticked "Create the repository on GitHub if it does not exist. It is always created private." checkbox; the GitHub account ("Connected to GitHub as <login>"), or, when not logged in, a password field for a personal access token with the scopes it needs and a link to create one; Push logs in first when a token was typed, then starts the job and shows its message, output and error. After a delete or a push the view sends `ui/message` to the agent.
 
 ## 4. File tools
 

@@ -49,6 +49,7 @@ type mcpPushArgs struct {
 	Name    string `json:"name"`
 	Repo    string `json:"repo" jsonschema:"the GitHub repository, as org/repo"`
 	Message string `json:"message,omitempty" jsonschema:"commit message"`
+	Create  bool   `json:"create,omitempty" jsonschema:"create the repository on GitHub, private, when it does not exist"`
 }
 
 // deleteMCPApp deletes name locally (DELETE /api/repo: its OpenWhisk user,
@@ -113,7 +114,8 @@ func mcpPushState(ctx context.Context, name string) map[string]any {
 }
 
 // startMCPPush runs the Git Push job: commit all the changes of the checkout
-// into the app's repository (the UI's Save), then push it to GitHub.
+// into the app's repository (the UI's Save), create the GitHub repository
+// (private) when asked and missing, then push it to GitHub.
 func startMCPPush(a mcpPushArgs) error {
 	if !mcpAppExists(a.Name) {
 		return fmt.Errorf("there is no app named %q", a.Name)
@@ -130,13 +132,21 @@ func startMCPPush(a mcpPushArgs) error {
 		// An app never checked out has nothing to commit: its repository is
 		// pushed as it is.
 		if info, err := os.Stat(filepath.Join(WorkbenchDir, a.Name)); err == nil && info.IsDir() {
-			hooks.progress(1, 2, "Committing all the changes...")
+			hooks.progress(1, 3, "Committing all the changes...")
 			r, err := callAPI(ctx, nil, http.MethodPost, "/api/git/save", map[string]any{"name": a.Name, "message": msg}, false)
 			if err != nil || r.failed() {
 				return r, err
 			}
 		}
-		hooks.progress(2, 2, "Pushing to github.com/"+repo+"...")
+		if a.Create {
+			// Always private; an existing repository is left as it is.
+			hooks.progress(2, 3, "Creating github.com/"+repo+" (private) if it does not exist...")
+			r, err := callAPI(ctx, nil, http.MethodPost, "/api/github/repos", map[string]any{"repo": repo}, false)
+			if err != nil || r.failed() {
+				return r, err
+			}
+		}
+		hooks.progress(3, 3, "Pushing to github.com/"+repo+"...")
 		return callAPIHooked(ctx, nil, http.MethodPost, "/api/publish/push", map[string]any{"name": a.Name, "repo": repo}, true, hooks)
 	})
 }

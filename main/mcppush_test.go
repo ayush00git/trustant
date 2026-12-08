@@ -85,6 +85,11 @@ func installFakePushAPI(t *testing.T) *fakePushAPI {
 		}
 		json.NewEncoder(w).Encode(map[string]string{"message": "nothing to save"})
 	})
+	mux.HandleFunc("/api/github/repos", func(w http.ResponseWriter, r *http.Request) {
+		f.log(r.Method + "-repo:" + body(r)["repo"])
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"created": true})
+	})
 	mux.HandleFunc("/api/publish/push", func(w http.ResponseWriter, r *http.Request) {
 		b := body(r)
 		f.log("push:" + b["name"] + ":" + b["repo"])
@@ -164,6 +169,10 @@ func TestMCPAppPush(t *testing.T) {
 	if s := waitJob(t); s["state"] != "done" || f.take() != "push:barerepo:acme/bare" {
 		t.Fatalf("no checkout, push only: %v", s)
 	}
+	startMCPPush(mcpPushArgs{Name: "barerepo", Repo: "acme/fresh", Create: true})
+	if s := waitJob(t); s["state"] != "done" || f.take() != "POST-repo:acme/fresh push:barerepo:acme/fresh" {
+		t.Fatalf("create, then push: %v", s)
+	}
 	f.saveFail = true
 	startMCPPush(mcpPushArgs{Name: app, Repo: "acme/shop", Message: "wip"})
 	if s := waitJob(t); s["state"] != "failed" || !strings.Contains(s["error"].(string), "git add failed") || f.take() != "save:"+app+":wip" {
@@ -202,6 +211,28 @@ func TestGitHubTokenLogin(t *testing.T) {
 	_, _, gitConfig, _, _ := managedGitHubPaths()
 	if cfg, _ := os.ReadFile(gitConfig); !strings.Contains(string(cfg), "auth git-credential") {
 		t.Fatal("the credential helper was not set up")
+	}
+	// Creating a repository: an existing one is left alone, a missing one is
+	// created, and only ever as private.
+	repoLog := filepath.Join(t.TempDir(), "gh.log")
+	t.Setenv("TRUSTANT_GH_LOG", repoLog)
+	create := func(body string) (int, string) {
+		rec := httptest.NewRecorder()
+		handleGitHubRepos(rec, httptest.NewRequest(http.MethodPost, "/api/github/repos", bytes.NewBufferString(body)))
+		return rec.Code, rec.Body.String()
+	}
+	if code, _ := create(`{"repo":"norepo"}`); code != http.StatusBadRequest {
+		t.Fatalf("bad repo: %d", code)
+	}
+	if code, body := create(`{"repo":"alice/private-app"}`); code != http.StatusOK || !strings.Contains(body, `"created":false`) {
+		t.Fatalf("existing repo: %d %s", code, body)
+	}
+	t.Setenv("TRUSTANT_GH_REPO_MISSING", filepath.Join(t.TempDir(), "created"))
+	if code, body := create(`{"repo":"alice/private-app"}`); code != http.StatusOK || !strings.Contains(body, `"created":true`) {
+		t.Fatalf("missing repo: %d %s", code, body)
+	}
+	if log, _ := os.ReadFile(repoLog); strings.TrimSpace(string(log)) != "repo create alice/private-app --private" {
+		t.Fatalf("gh repo create calls: %q", log)
 	}
 	rec := httptest.NewRecorder()
 	handleGitHubToken(rec, httptest.NewRequest(http.MethodGet, "/api/github/token", nil))

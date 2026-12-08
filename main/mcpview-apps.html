@@ -75,12 +75,13 @@
     <div style="margin-top:10px">
       <div class="muted" style="margin-bottom:4px">GitHub repository</div>
       <input type="text" id="pushRepo" autocomplete="off" spellcheck="false" placeholder="org/repo">
+      <label class="muted" style="display:block; margin-top:6px"><input type="checkbox" id="pushCreate" style="width:auto"> Create the repository on GitHub if it does not exist. It is always created <b>private</b>.</label>
     </div>
     <div class="muted" id="pushAccount" style="margin-top:10px"></div>
     <div id="pushTokenBox" class="hidden" style="margin-top:6px">
       <div class="muted" style="margin-bottom:4px">GitHub personal access token</div>
       <input type="password" id="pushToken" autocomplete="off" spellcheck="false" placeholder="ghp_… or github_pat_…">
-      <div class="muted" style="margin-top:4px">A classic token with the <b>repo</b> and <b>read:org</b> scopes, or a fine-grained token with read and write access to Contents.
+      <div class="muted" style="margin-top:4px">A classic token with the <b>repo</b> and <b>read:org</b> scopes, or a fine-grained token with read and write access to Contents (and to Administration, to create the repository).
         <a id="tokenLink">Create a token on GitHub</a>. It is stored by Trustant only and is not shown to the AI.</div>
     </div>
     <div class="msg err hidden" id="pushError"></div>
@@ -246,7 +247,7 @@
     if (busy) return;
     closePanels(); pushing = a; status(""); paneError("pushError", "");
     $("pushTitle").textContent = "Git Push " + a.name;
-    $("pushRepo").value = ""; $("pushToken").value = ""; $("pushAccount").textContent = "Checking the GitHub login…";
+    $("pushRepo").value = ""; $("pushToken").value = ""; $("pushCreate").checked = false; $("pushAccount").textContent = "Checking the GitHub login…";
     show($("pushTokenBox"), false); show($("pushOut"), false); $("pushOut").textContent = ""; $("pushing").textContent = "";
     $("pushBtn").disabled = true;
     show($("pushPane"), true);
@@ -288,7 +289,7 @@
       : Promise.resolve();
     login.then(function () {
       $("pushing").textContent = "Starting…";
-      return TV.call("app_push", { name: a.name, repo: repo });
+      return TV.call("app_push", { name: a.name, repo: repo, create: $("pushCreate").checked });
     }).then(function () { return pollPush(a); }).then(function () {
       status(a.name + " was pushed to github.com/" + repo + ".", "ok");
       TV.say("I pushed the Trustant app " + a.name + " to the GitHub repository " + repo + ".");

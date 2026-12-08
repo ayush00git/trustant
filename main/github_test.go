@@ -39,6 +39,7 @@ case "$1:$2" in
     printf '{"login":"alice"}\n'
     ;;
   api:repos/*)
+    if [ -n "${TRUSTANT_GH_REPO_MISSING:-}" ] && [ ! -f "$TRUSTANT_GH_REPO_MISSING" ]; then exit 1; fi
     printf '{"full_name":"alice/private-app","visibility":"private","default_branch":"trunk","clone_url":"https://github.com/alice/private-app.git"}\n'
     ;;
   api:--method)
@@ -61,6 +62,10 @@ case "$1:$2" in
 	helper =
 	helper = !$0 auth git-credential
 EOF
+    ;;
+  repo:create)
+    if [ -n "${TRUSTANT_GH_LOG:-}" ]; then echo "$@" >> "$TRUSTANT_GH_LOG"; fi
+    if [ -n "${TRUSTANT_GH_REPO_MISSING:-}" ]; then : > "$TRUSTANT_GH_REPO_MISSING"; fi
     ;;
   auth:logout)
     ;;

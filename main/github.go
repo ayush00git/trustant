@@ -690,7 +690,58 @@ func handleGitHubToken(w http.ResponseWriter, r *http.Request) {
 	writeGitHubJSON(w, http.StatusOK, status)
 }
 
+// ensureManagedGitHubRepository makes sure repository exists on GitHub,
+// creating it when the connected account cannot see it (issue #283). A
+// repository Trustant creates is ALWAYS private: there is no option for
+// anything else. created is false when it was already there.
+func ensureManagedGitHubRepository(ctx context.Context, repository string) (details githubRepository, created bool, err error) {
+	if details, err = lookupManagedGitHubRepository(ctx, repository); err == nil {
+		return details, false, nil
+	}
+	if !repoPattern.MatchString(repository) {
+		return githubRepository{}, false, err
+	}
+	cmd, err := managedGitHubCommand(ctx, "repo", "create", repository, "--private")
+	if err != nil {
+		return githubRepository{}, false, err
+	}
+	if cmd.Run() != nil { // gh's output is not returned
+		return githubRepository{}, false, fmt.Errorf("GitHub could not create %s: it may exist without access for the connected account, or the account or its token may not create repositories there", repository)
+	}
+	details, err = lookupManagedGitHubRepository(ctx, repository)
+	return details, err == nil, err
+}
+
+// handleGitHubRepoCreate is POST /api/github/repos {repo}.
+func handleGitHubRepoCreate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Repo string `json:"repo"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil || !repoPattern.MatchString(req.Repo) {
+		writeGitHubJSON(w, http.StatusBadRequest, map[string]string{"error": "repo must be in format org/repo"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*managedGitHubCommandTimeout)
+	defer cancel()
+	if !getManagedGitHubStatus(ctx).Authenticated {
+		writeGitHubJSON(w, http.StatusUnauthorized, map[string]string{"error": "Connect a GitHub account first"})
+		return
+	}
+	details, created, err := ensureManagedGitHubRepository(ctx, req.Repo)
+	if err != nil {
+		writeGitHubJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeGitHubJSON(w, http.StatusOK, map[string]interface{}{
+		"created": created, "name": details.Name, "visibility": details.Visibility, "default_branch": details.DefaultBranch,
+	})
+}
+
 func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		handleGitHubRepoCreate(w, r)
+		return
+	}
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
