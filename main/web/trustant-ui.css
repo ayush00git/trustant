@@ -422,20 +422,52 @@ textarea {
     display: none;
 }
 
-.wb-panel-head {
+/* The Chat panel's tab strip: Chat and the data browsers
+ * (spec/3-app.md "Chat tabs"). Scrolls sideways when the panel is narrow. */
+.wb-tabs {
     flex-shrink: 0;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: .5rem;
+    align-items: stretch;
     height: 2rem;
-    padding: 0 .25rem 0 .75rem;
+    overflow-x: auto;
+    overflow-y: hidden;
     border-bottom: 1px solid var(--nu-rule);
     background: #fff;
-    color: var(--nu-ink);
+    scrollbar-width: none;
+}
+
+.wb-tab {
+    flex: none;
+    padding: 0 .75rem;
+    border-bottom: 2px solid transparent;
+    color: var(--nu-muted);
     font-size: var(--nu-label-size);
     font-weight: var(--nu-label-weight);
     text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.wb-tab:hover:not(:disabled) {
+    color: var(--nu-ink);
+}
+
+.wb-tab.is-active {
+    color: var(--nu-ink);
+    border-bottom-color: var(--nu-brand);
+}
+
+.wb-tab:disabled {
+    cursor: not-allowed;
+    opacity: .45;
+}
+
+.wb-tab-view {
+    position: absolute;
+    inset: 0;
+}
+
+.wb-tab-view.hidden {
+    display: none;
 }
 
 .wb-panel-body {

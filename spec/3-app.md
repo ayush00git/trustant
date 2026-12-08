@@ -15,7 +15,7 @@ workspace:
 │ #topStrip: logo · app name                 Credits · Top-up  │
 ├────┬──────────────┬──────────────────────────────────────┬───┤
 │left│ #filesPanel  │ #workspace: panels side by side      │rgt│
-│rail│ (when open)  │  Chat │ App │ PostgreSQL │ …         │rail│
+│rail│ (when open)  │ Chat (tabs: Chat · Redis · …) │ App  │rail│
 │    │              ├──────────────────────────────────────┤   │
 │    │              │ #terminalPane (when open)            │   │
 └────┴──────────────┴──────────────────────────────────────┴───┘
@@ -26,7 +26,8 @@ workspace:
   (see "Credits" below). It holds no other control.
 - **Left rail** (`#leftRail`): tools, files, configuration and panel management.
 - **Right rail** (`#rightRail`): navigation, changes and preview controls.
-- **Workspace** (`#workspace`): the panels chosen in the Panels menu, with the
+- **Workspace** (`#workspace`): the panels chosen in the Panels menu (Chat,
+  whose tabs also hold the data browsers, and App), with the
   optional terminal pane below them (`#workbenchBody` is the column holding
   both).
 
@@ -86,25 +87,21 @@ on):
 - **Chat**: the TruACP assistant (`#chatPanel` holding `#leftFrame`).
 - **App**: the running application preview (`#appPanel` holding `#rightPane`,
   `#deviceStage`, `#rightFrame`).
-- **Browsers** (`#panelsBrowsers`), a group that expands and collapses with a
-  chevron, and shows how many browsers are open. Its items are **PostgreSQL**,
-  **Redis**, **Milvus**, **Web** and **Data** — see
-  [23-browsers.md](23-browsers.md).
 
 Clicking an item turns its panel on or off and the workspace updates at once;
 the menu stays open so several panels can be toggled. Each panel exists at most
 once. The order in the workspace is the order of the menu.
 
 - **State** is kept in `localStorage['trustant.panels']` as
-  `{on: {<id>: bool}, size: {<id>: weight}}`. The default is Chat and App on at
-  equal widths. On first load the pre-#286 key `trustant.sidebarHidden` is
-  migrated (`'1'` starts with Chat off) and removed.
+  `{on: {<id>: bool}, size: {<id>: weight}, tab: <chat tab id>}`. The default
+  is Chat and App on at equal widths, on the Chat tab. On first load the
+  pre-#286 key `trustant.sidebarHidden` is migrated (`'1'` starts with Chat
+  off) and removed; `on`/`size` entries of the browsers (panels before they
+  became Chat tabs) are dropped.
 - **Never move an iframe.** Moving or re-inserting an iframe in the DOM reloads
   it, which would lose the assistant's session and the preview's state. So
   panels are ordered with CSS `order`, and Chat and App are only ever hidden
-  with the `hidden` class, never removed. Browser panels keep no state of
-  their own: they are created when turned on and removed when turned off, which
-  also stops their requests.
+  with the `hidden` class, never removed.
 - **Sizes.** Each visible panel is `flex: <weight> 1 0`. A divider
   (`.wb-divider`) sits between each pair of adjacent visible panels; dragging it
   resizes only those two and saves their weights. While dragging, every
@@ -115,14 +112,31 @@ once. The order in the workspace is the order of the menu.
   which its dropdowns reach their minimum; the header never wraps), and the host
   applies it as `#chatPanel`'s `min-width` (default 100px until a value
   arrives). Every other panel keeps a 160px floor.
-- A browser panel has a thin header with its name and an X that turns it off.
 - With every panel off the workspace says "No panels are open. Add one from
   Panels in the left sidebar."
-- A browser whose service is not configured (`GET /api/browse/status`) is
-  disabled in the menu, with the reason as its tooltip; an already open one can
-  still be closed.
 - `window.TrustantPanels = {set(id, on), isOn(id)}` lets the tutorial turn the
-  Chat panel back on (spec/16-tutorial.md).
+  Chat panel back on (spec/16-tutorial.md); `set('chat', true)` also selects
+  the Chat tab.
+
+## Chat tabs
+
+The Chat panel starts with a tab strip (`#chatTabs`, `.wb-tabs`, one
+`#chatTab-<id>` button each): **Chat**, **PostgreSQL**, **Redis**, **Milvus**,
+**Web** and **Data** — the data browsers of [23-browsers.md](23-browsers.md).
+Below it, `#chatBody` holds `#leftFrame` and the browser views. Clicking a tab
+shows that browser in place of the chat; clicking **Chat** goes back to the
+assistant. The active tab is underlined and saved as `tab` in
+`localStorage['trustant.panels']`.
+
+- The chat frame is only ever hidden (`hidden` class) while a browser tab is
+  active, so the assistant session keeps running.
+- A browser view (`#browser-<id>`, `.wb-tab-view`) is mounted with
+  `TrustantViewHost.mount` the first time its tab is picked, and then kept,
+  hidden, so returning to it finds the same state.
+- A browser whose service is not configured (`GET /api/browse/status`) has its
+  tab disabled, with the reason as its tooltip; if it was the saved tab, the
+  Chat tab is shown.
+- The strip scrolls sideways when the panel is narrow.
 
 # Config Menu
 

@@ -1166,8 +1166,9 @@
                     targets: ['#panelsBtn', '#panelsMenu'],
                     title: 'The Panels menu',
                     text: 'Panels chooses what the workspace shows side by side: the Chat with ' +
-                        'the assistant, the App preview, and the Browsers for your PostgreSQL, ' +
-                        'Redis, Milvus and S3 data. Drag the bars between them to resize.',
+                        'the assistant and the App preview. Drag the bar between them to resize. ' +
+                        'The tabs on top of the Chat switch it to the browsers for your ' +
+                        'PostgreSQL, Redis, Milvus and S3 data.',
                     next: 'Next'
                 },
                 {
@@ -1324,8 +1325,8 @@
                     target: '#panelsBtn',
                     title: 'Panels',
                     text: 'Panels adds and removes what the workspace shows: the Chat with the ' +
-                        'assistant, the App preview and the data Browsers. Your chat session keeps ' +
-                        'running while its panel is closed.',
+                        'assistant and the App preview. Your chat session keeps running while its ' +
+                        'panel is closed or a data browser tab is open.',
                     next: 'Next'
                 },
                 {

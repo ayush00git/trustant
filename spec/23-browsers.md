@@ -24,8 +24,8 @@ only calls tools through `TV.call`; it never sees a credential. The same page
 is:
 
 1. an **MCP App** on `/mcp`, served as `ui://trustant/<id>.html`, and
-2. a **workbench panel** (Panels → Browsers, see [3-app.md](3-app.md)), where
-   `app.html` acts as a minimal MCP Apps host.
+2. a **tab of the workbench Chat panel** (see [3-app.md](3-app.md) "Chat
+   tabs"), where `app.html` acts as a minimal MCP Apps host.
 
 The bucket view is one template served twice: the server replaces
 `__TRUSTANT_BUCKET__` in `<body data-bucket="…">` with `web` or `data`.
@@ -80,7 +80,7 @@ frame:
 - `ui/open-link` → `window.open` for `http(s)` URLs only;
 - other requests are refused (`-32601`); notifications are ignored.
 
-The listener removes itself once the panel's iframe is gone. Because the
+The listener removes itself once the view's iframe is gone. Because the
 sandbox has no `allow-modals`, views confirm destructive actions with an
 in-page bar, never `confirm()`.
 

@@ -22,7 +22,7 @@ package main
 //
 //   - as an MCP App (ui://trustant/<name>.html) by the /mcp server, where the
 //     host relays the view's tools/call to the app-only tools below;
-//   - as a workbench panel, where app.html (js/viewhost.js) plays the MCP Apps
+//   - as a workbench Chat tab, where app.html (js/viewhost.js) plays the MCP Apps
 //     host and relays tools/call to POST /api/browse/call.
 //
 // Both paths end in browseCall, so a tool behaves the same in either host.

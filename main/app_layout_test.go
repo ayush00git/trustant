@@ -72,10 +72,24 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 		}
 	}
 
-	// Every browser of the Panels menu is declared.
+	// The browsers are tabs of the Chat panel, not panels (spec/3-app.md
+	// "Chat tabs"): every one is declared in CHAT_TABS, after PANELS.
+	for _, id := range []string{"chatTabs", "chatBody"} {
+		if !strings.Contains(src, `id="`+id+`"`) {
+			t.Errorf("app.html lacks #%s", id)
+		}
+	}
+	tabs := strings.Index(src, "const CHAT_TABS = [")
+	panels := strings.Index(src, "const PANELS = [")
+	if tabs < 0 || panels < 0 || tabs < panels {
+		t.Fatal("app.html must declare PANELS, then CHAT_TABS")
+	}
+	if strings.Contains(src[panels:tabs], "browser: true") {
+		t.Error("a browser is still a panel")
+	}
 	for _, b := range []string{"'postgres'", "'redis'", "'milvus'", "'web'", "'data'"} {
-		if !strings.Contains(src, "id: "+b) {
-			t.Errorf("PANELS lacks the %s browser", b)
+		if !strings.Contains(src[tabs:], "id: "+b) {
+			t.Errorf("CHAT_TABS lacks the %s browser", b)
 		}
 	}
 	// Browser panels are hosted by viewhost.js, in a sandbox without

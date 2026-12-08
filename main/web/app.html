@@ -196,8 +196,15 @@
              would drop the assistant's session (spec/3-app.md "Panels"). -->
         <div id="workbenchBody" class="flex-1 flex flex-col min-w-0 min-h-0">
             <div id="workspace" class="flex-1 flex min-h-0">
+                <!-- Chat panel: a tab strip (Chat + the data browsers) over one
+                     body. A browser tab hides the chat frame, never moves it
+                     (spec/3-app.md "Chat tabs"). -->
                 <section id="chatPanel" class="wb-panel" data-panel="chat" aria-label="Chat">
-                    <iframe id="leftFrame" class="w-full h-full"></iframe>
+                    <!-- Filled by renderChatTabs() from the CHAT_TABS table. -->
+                    <div id="chatTabs" class="wb-tabs" role="tablist" aria-label="Chat and data browsers"></div>
+                    <div id="chatBody" class="wb-panel-body">
+                        <iframe id="leftFrame" class="w-full h-full"></iframe>
+                    </div>
                 </section>
                 <section id="appPanel" class="wb-panel" data-panel="app" aria-label="App preview">
                     <div id="rightPane" class="h-full w-full relative overflow-hidden">
@@ -1136,12 +1143,16 @@
         //
         // Chat and App hold the assistant session and the running preview,
         // so they are only ever hidden: moving or removing an iframe reloads
-        // it. Order comes from CSS `order` for the same reason. Browser panels
-        // keep no state of their own (spec/23-browsers.md), so they are built
-        // when turned on and removed when turned off, which also stops them.
+        // it. Order comes from CSS `order` for the same reason.
         const PANELS = [
             { id: 'chat', label: 'Chat' },
-            { id: 'app', label: 'App' },
+            { id: 'app', label: 'App' }
+        ];
+        // The tabs of the Chat panel (spec/3-app.md "Chat tabs"): the chat
+        // itself and the data browsers (spec/23-browsers.md). A browser tab
+        // shows its view in place of the chat.
+        const CHAT_TABS = [
+            { id: 'chat', label: 'Chat' },
             { id: 'postgres', label: 'PostgreSQL', browser: true },
             { id: 'redis', label: 'Redis', browser: true },
             { id: 'milvus', label: 'Milvus', browser: true },
@@ -1151,16 +1162,12 @@
         const PANELS_KEY = 'trustant.panels';
         const PANEL_MIN_WIDTH = 160;
         const CHECK_SVG = '<svg class="w-4 h-4 text-[color:var(--nu-brand)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>';
-        const CHEVRON_SVG = '<svg class="w-4 h-4 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>';
-        const CLOSE_SVG = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>';
 
         // The chat header never wraps; the TruACP frame reports the width at
         // which its dropdowns hit their minimum, and the panel stops there
         // (#211). It is the Chat panel's min-width, so every layout respects
         // it, not just the drag.
         let chatMinWidth = 100;
-        // Whether the Browsers group of the Panels menu is expanded.
-        let browsersExpanded = false;
         // /api/browse/status services, or null until it answers.
         let browseStatus = null;
 
@@ -1175,6 +1182,11 @@
             localStorage.removeItem('trustant.sidebarHidden');
             if (!state.on || typeof state.on !== 'object') state.on = {};
             if (!state.size || typeof state.size !== 'object') state.size = {};
+            // Browsers were panels before they became Chat tabs: drop them.
+            for (const t of CHAT_TABS) {
+                if (t.browser) { delete state.on[t.id]; delete state.size[t.id]; }
+            }
+            if (!CHAT_TABS.some((t) => t.id === state.tab)) state.tab = 'chat';
             return state;
         }
         const panelState = loadPanelState();
@@ -1184,9 +1196,7 @@
         }
 
         function panelEl(id) {
-            if (id === 'chat') return document.getElementById('chatPanel');
-            if (id === 'app') return document.getElementById('appPanel');
-            return document.getElementById('panel-' + id);
+            return document.getElementById(id === 'chat' ? 'chatPanel' : 'appPanel');
         }
 
         function panelWeight(id) {
@@ -1202,39 +1212,6 @@
             }
         }
 
-        function createBrowserPanel(def) {
-            const section = document.createElement('section');
-            section.id = 'panel-' + def.id;
-            section.className = 'wb-panel';
-            section.dataset.panel = def.id;
-            section.setAttribute('aria-label', def.label);
-
-            const head = document.createElement('div');
-            head.className = 'wb-panel-head';
-            const title = document.createElement('span');
-            title.textContent = def.label;
-            const close = document.createElement('button');
-            close.type = 'button';
-            close.className = 'nu-icon-btn';
-            close.title = 'Close';
-            close.setAttribute('aria-label', 'Close ' + def.label);
-            close.innerHTML = CLOSE_SVG;
-            close.onclick = () => setPanel(def.id, false);
-            head.append(title, close);
-
-            const host = document.createElement('div');
-            host.className = 'wb-panel-body';
-            section.append(head, host);
-            document.getElementById('workspace').appendChild(section);
-
-            if (window.TrustantViewHost) {
-                window.TrustantViewHost.mount(host, def.id);
-            } else {
-                host.textContent = 'The browser host did not load.';
-            }
-            return section;
-        }
-
         function layoutPanels() {
             const workspace = document.getElementById('workspace');
             for (const d of workspace.querySelectorAll('.wb-divider')) d.remove();
@@ -1242,12 +1219,7 @@
             const visible = [];
             PANELS.forEach((def, i) => {
                 const on = !!panelState.on[def.id];
-                let el = panelEl(def.id);
-                if (def.browser) {
-                    if (on && !el) el = createBrowserPanel(def);
-                    if (!on && el) { el.remove(); el = null; }
-                }
-                if (!el) return;
+                const el = panelEl(def.id);
                 el.classList.toggle('hidden', !on);
                 if (!on) return;
                 const order = i * 2;
@@ -1309,31 +1281,85 @@
 
         function setPanel(id, on) {
             panelState.on[id] = !!on;
+            // Turning Chat on for the assistant (the tutorial) means the chat
+            // itself, not a browser tab.
+            if (id === 'chat' && on) panelState.tab = 'chat';
             savePanelState();
             layoutPanels();
+            showChatTab();
         }
 
-        // The tutorial turns the Chat panel on through this when a step needs
-        // the assistant (spec/16-tutorial.md).
+        // The tutorial turns the Chat panel on, on its Chat tab, through this
+        // when a step needs the assistant (spec/16-tutorial.md).
         window.TrustantPanels = {
             set: setPanel,
             isOn: (id) => !!panelState.on[id]
         };
 
-        function panelMenuItem(def, nested) {
-            const on = !!panelState.on[def.id];
+        // Chat tabs. The chat frame is only ever hidden. A browser view is
+        // mounted the first time its tab is picked and then kept, hidden, so
+        // going back to it finds the same query, key or folder.
+        function chatTabUnavailable(def) {
             const status = def.browser && browseStatus ? browseStatus[def.id] : null;
-            const unavailable = !!status && !status.configured;
+            return !!status && !status.configured ? status : null;
+        }
+
+        function selectChatTab(id) {
+            panelState.tab = id;
+            savePanelState();
+            showChatTab();
+        }
+
+        function showChatTab() {
+            let active = panelState.tab;
+            const def = CHAT_TABS.find((t) => t.id === active);
+            if (!def || chatTabUnavailable(def)) active = 'chat';
+            const body = document.getElementById('chatBody');
+            document.getElementById('leftFrame').classList.toggle('hidden', active !== 'chat');
+            for (const t of CHAT_TABS.filter((t) => t.browser)) {
+                let view = document.getElementById('browser-' + t.id);
+                if (t.id === active && !view) {
+                    view = document.createElement('div');
+                    view.id = 'browser-' + t.id;
+                    view.className = 'wb-tab-view';
+                    body.appendChild(view);
+                    if (window.TrustantViewHost) window.TrustantViewHost.mount(view, t.id);
+                    else view.textContent = 'The browser host did not load.';
+                }
+                if (view) view.classList.toggle('hidden', t.id !== active);
+            }
+            renderChatTabs(active);
+        }
+
+        function renderChatTabs(active) {
+            const bar = document.getElementById('chatTabs');
+            bar.textContent = '';
+            for (const def of CHAT_TABS) {
+                const tab = document.createElement('button');
+                tab.type = 'button';
+                tab.id = 'chatTab-' + def.id;
+                tab.className = 'wb-tab' + (def.id === active ? ' is-active' : '');
+                tab.setAttribute('role', 'tab');
+                tab.setAttribute('aria-selected', def.id === active ? 'true' : 'false');
+                tab.textContent = def.label;
+                const unavailable = chatTabUnavailable(def);
+                if (unavailable) {
+                    tab.disabled = true;
+                    tab.title = unavailable.reason || (def.label + ' is not configured');
+                }
+                tab.onclick = () => selectChatTab(def.id);
+                bar.appendChild(tab);
+            }
+        }
+
+        function panelMenuItem(def) {
+            const on = !!panelState.on[def.id];
             const item = document.createElement('button');
             item.type = 'button';
             item.id = 'panelsItem-' + def.id;
-            item.className = 'nu-menu-item' + (nested ? ' pl-7' : '');
+            item.className = 'nu-menu-item';
             item.setAttribute('role', 'menuitemcheckbox');
             item.setAttribute('aria-checked', on ? 'true' : 'false');
-            // A browser whose service is not configured cannot be opened, but
-            // one already open can still be closed.
-            item.disabled = unavailable && !on;
-            if (unavailable) item.title = status.reason || (def.label + ' is not configured');
             const mark = document.createElement('span');
             mark.className = 'w-4 h-4 inline-flex shrink-0';
             mark.innerHTML = on ? CHECK_SVG : '';
@@ -1347,31 +1373,7 @@
         function renderPanelsMenu() {
             const menu = document.getElementById('panelsMenu');
             menu.textContent = '';
-            for (const def of PANELS.filter((p) => !p.browser)) menu.appendChild(panelMenuItem(def, false));
-
-            const rule = document.createElement('div');
-            rule.className = 'my-1 border-t border-[color:var(--nu-rule)]';
-            menu.appendChild(rule);
-
-            const browsers = PANELS.filter((p) => p.browser);
-            const openCount = browsers.filter((p) => panelState.on[p.id]).length;
-            const group = document.createElement('button');
-            group.type = 'button';
-            group.id = 'panelsBrowsers';
-            group.className = 'nu-menu-item';
-            group.setAttribute('aria-expanded', browsersExpanded ? 'true' : 'false');
-            group.innerHTML = CHEVRON_SVG;
-            if (browsersExpanded) group.firstElementChild.style.transform = 'rotate(90deg)';
-            group.append(document.createTextNode('Browsers' + (openCount ? ' (' + openCount + ')' : '')));
-            group.onclick = (e) => {
-                e.stopPropagation();
-                browsersExpanded = !browsersExpanded;
-                renderPanelsMenu();
-            };
-            menu.appendChild(group);
-            if (browsersExpanded) {
-                for (const def of browsers) menu.appendChild(panelMenuItem(def, true));
-            }
+            for (const def of PANELS) menu.appendChild(panelMenuItem(def));
         }
 
         window.addEventListener('message', (e) => {
@@ -1395,6 +1397,7 @@
         }
 
         layoutPanels();
+        showChatTab();
 
         // Which browsers have a configured service (spec/23-browsers.md).
         fetch('/api/browse/status?app=' + encodeURIComponent(appName || ''))
@@ -1402,7 +1405,7 @@
             .then((data) => {
                 if (data && data.services) {
                     browseStatus = data.services;
-                    renderPanelsMenu();
+                    showChatTab();
                 }
             })
             .catch(() => {});

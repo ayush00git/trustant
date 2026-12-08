@@ -211,7 +211,8 @@ all however it ends — finishing, **Exit tutorial** or Escape — because a men
 left open is a page the user did not put in that state.
 
 1. **Panels** — the menu and button together: what the workspace shows side by
-   side (Chat, App, the Browsers) and that the bars between panels resize them.
+   side (Chat, App), that the bar between them resizes them, and that the Chat
+   panel's tabs switch it to the data browsers.
 2. **Config** — the menu as a whole, then **Env** (environment variables,
    development and production), **Skills** (ready-made abilities for the
    assistant) and **AGENTS.md** (the instructions the assistant reads before
