@@ -229,6 +229,39 @@ func TestSupportDir(t *testing.T) {
 	}
 }
 
+func TestDesktopConfig(t *testing.T) {
+	appData, local := t.TempDir(), t.TempDir()
+	classic := filepath.Join(appData, "Claude", "claude_desktop_config.json")
+	// No Claude Desktop at all: the classic path, as before.
+	if got := desktopConfigFor("windows", "", appData, local, ""); got != classic {
+		t.Error(got)
+	}
+	// The Store build: its package names the config under Claude-Data.
+	os.MkdirAll(filepath.Join(local, "Packages", "Claude_pzs8sxrjxfjjc"), 0755)
+	store := filepath.Join(local, "Claude-Data", "claude_pzs8sxrjxfjjc", "claude_desktop_config.json")
+	if got := desktopConfigFor("windows", "", appData, local, ""); got != store {
+		t.Error(got)
+	}
+	// Only its data folder left: still the Store path.
+	os.RemoveAll(filepath.Join(local, "Packages"))
+	os.MkdirAll(filepath.Dir(store), 0755)
+	if got := desktopConfigFor("windows", "", appData, local, ""); got != store {
+		t.Error(got)
+	}
+	// The classic file, when present, wins.
+	os.MkdirAll(filepath.Dir(classic), 0755)
+	os.WriteFile(classic, []byte("{}"), 0644)
+	if got := desktopConfigFor("windows", "", appData, local, ""); got != classic {
+		t.Error(got)
+	}
+	if got := filepath.ToSlash(desktopConfigFor("linux", "/h", "", "", "")); got != "/h/.config/Claude/claude_desktop_config.json" {
+		t.Error(got)
+	}
+	if got := filepath.ToSlash(desktopConfigFor("darwin", "/h", "", "", "")); got != "/h/Library/Application Support/Claude/claude_desktop_config.json" {
+		t.Error(got)
+	}
+}
+
 func TestArgs(t *testing.T) {
 	o, err := parseArgs(nil, io.Discard)
 	if err != nil || o.port != 80 || o.registering() {

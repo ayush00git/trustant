@@ -43,13 +43,54 @@ func supportDirFor(goos, home, appData, xdg string) string {
 
 func desktopConfig() string {
 	home, _ := os.UserHomeDir()
-	switch runtime.GOOS {
+	return desktopConfigFor(runtime.GOOS, home, os.Getenv("APPDATA"), os.Getenv("LOCALAPPDATA"), os.Getenv("XDG_CONFIG_HOME"))
+}
+
+const desktopConfigName = "claude_desktop_config.json"
+
+// desktopConfigFor is the claude_desktop_config.json Claude Desktop reads.
+// On Windows there are two builds: the classic installer keeps it in
+// %APPDATA%\Claude, the Microsoft Store (MSIX) build in
+// %LOCALAPPDATA%\Claude-Data\<package family name, lower case>, next to its
+// package %LOCALAPPDATA%\Packages\Claude_<id> (issue #292). The classic file
+// wins when it exists; otherwise an installed Store package names its file,
+// created on registration; with neither the classic path is returned.
+func desktopConfigFor(goos, home, appData, localAppData, xdg string) string {
+	switch goos {
 	case "darwin":
-		return filepath.Join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
+		return filepath.Join(home, "Library", "Application Support", "Claude", desktopConfigName)
 	case "windows":
-		return filepath.Join(os.Getenv("APPDATA"), "Claude", "claude_desktop_config.json")
+		classic := filepath.Join(appData, "Claude", desktopConfigName)
+		if _, err := os.Stat(classic); err == nil {
+			return classic
+		}
+		if store := storeDesktopConfig(localAppData); store != "" {
+			return store
+		}
+		return classic
 	}
-	return filepath.Join(configHome(home, os.Getenv("XDG_CONFIG_HOME")), "Claude", "claude_desktop_config.json")
+	return filepath.Join(configHome(home, xdg), "Claude", desktopConfigName)
+}
+
+// storeDesktopConfig is the Store build's config path, or "" when no Store
+// package is installed. The package folder names the family; a Claude-Data
+// folder left by an earlier run names it too.
+func storeDesktopConfig(localAppData string) string {
+	if localAppData == "" {
+		return ""
+	}
+	for _, pattern := range []string{
+		filepath.Join(localAppData, "Packages", "Claude_*"),
+		filepath.Join(localAppData, "Claude-Data", "claude_*"),
+	} {
+		matches, _ := filepath.Glob(pattern)
+		for _, m := range matches {
+			if st, err := os.Stat(m); err == nil && st.IsDir() {
+				return filepath.Join(localAppData, "Claude-Data", strings.ToLower(filepath.Base(m)), desktopConfigName)
+			}
+		}
+	}
+	return ""
 }
 
 func codexConfig() string {
