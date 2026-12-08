@@ -710,7 +710,10 @@ function Register-Mcp {
     $flags = @(); $names = @()
     $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
     if (Get-Command claude -ErrorAction SilentlyContinue) { $flags += '-c'; $names += 'Claude Code' }
-    if ((Test-Path (Join-Path $env:APPDATA 'Claude')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'AnthropicClaude'))) {
+    # Classic installer (%APPDATA%\Claude, %LOCALAPPDATA%\AnthropicClaude) or the
+    # Microsoft Store build (package Claude_<id>, data in Claude-Data) — issue #292.
+    if ((Test-Path (Join-Path $env:APPDATA 'Claude')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'AnthropicClaude')) -or
+        (Test-Path (Join-Path $env:LOCALAPPDATA 'Packages\Claude_*')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Claude-Data\claude_*'))) {
         $flags += '-d'; $names += 'Claude Desktop'
     }
     if ((Get-Command codex -ErrorAction SilentlyContinue) -or (Test-Path $codexHome)) { $flags += '-x'; $names += 'Codex' }
