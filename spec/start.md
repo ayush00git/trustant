@@ -456,6 +456,10 @@ When `run.sh` ends, Ctrl-C included, `mcp_down` removes the registration
 (`trumcp --clean`) and prints `MCP server removed from <agents>`.
 `start.ps1` does the same for the Windows agents (`Register-Mcp` and its final
 step, built in the WSL distro) and runs `start.sh -n` with `TRUSTANT_SKIP_MCP=1`.
+Its native calls (`wsl.exe`, `trumcp.exe`) pipe to `Out-Null` and never redirect
+stderr (`*>`, `2>&1`): Windows PowerShell 5.1 turns a redirected stderr line of a
+native command into a terminating error under `$ErrorActionPreference = 'Stop'`,
+which in the `finally` block would skip the removal.
 Failures are warnings (see [22-mcpserver.md](22-mcpserver.md)).
 
 ## .env seeding (first step)

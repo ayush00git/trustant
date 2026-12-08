@@ -25,7 +25,7 @@ The agents launch it over stdio on the host. It is pure Go (darwin, linux, windo
 - **Port and logging.** `--port` defaults to 80 (production); development uses 8910. stdout carries the protocol only; logs go to stderr. Started from a terminal, it prints its usage.
 - **Finding Trustant.**
   - Support directory: `~/Library/Application Support/Trustant` (macOS), `${XDG_CONFIG_HOME:-~/.config}/trustant` (Linux/WSL), `%APPDATA%\Trustant` (Windows).
-  - `current.ip` is re-read on every connection. On Windows a missing file means `127.0.0.1`.
+  - `current.ip` is re-read on every connection. On Windows a missing file means `localhost` (the name, not `127.0.0.1`: the dev server inside WSL listens on the IPv6 wildcard, so `wslrelay.exe` exposes it on Windows at `[::1]:8910` only, and dialing the name tries both `::1` and `127.0.0.1`).
   - `trumcp` dials `<ip>:<port>` with `Host: trustant.miniops.me`.
   - Each failure gives its own error, saying what to do: no IP file, VM unreachable, nothing listening on the port (suggests the other port), not the Trustant MCP API, token refused.
 - **Token.**
@@ -62,7 +62,7 @@ The agents launch it over stdio on the host. It is pure Go (darwin, linux, windo
   - **`-n` / `-v` (no run.sh): register at once and keep.** `trumcp -c|-d|-x --port 8910` for each detected agent, with no reachability check; then `MCP server "trustant" registered in: <agents>`, `restart <agents> to see it`, and how to remove it.
   - **Remove**: `./start.sh -c` (`.\start.ps1 -c`) runs `trumcp --clean` (all agents) and deletes the binary.
   - Every failure is a warning; start goes on.
-  - On Windows `start.ps1` runs `start.sh -n` with `TRUSTANT_SKIP_MCP=1` (the WSL agents are not the user's) and registers the Windows agents itself. trumcp there reaches the dev server on `127.0.0.1:8910` through WSL localhost forwarding (its default when `current.ip` is absent).
+  - On Windows `start.ps1` runs `start.sh -n` with `TRUSTANT_SKIP_MCP=1` (the WSL agents are not the user's) and registers the Windows agents itself. trumcp there reaches the dev server on `localhost:8910` through WSL localhost forwarding (its default when `current.ip` is absent; the relay listens on `[::1]` only, so it must be the name).
 - **`util/mcptest.sh`** (host, `--port 8910`):
   - With no arguments it runs the pinned MCP Inspector on `go run .`.
   - `-k` stops a running test.

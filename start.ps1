@@ -707,7 +707,10 @@ try {
         $registered = $up.HasExited -and ($up.ExitCode -eq 0)
         if (-not $up.HasExited) { try { $up.Kill() } catch { } }
         $cleanFlags = $script:McpFlags
-        & $script:McpBin --clean @cleanFlags *> $null
+        # `| Out-Null`, never `*> $null` or `2>&1`: Windows PowerShell 5.1 turns a
+        # redirected stderr line of a native command into a terminating error
+        # under $ErrorActionPreference = 'Stop', and this is a finally block.
+        & $script:McpBin --clean @cleanFlags | Out-Null
         if ($registered) { Write-Ok "MCP server removed from $($script:McpNames)" }
     }
 }
