@@ -43,6 +43,10 @@ case "$1:$2" in
     printf '{"full_name":"alice/private-app","visibility":"private","default_branch":"trunk","clone_url":"https://github.com/alice/private-app.git"}\n'
     ;;
   api:--method)
+    if [ -n "${TRUSTANT_GH_TOPICS:-}" ]; then
+      printf '[{"full_name":"alice/shop","visibility":"private","default_branch":"main","topics":["x","trustant-app"]},{"full_name":"alice/other","visibility":"public","default_branch":"main","topics":["x"]},{"full_name":"alice/plain","visibility":"public","default_branch":"main"}]\n'
+      exit 0
+    fi
     printf '[{"full_name":"alice/private-app","visibility":"private","default_branch":"trunk"}]\n'
     ;;
   auth:login)
@@ -62,6 +66,10 @@ case "$1:$2" in
 	helper =
 	helper = !$0 auth git-credential
 EOF
+    ;;
+  repo:edit)
+    if [ -n "${TRUSTANT_GH_LOG:-}" ]; then echo "$@" >> "$TRUSTANT_GH_LOG"; fi
+    if [ -n "${TRUSTANT_GH_EDIT_FAIL:-}" ]; then exit 1; fi
     ;;
   repo:create)
     if [ -n "${TRUSTANT_GH_LOG:-}" ]; then echo "$@" >> "$TRUSTANT_GH_LOG"; fi

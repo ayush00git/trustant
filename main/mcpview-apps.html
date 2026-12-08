@@ -437,9 +437,13 @@
       var d = TV.data(r);
       show($("mineTokenBox"), d.available && !d.authenticated);
       $("mineAccount").textContent = !d.available ? "The GitHub CLI is not available in Trustant."
-        : d.authenticated ? "Connected to GitHub as " + d.login + ". Choose a repository, or type one."
+        : d.authenticated ? "Connected to GitHub as " + d.login + ". These are the applications you pushed with Trustant."
         : "Trustant is not logged in to GitHub: log in to list your repositories, or type a public one.";
       if (d.warning) formError(d.warning);
+      if (d.authenticated && !(d.repositories || []).length) {
+        $("mineRepos").innerHTML = '<div class="muted">No Trustant application found. A repository is listed once you Git Push it from here; ' +
+          "to list an existing one, add the topic <b>" + esc(d.topic) + "</b> to it on GitHub, or type it below.</div>";
+      }
       (d.repositories || []).forEach(function (repo) {
         var c = document.createElement("div");
         c.className = "card" + ($("mineRepo").value === repo.name ? " on" : "");

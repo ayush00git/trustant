@@ -29,6 +29,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -124,22 +125,43 @@ func setMCPEnv(ctx context.Context, a mcpEnvSetArgs) (map[string]any, error) {
 	return mcpEnvState(ctx, a.Name)
 }
 
-// mcpGitHubRepos is the repositories of the connected GitHub account, for
-// "load an application you pushed".
+const (
+	mcpGitHubRepoPage  = 50
+	mcpGitHubRepoPages = 4
+)
+
+// mcpMarkRepo marks a pushed repository as a Trustant application (test seam).
+var mcpMarkRepo = markManagedGitHubRepository
+
+// mcpGitHubRepos is the Trustant applications of the connected GitHub
+// account, for "load an application you pushed": of the repositories it can
+// see (the 200 most recently updated), those carrying the trustant-app topic,
+// which Git Push sets.
 func mcpGitHubRepos(ctx context.Context) map[string]any {
-	ctx, cancel := context.WithTimeout(ctx, 2*managedGitHubCommandTimeout)
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(mcpGitHubRepoPages+1)*managedGitHubCommandTimeout)
 	defer cancel()
 	gh := getManagedGitHubStatus(ctx)
-	out := map[string]any{"available": gh.Available, "authenticated": gh.Authenticated, "login": gh.Login, "repositories": []githubRepository{}}
-	if !gh.Authenticated {
-		return out
+	apps := []githubRepository{}
+	out := map[string]any{"available": gh.Available, "authenticated": gh.Authenticated, "login": gh.Login, "topic": managedGitHubAppTopic}
+	if gh.Authenticated {
+		for page := 1; page <= mcpGitHubRepoPages; page++ {
+			repos, err := listManagedGitHubRepositories(ctx, page, mcpGitHubRepoPage)
+			if err != nil {
+				out["warning"] = err.Error()
+				break
+			}
+			for _, r := range repos {
+				if r.trustantApp() {
+					r.Topics = nil
+					apps = append(apps, r)
+				}
+			}
+			if len(repos) < mcpGitHubRepoPage {
+				break
+			}
+		}
 	}
-	repos, err := listManagedGitHubRepositories(ctx, 1, 50)
-	if err != nil {
-		out["warning"] = err.Error()
-	} else if repos != nil {
-		out["repositories"] = repos
-	}
+	out["repositories"] = apps
 	return out
 }
 
@@ -238,7 +260,17 @@ func startMCPPush(a mcpPushArgs) error {
 			}
 		}
 		hooks.progress(3, 3, "Pushing to github.com/"+repo+"...")
-		return callAPIHooked(ctx, nil, http.MethodPost, "/api/publish/push", map[string]any{"name": a.Name, "repo": repo}, true, hooks)
+		r, err := callAPIHooked(ctx, nil, http.MethodPost, "/api/publish/push", map[string]any{"name": a.Name, "repo": repo}, true, hooks)
+		if err == nil && !r.failed() {
+			// The topic is what lists it under "My application". Not being
+			// allowed to set it does not undo a push that worked.
+			mctx, cancel := context.WithTimeout(ctx, managedGitHubCommandTimeout)
+			if merr := mcpMarkRepo(mctx, repo); merr != nil {
+				hooks.output("warning: " + merr.Error() + "; add the topic on GitHub to list it under My application")
+			}
+			cancel()
+		}
+		return r, err
 	})
 }
 

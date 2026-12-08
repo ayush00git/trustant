@@ -53,8 +53,14 @@ or API responses.
   private**; there is no option for another visibility, and an existing
   repository is never changed. Answers `{created, name, visibility,
   default_branch}`, or 502 with a fixed message when GitHub refuses.
+  A created repository gets the topic `trustant-app`
+  (`gh repo edit <repo> --add-topic trustant-app`, which keeps the other
+  topics). The topic marks a Trustant application: the MCP apps view sets it
+  again after every Git Push and lists only repositories carrying it
+  ([22-mcpserver.md](22-mcpserver.md) §3b). Failing to set it is never an
+  error of the create or of the push.
 - `GET /api/github/repos`: requires authentication and returns a bounded page
-  of `name`, `visibility`, and `default_branch`.
+  of `name`, `visibility`, `default_branch`, and `topics` when it has any.
 
 Login has a finite ten-minute deadline. Ordinary status and repository commands
 have finite deadlines. Raw `gh` output is not logged or returned. Login output

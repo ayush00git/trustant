@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -150,6 +151,10 @@ func TestMCPAppDelete(t *testing.T) {
 func TestMCPAppPush(t *testing.T) {
 	app, _ := mcpTestEnv(t) // has a checkout
 	f := installFakePushAPI(t)
+	var markErr error
+	savedMark := mcpMarkRepo
+	mcpMarkRepo = func(_ context.Context, repo string) error { f.log("mark:" + repo); return markErr }
+	t.Cleanup(func() { mcpMarkRepo = savedMark })
 	os.MkdirAll(filepath.Join(WorkspaceDir, "workspace", "barerepo"), 0755) // never checked out
 
 	for _, bad := range []mcpPushArgs{{Name: "nosuchapp", Repo: "a/b"}, {Name: app, Repo: "norepo"}, {Name: app}} {
@@ -160,17 +165,25 @@ func TestMCPAppPush(t *testing.T) {
 	if err := startMCPPush(mcpPushArgs{Name: app, Repo: " acme/shop "}); err != nil {
 		t.Fatal(err)
 	}
-	if s := waitJob(t); s["state"] != "done" || s["kind"] != "push" || f.take() != "save:"+app+":Saved from MCP push:"+app+":acme/shop" {
+	if s := waitJob(t); s["state"] != "done" || s["kind"] != "push" || f.take() != "save:"+app+":Saved from MCP push:"+app+":acme/shop mark:acme/shop" {
 		t.Fatalf("commit then push: %v", s)
 	}
 	if err := startMCPPush(mcpPushArgs{Name: "barerepo", Repo: "acme/bare", Message: "m"}); err != nil {
 		t.Fatal(err)
 	}
-	if s := waitJob(t); s["state"] != "done" || f.take() != "push:barerepo:acme/bare" {
+	if s := waitJob(t); s["state"] != "done" || f.take() != "push:barerepo:acme/bare mark:acme/bare" {
 		t.Fatalf("no checkout, push only: %v", s)
 	}
+	// Not being allowed to set the topic is a warning: the push is done.
+	markErr = errors.New("could not add the topic")
+	startMCPPush(mcpPushArgs{Name: "barerepo", Repo: "acme/bare"})
+	if s := waitJob(t); s["state"] != "done" || !strings.Contains(strings.Join(s["output"].([]string), " "), "warning: could not add the topic") {
+		t.Fatalf("a failed mark must not fail the push: %v", s)
+	}
+	f.take()
+	markErr = nil
 	startMCPPush(mcpPushArgs{Name: "barerepo", Repo: "acme/fresh", Create: true})
-	if s := waitJob(t); s["state"] != "done" || f.take() != "POST-repo:acme/fresh push:barerepo:acme/fresh" {
+	if s := waitJob(t); s["state"] != "done" || f.take() != "POST-repo:acme/fresh push:barerepo:acme/fresh mark:acme/fresh" {
 		t.Fatalf("create, then push: %v", s)
 	}
 	f.saveFail = true
@@ -231,8 +244,18 @@ func TestGitHubTokenLogin(t *testing.T) {
 	if code, body := create(`{"repo":"alice/private-app"}`); code != http.StatusOK || !strings.Contains(body, `"created":true`) {
 		t.Fatalf("missing repo: %d %s", code, body)
 	}
-	if log, _ := os.ReadFile(repoLog); strings.TrimSpace(string(log)) != "repo create alice/private-app --private" {
+	if log, _ := os.ReadFile(repoLog); strings.TrimSpace(string(log)) != "repo create alice/private-app --private\nrepo edit alice/private-app --add-topic trustant-app" {
 		t.Fatalf("gh repo create calls: %q", log)
+	}
+	// "My application" lists only the repositories marked with the topic.
+	t.Setenv("TRUSTANT_GH_TOPICS", "1")
+	listed, _ := json.Marshal(mcpGitHubRepos(context.Background()))
+	if got := string(listed); !strings.Contains(got, "alice/shop") || strings.Contains(got, "alice/other") || strings.Contains(got, "alice/plain") || !strings.Contains(got, `"topic":"trustant-app"`) {
+		t.Fatalf("github_repos: %s", got)
+	}
+	t.Setenv("TRUSTANT_GH_EDIT_FAIL", "1")
+	if err := markManagedGitHubRepository(context.Background(), "alice/shop"); err == nil {
+		t.Fatal("a refused topic was reported as set")
 	}
 	rec := httptest.NewRecorder()
 	handleGitHubToken(rec, httptest.NewRequest(http.MethodGet, "/api/github/token", nil))
