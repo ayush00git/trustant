@@ -392,6 +392,34 @@ func TestStartInitializesRuntimeSourcesOnHost(t *testing.T) {
 	}
 }
 
+// Issue #285: a transient read error off the mount (drvfs on WSL) aborted the
+// ollama extraction half-way, leaving a bin/ollama that reported its version
+// without lib/ollama or the unit, and the next start accepted it as installed.
+// The extraction must be staged and retried, and "installed" must mean the unit
+// exists too.
+func TestStartStagesAndRetriesOllamaExtraction(t *testing.T) {
+	content, err := os.ReadFile("../start.sh")
+	if err != nil {
+		t.Fatalf("read start.sh: %s", err)
+	}
+	start := string(content)
+	for _, required := range []string{
+		`staging="$(mktemp -d /usr/local/.ollama-XXXXXX)"`,
+		`tar -xf - -C "$staging"`,
+		`[ -x "$staging/bin/ollama" ]`,
+		`mv -f "$staging/bin/ollama" /usr/local/bin/ollama`,
+		`[ -f /etc/systemd/system/ollama.service ] &&`,
+		`attempt=$((attempt + 1))`,
+	} {
+		if !strings.Contains(start, required) {
+			t.Fatalf("start.sh is missing ollama staging fragment %q", required)
+		}
+	}
+	if strings.Contains(start, `tar -xf - -C /usr/local`) {
+		t.Fatal("start.sh must not extract the ollama tarball straight into /usr/local")
+	}
+}
+
 // WHY: ssh.sh is the user-facing wrapper — it takes no command and always ends
 // in `exec bash`. start.sh once probed reachability with `./util/ssh.sh true`, whose
 // argument was ignored, so the probe opened an interactive shell and blocked the
