@@ -70,9 +70,19 @@ entrypoint and calls run.sh itself, so invoking it would recurse.
 still holds the loopback addresses and `/etc/hosts` entries the new one needs,
 so the new process exits immediately and its `sudo` supervisor is gone before it
 can record a child PID. Step 1's port sweep cannot cover this, because the
-forwarder deliberately avoids 8910/5173/4096. The signal must be `SIGINT`, never
-`SIGKILL`: `kubefwd` restores `/etc/hosts` on `SIGINT`, and killing it outright
-leaves stale entries that break name resolution for every later run. If a
+forwarder deliberately avoids 8910/5173/4096. The first signal must be `SIGINT`:
+`kubefwd` restores `/etc/hosts` on `SIGINT`. It does not always obey (a
+recurring hang at shutdown), so `kill_kubefwd` waits 5 seconds and then sends
+`SIGKILL` -- the only place that may. A killed forwarder leaves stale
+`/etc/hosts` entries, so `run.sh` restores the file itself from
+`~/.config/trustant/runtime/hosts.kubefwd`, the copy it takes right before
+every spawn, while no forwarder runs.
+
+The PID of the forwarder is saved at start in
+`~/.config/trustant/runtime/kubefwd.pid` (outside the temporary directory) and
+removed on a clean shutdown. The reaper kills that PID too (checking it still
+is a `kubefwd`), and a file still there means the previous run never finished
+its shutdown: `/etc/hosts` is then restored even when no process is left. If a
 forwarder somehow survives, warn and continue -- the readiness check below is
 what reports the real failure.
 
@@ -85,8 +95,9 @@ loopback address. If the process exits or readiness times out, print its
 diagnostic log and abort. The same cleanup trap that owns Air must terminate
 the one `kubefwd` process and remove its temporary log. Because `kubefwd`
 requires `sudo`, `run.sh` records the PID of the privileged child created
-behind the `sudo` supervisor, sends that exact child `SIGINT`, waits for it to
-restore `/etc/hosts` and release forwarded sockets, and only then returns.
+behind the `sudo` supervisor, stops that exact child with `kill_kubefwd`
+(`SIGINT`, then `SIGKILL` and the `/etc/hosts` restore after 5 seconds), and only
+then returns. `SIGHUP` takes the same cleanup path as `SIGINT`/`SIGTERM`.
 Tracking or killing only `$!` (the `sudo` wrapper) is invalid because it can
 leave cleanup racing with an immediate restart. Never start one forwarder per
 service and never modify resolver configuration.

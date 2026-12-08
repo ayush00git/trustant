@@ -571,7 +571,10 @@ func TestRunOwnsOneNamespaceWideKubefwd(t *testing.T) {
 		`KUBEFWD_PID_FILE=`,
 		`printf "%s\n" "$$"`,
 		`exec "$@"`,
-		`sudo -n kill -INT "$KUBEFWD_PID"`,
+		`kill_kubefwd "$KUBEFWD_PID"`,
+		`printf '%s\n' "$KUBEFWD_PID" >"$KUBEFWD_SAVED_PID"`,
+		`cp /etc/hosts "$KUBEFWD_SAVED_HOSTS"`,
+		`trap 'exit 130' INT TERM HUP`,
 		`wait "$KUBEFWD_SUDO_PID"`,
 		`tail -n 80 "$KUBEFWD_LOG"`,
 	} {
@@ -599,14 +602,20 @@ func TestRunOwnsOneNamespaceWideKubefwd(t *testing.T) {
 	} else if spawn := strings.Index(run, "kubefwd svc"); call > spawn {
 		t.Fatal("run.sh must reap leftover kubefwd processes before starting its own")
 	}
-	// SIGKILL skips kubefwd's /etc/hosts restoration, leaving stale entries that
-	// break name resolution for every later run.
-	reaper := run[strings.Index(run, "reap_stale_kubefwd() {"):]
-	reaper = reaper[:strings.Index(reaper, "\n}\n")]
-	for _, forbidden := range []string{"kill -9", "SIGKILL", "-KILL"} {
-		if strings.Contains(reaper, forbidden) {
-			t.Fatalf("reap_stale_kubefwd must not use %s; SIGINT is what lets kubefwd restore /etc/hosts", forbidden)
-		}
+	// SIGKILL skips kubefwd's /etc/hosts restoration, so it is the last resort:
+	// only kill_kubefwd may send it, after SIGINT, and whoever calls it must
+	// restore /etc/hosts when it had to (issue #281).
+	killer := run[strings.Index(run, "kill_kubefwd() {"):]
+	killer = killer[:strings.Index(killer, "\n}\n")]
+	sigint, sigkill := strings.Index(killer, `kill -INT "$pid"`), strings.Index(killer, `kill -KILL "$pid"`)
+	if sigint < 0 || sigkill < sigint || !strings.Contains(killer, "KUBEFWD_KILLED=1") {
+		t.Fatal("kill_kubefwd must send SIGINT, then SIGKILL, and record the forced kill")
+	}
+	if strings.Count(run, "kill -KILL") != 1 || strings.Contains(run, "kill -9 \"") {
+		t.Fatal("only kill_kubefwd may SIGKILL kubefwd")
+	}
+	if strings.Count(run, `KUBEFWD_KILLED" == 1 ]]; then restore_hosts; fi`) != 2 {
+		t.Fatal("the cleanup trap and reap_stale_kubefwd must both restore /etc/hosts after a forced kill")
 	}
 }
 

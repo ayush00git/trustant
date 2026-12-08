@@ -194,6 +194,47 @@ KUBEFWD_PID_FILE=""
 KUBEFWD_LOG=""
 KUBEFWD_RUNTIME_DIR=""
 
+# State that must survive this process, so the NEXT run can finish a shutdown
+# this one did not (closed terminal, dropped VM session, kill -9 of run.sh):
+#   kubefwd.pid    the privileged kubefwd child; removed on a clean shutdown
+#   hosts.kubefwd  /etc/hosts as it was before kubefwd added its entries
+KUBEFWD_STATE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/trustant/runtime"
+KUBEFWD_SAVED_PID="$KUBEFWD_STATE_DIR/kubefwd.pid"
+KUBEFWD_SAVED_HOSTS="$KUBEFWD_STATE_DIR/hosts.kubefwd"
+KUBEFWD_KILLED=0
+
+# kill_kubefwd PID — stop one kubefwd for good. SIGINT first: that is what lets
+# kubefwd restore /etc/hosts and release its sockets. It does not always obey
+# (a recurring hang at shutdown), so after 5 seconds it gets SIGKILL, and
+# KUBEFWD_KILLED tells the caller to put /etc/hosts back itself. The comm check
+# keeps a recycled PID from the saved file from hitting an unrelated process.
+kill_kubefwd() {
+    local pid="$1"
+    [[ "$pid" =~ ^[0-9]+$ ]] || return 0
+    [[ "$(ps -o comm= -p "$pid" 2>/dev/null)" == kubefwd ]] || return 0
+    sudo -n kill -INT "$pid" 2>/dev/null || true
+    for _ in $(seq 1 50); do
+        sudo -n kill -0 "$pid" 2>/dev/null || return 0
+        sleep 0.1
+    done
+    echo "kubefwd $pid ignored SIGINT; killing it (kill -9)"
+    sudo -n kill -KILL "$pid" 2>/dev/null || true
+    KUBEFWD_KILLED=1
+    for _ in $(seq 1 20); do
+        sudo -n kill -0 "$pid" 2>/dev/null || return 0
+        sleep 0.1
+    done
+}
+
+# A killed kubefwd leaves its Service names in /etc/hosts, pointing at dead
+# loopback addresses. Put back the copy taken before it started.
+restore_hosts() {
+    [[ -s "$KUBEFWD_SAVED_HOSTS" ]] || return 0
+    sudo -n cp "$KUBEFWD_SAVED_HOSTS" /etc/hosts 2>/dev/null \
+        && echo "restored /etc/hosts as it was before kubefwd" \
+        || echo "warning: could not restore /etc/hosts from $KUBEFWD_SAVED_HOSTS" >&2
+}
+
 # 6. wait until ^c and terminate everything
 cleanup() {
     echo "Shutting down..."
@@ -203,15 +244,11 @@ cleanup() {
     if [[ "$KUBEFWD_PID" =~ ^[0-9]+$ ]]; then
         # WHY: $! belongs to sudo, not to the privileged kubefwd child. Signal
         # the recorded child directly so it restores /etc/hosts and releases
-        # forwarded sockets before an immediate development restart.
-        sudo -n kill -INT "$KUBEFWD_PID" 2>/dev/null || true
-        for _ in $(seq 1 50); do
-            sudo -n kill -0 "$KUBEFWD_PID" 2>/dev/null || break
-            sleep 0.1
-        done
-        if sudo -n kill -0 "$KUBEFWD_PID" 2>/dev/null; then
-            sudo -n kill -TERM "$KUBEFWD_PID" 2>/dev/null || true
-        fi
+        # forwarded sockets before an immediate development restart; one that
+        # does not obey is killed and /etc/hosts restored here.
+        kill_kubefwd "$KUBEFWD_PID"
+        if [[ "$KUBEFWD_KILLED" == 1 ]]; then restore_hosts; fi
+        rm -f "$KUBEFWD_SAVED_PID"
     elif [[ -n "$KUBEFWD_SUDO_PID" ]]; then
         # WHY: an error before the child publishes its PID must still release
         # the sudo supervisor instead of making EXIT cleanup wait forever.
@@ -236,7 +273,8 @@ cleanup() {
 # 2. SIGINT/SIGTERM exit through the single EXIT cleanup path, so normal
 # failures and Ctrl-C have identical ownership semantics.
 trap cleanup EXIT
-trap 'exit 130' INT TERM
+# HUP too: a closed terminal or dropped VM session must not skip the cleanup.
+trap 'exit 130' INT TERM HUP
 
 # 2b. sanity: k3s must be up and the openserverless namespace present. Do NOT call
 #     ./start.sh here — that is macOS-only and provisions the VM from the host.
@@ -282,25 +320,24 @@ fi
 # sweep cannot catch this: kubefwd excludes trustant-svc precisely so it never
 # binds 8910/5173/4096.
 #
-# SIGINT, not SIGKILL: kubefwd restores /etc/hosts on INT. Killing it outright
-# leaves stale entries that break name resolution for every later run.
+# kill_kubefwd sends SIGINT first, since kubefwd restores /etc/hosts on INT, and
+# SIGKILL only to one that ignores it. A saved PID file means the previous run
+# never finished its shutdown, so /etc/hosts may still carry its entries even
+# when no process is left: restore it then, and after any SIGKILL.
 reap_stale_kubefwd() {
-    local pids pid
-    mapfile -t pids < <(pgrep -x kubefwd 2>/dev/null || true)
+    local pids pid unclean=0
+    mapfile -t pids < <({ pgrep -x kubefwd; cat "$KUBEFWD_SAVED_PID"; } 2>/dev/null | sort -u)
+    [[ -f "$KUBEFWD_SAVED_PID" ]] && unclean=1
+    if [[ "${#pids[@]}" -gt 0 ]] && pgrep -x kubefwd >/dev/null 2>&1; then
+        echo "Terminating leftover kubefwd process(es) from a previous run..."
+    fi
+    for pid in "${pids[@]}"; do
+        kill_kubefwd "$pid"
+    done
+    if [[ "$unclean" == 1 || "$KUBEFWD_KILLED" == 1 ]]; then restore_hosts; fi
+    KUBEFWD_KILLED=0
+    rm -f "$KUBEFWD_SAVED_PID"
     [[ "${#pids[@]}" -gt 0 ]] || return 0
-    echo "Terminating ${#pids[@]} leftover kubefwd process(es) from a previous run..."
-    for pid in "${pids[@]}"; do
-        sudo -n kill -INT "$pid" 2>/dev/null || true
-    done
-    for pid in "${pids[@]}"; do
-        for _ in $(seq 1 50); do
-            sudo -n kill -0 "$pid" 2>/dev/null || break
-            sleep 0.1
-        done
-        if sudo -n kill -0 "$pid" 2>/dev/null; then
-            sudo -n kill -TERM "$pid" 2>/dev/null || true
-        fi
-    done
     # Bounded final drain so the spawn below cannot race a forwarder that is
     # still exiting and has not yet released its sockets.
     for _ in $(seq 1 50); do
@@ -313,6 +350,10 @@ reap_stale_kubefwd() {
 }
 
 reap_stale_kubefwd
+
+# No kubefwd is running now: this is the /etc/hosts a forced kill restores.
+mkdir -p "$KUBEFWD_STATE_DIR"
+cp /etc/hosts "$KUBEFWD_SAVED_HOSTS"
 
 KUBEFWD_RUNTIME_DIR="$(mktemp -d -t trustant-kubefwd.XXXXXX)"
 KUBEFWD_LOG="$KUBEFWD_RUNTIME_DIR/kubefwd.log"
@@ -344,6 +385,8 @@ if [[ ! "$KUBEFWD_PID" =~ ^[0-9]+$ ]]; then
     tail -n 80 "$KUBEFWD_LOG" >&2
     exit 1
 fi
+# Saved at start, outside the temporary directory, for the next run's reaper.
+printf '%s\n' "$KUBEFWD_PID" >"$KUBEFWD_SAVED_PID"
 
 KUBEFWD_READY=false
 for _ in $(seq 1 60); do
