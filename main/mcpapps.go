@@ -266,6 +266,9 @@ func mcpCreateBody(name, starterArg, templateArg string) (map[string]any, error)
 		return map[string]any{"name": name, "repo": mcpDefaultStarter, "templates": mcpDefaultStarterTemplates}, nil
 	}
 	for _, s := range starters {
+		if mcpHiddenStarter(s.Repo) && (strings.EqualFold(s.Name, starterArg) || strings.EqualFold(s.Repo, starterArg)) {
+			return nil, fmt.Errorf("the starter %q needs features the MCP server does not have yet: create it in the Trustant UI", starterArg)
+		}
 		if strings.EqualFold(s.Name, starterArg) || strings.EqualFold(s.Repo, starterArg) {
 			return map[string]any{"name": name, "repo": s.Repo, "templates": s.Templates}, nil
 		}
@@ -325,6 +328,21 @@ func createMCPApp(ctx context.Context, req *mcp.CallToolRequest, a mcpCreateArgs
 	return out, nil
 }
 
+// mcpHiddenStarters are not offered from MCP, for now: truchat streams its
+// answers, which the MCP app view cannot show yet (a tool call returns one
+// result). The Trustant UI still offers them. Remove the entry when streaming
+// is implemented.
+var mcpHiddenStarters = []string{"trustable-ai/truchat"}
+
+func mcpHiddenStarter(repo string) bool {
+	for _, h := range mcpHiddenStarters {
+		if strings.EqualFold(repo, h) {
+			return true
+		}
+	}
+	return false
+}
+
 // defaultStarterFirst puts trureact first, so it is the one the form
 // preselects; it is added when the index does not list it (or is unreachable).
 func defaultStarterFirst(starters []starter) []starter {
@@ -334,6 +352,9 @@ func defaultStarterFirst(starters []starter) []starter {
 	for _, s := range starters {
 		if strings.EqualFold(s.Repo, mcpDefaultStarter) {
 			out[0] = s
+			continue
+		}
+		if mcpHiddenStarter(s.Repo) {
 			continue
 		}
 		out = append(out, s)

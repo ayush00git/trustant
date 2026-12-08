@@ -257,6 +257,18 @@ func TestMCPCatalogDefaultStarterFirst(t *testing.T) {
 	if got := names([]starter{{Repo: "a/py"}, {Repo: mcpDefaultStarter, Name: "Indexed"}, {Repo: "a/go"}}); got != mcpDefaultStarter+" a/py a/go" {
 		t.Errorf("reordered: %s", got)
 	}
+	// truchat is not offered from MCP for now, and only truchat.
+	if got := names([]starter{{Repo: "trustable-ai/truchat"}, {Repo: "trustable-ai/trupy"}}); got != mcpDefaultStarter+" trustable-ai/trupy" {
+		t.Errorf("hidden starter: %s", got)
+	}
+	saved := mcpLoadCatalog
+	mcpLoadCatalog = func() ([]starter, map[string][]application, string) {
+		return []starter{{Name: "Chat", Repo: "trustable-ai/truchat"}}, nil, ""
+	}
+	if _, err := mcpCreateBody("chatapp1", "Chat", ""); err == nil {
+		t.Error("app_create accepted the hidden starter")
+	}
+	mcpLoadCatalog = saved
 	if s := defaultStarterFirst([]starter{{Repo: mcpDefaultStarter, Name: "Indexed"}}); len(s) != 1 || s[0].Name != "Indexed" {
 		t.Errorf("the index entry must be kept: %+v", s)
 	}
