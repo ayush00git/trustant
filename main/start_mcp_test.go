@@ -52,3 +52,27 @@ func TestStartScriptsOwnMCPRegistrationLifetime(t *testing.T) {
 		}
 	}
 }
+
+// Issue #290: a hostagent that outlives its instance keeps a second VM on the
+// same IP, and :8910 then flaps from the host. start.sh kills them on a start,
+// after -s and -k, and when a start is interrupted.
+func TestStartScriptKillsStaleVMs(t *testing.T) {
+	data, err := os.ReadFile("../start.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(data)
+	if n := strings.Count(s, "\n  kill_stale_vms\n"); n != 3 {
+		t.Errorf("kill_stale_vms called on %d of the 3 paths: -s, -k, interrupted start", n)
+	}
+	for _, want := range []string{
+		"kill_stale_vms() {",
+		`local pidfile="$LIMA_HOME/$VM_NAME/ha.pid"`,
+		`index($0, "limactl hostagent") && index($0, f) && $1 != keep`,
+		"ensure_source_submodules\nkill_stale_vms\n",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("start.sh: missing %q", want)
+		}
+	}
+}

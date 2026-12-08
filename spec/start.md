@@ -466,6 +466,17 @@ prints the URL only; `--up` then checks the MCP server and the current app,
 registers the agents and prints `Interrupt with ^C` / `Restart with ./start.sh`.
 When `run.sh` ends, Ctrl-C included, `mcp_down` removes the registration
 (`trumcp --clean`) and prints `MCP server removed from <agents>`.
+
+**Leftover VMs (issue #290, macOS).** A `limactl hostagent` that outlives its
+instance (a stop or delete that did not reach it) keeps its VM running. Every
+`trudev` VM has the same MAC and so the same IP: the host then reaches a VM
+without the dev server part of the time and `:8910` flaps. `kill_stale_vms`
+kills every hostagent whose `--pidfile` is this checkout's
+`data/lima/trudev/ha.pid`, except the pid written in that file: `kill`, up to
+10 s, then `kill -9`; the VM ends with its hostagent. It runs at the beginning
+of a start, after `-s` and `-k`, and when a start is interrupted. It warns with
+the pids, is silent when there is none and never fails the start.
+
 `start.ps1` does the same for the Windows agents (`Register-Mcp` and its final
 step, built in the WSL distro) and runs `start.sh -n` with `TRUSTANT_SKIP_MCP=1`.
 Its native calls (`wsl.exe`, `trumcp.exe`) pipe to `Out-Null` and never redirect

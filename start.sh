@@ -296,7 +296,38 @@ start_vm_abort() {
   if [[ "$1" == delete ]]; then
     limactl delete -f "$VM_NAME" >/dev/null 2>&1 || true
   fi
+  kill_stale_vms
   exit 130
+}
+
+# Issue #290: a hostagent that outlives its instance (a stop or delete that did
+# not reach it) keeps its VM running, and every `trudev` VM gets the same MAC
+# and so the same IP: the host then reaches a VM without the dev server part of
+# the time, and :8910 flaps. Kill every hostagent of this instance dir except
+# the one in ha.pid; the VM is an XPC service of the hostagent and ends with it.
+# Never fatal, silent when there is none.
+kill_stale_vms() {
+  local pidfile="$LIMA_HOME/$VM_NAME/ha.pid" keep pids n
+  keep="$(tr -d '[:space:]' <"$pidfile" 2>/dev/null || true)"
+  stale_vm_pids() {
+    ps -axwwo pid=,command= 2>/dev/null | awk -v f="--pidfile $pidfile " -v keep="$keep" \
+      'index($0, "limactl hostagent") && index($0, f) && $1 != keep {print $1}' || true
+  }
+  pids="$(stale_vm_pids)"
+  [[ -n "$pids" ]] || return 0
+  warn "stopping leftover '$VM_NAME' VMs that Lima no longer tracks (hostagent pid: $(echo $pids))"
+  # shellcheck disable=SC2086
+  kill $pids 2>/dev/null || true
+  for n in 1 2 3 4 5 6 7 8 9 10; do
+    pids="$(stale_vm_pids)"
+    [[ -n "$pids" ]] || break
+    sleep 1
+  done
+  if [[ -n "$pids" ]]; then
+    # shellcheck disable=SC2086
+    kill -9 $pids 2>/dev/null || true
+  fi
+  ok "leftover VMs stopped"
 }
 
 run_guest() {
@@ -1713,6 +1744,7 @@ if [[ "${1:-}" == "-s" ]]; then
   else
     warn "VM '$VM_NAME' does not exist — nothing to do"
   fi
+  kill_stale_vms
   exit 0
 fi
 
@@ -1877,6 +1909,7 @@ if [[ "${1:-}" == "-k" ]]; then
   else
     warn "VM '$VM_NAME' does not exist — nothing to do"
   fi
+  kill_stale_vms
   exit 0
 fi
 
@@ -1907,6 +1940,7 @@ if $NATIVE_LINUX; then
 fi
 
 ensure_source_submodules
+kill_stale_vms
 
 # If the VM already exists, don't re-provision. Start it when needed, refresh
 # support files, wait for SSH readiness, then open VS Code. Use ./start.sh -k

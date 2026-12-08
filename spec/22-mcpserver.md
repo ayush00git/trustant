@@ -53,6 +53,7 @@ The agents launch it over stdio on the host. It is pure Go (darwin, linux, windo
   3. connects to `/mcp`, waits up to 60 s for every proxied MCP server in `app_status` to be `ok`, and checks that the core tools (`app_status`, `app_save`, `files_list`, `files_read`, `files_write`) are listed; prints `✓ MCP server ready: app "<name>", <N> tools, MCP servers: …`;
   4. for each agent prints `<Agent> found - adding MCP server` and registers it (a failure is a warning);
   5. prints `Please ask your agent to list Trustant apps`, `MCP server for <agents> are available`, `Interrupt with ^C`, `Restart with ./start.sh` (`.\start.ps1` on Windows).
+  - Once Trustant has answered, a connection error is not final (issue #290): the init poll is repeated every second until the errors have lasted 30 s, and step 3 is run again on a transport error (connect, `app_status`, tool list) within 30 s. A bad HTTP status, a failed init, MCP servers not `ok` and missing tools still fail at once.
   - A failed check prints `✗ MCP server check failed: <why>` and `MCP server not registered`, then the last two lines, and registers nothing. Exit code 0 only when at least one agent was registered; 130 when interrupted.
   - Lines end in `\r\n`: on macOS the terminal is in raw mode while `limactl shell` runs `run.sh`.
 - **Installed by `start.sh` / `start.ps1`** (issues #277 and #281; there is no `mcp.sh`). Just before the final step (`run.sh`, VS Code, or none with `-n`), on every start:

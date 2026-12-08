@@ -49,6 +49,7 @@ type fake struct {
 	calls  atomic.Int32
 	starts atomic.Int32
 	noAuto bool
+	drops  [2]atomic.Int32        // connections to cut: init, /mcp
 	init   atomic.Pointer[string] // GET/POST /api/v1/init body; initializing when nil
 	status atomic.Pointer[string] // app_status text; the tool is absent when nil
 	mcps   atomic.Pointer[http.Handler]
@@ -112,6 +113,12 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	authed := r.Header.Get("Authorization") == "Bearer "+token
 	host, _, _ := strings.Cut(r.Host, ":")
+	if i := map[string]int{"/api/v1/init": 1, "/mcp": 2}[r.URL.Path]; i > 0 && f.drops[i-1].Add(-1) >= 0 {
+		if c, _, err := w.(http.Hijacker).Hijack(); err == nil {
+			c.Close()
+		}
+		return
+	}
 	switch {
 	case host != trustantHost:
 		http.Error(w, "bad host "+r.Host, 400)
@@ -644,7 +651,7 @@ func TestBridgeAppView(t *testing.T) {
 }
 
 func TestUp(t *testing.T) {
-	for name, d := range map[string]*time.Duration{"server": &upServerWait, "init": &upInitWait, "servers": &upServersWait, "poll": &upPoll, "settle": &upSettle} {
+	for name, d := range map[string]*time.Duration{"server": &upServerWait, "init": &upInitWait, "servers": &upServersWait, "poll": &upPoll, "settle": &upSettle, "flap": &upFlap} {
 		old := *d
 		t.Cleanup(func() { *d = old })
 		*d = 300 * time.Millisecond
@@ -688,6 +695,18 @@ func TestUp(t *testing.T) {
 	if f.starts.Load() != 1 {
 		t.Errorf("%d init POSTs, want 1", f.starts.Load())
 	}
+
+	// Issue #290: connections cut once Trustant answered are tried again.
+	f.drops[0].Store(2)
+	f.drops[1].Store(1)
+	if code, out, reg := run(f, v, all); code != 0 || len(reg) != 2 || f.drops[0].Load() >= 0 || f.drops[1].Load() >= 0 {
+		t.Fatalf("flapping: code=%d reg=%v drops=%d,%d\n%s", code, reg, f.drops[0].Load(), f.drops[1].Load(), out)
+	}
+	f.drops[0].Store(1 << 20)
+	if code, out, reg := run(f, v, all); code != 1 || len(reg) != 0 || !strings.Contains(out, "MCP server check failed") {
+		t.Fatalf("down for good: code=%d reg=%v\n%s", code, reg, out)
+	}
+	f.drops[0].Store(0)
 
 	// Nothing is registered when the check fails; the closing lines still come.
 	for name, c := range map[string]struct{ init, status *string }{
