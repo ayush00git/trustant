@@ -88,6 +88,82 @@ $BASE_PACKAGES = 'sudo curl ca-certificates git iproute2 iptables zstd unzip'
 function Write-Ok   { param([string]$m) Write-Host "OK  $m" -ForegroundColor Green }
 function Write-Warn { param([string]$m) Write-Host "!!  $m" -ForegroundColor Yellow }
 function Write-Step { param([string]$m) Write-Host "--- $m ---" -ForegroundColor Cyan }
+
+# --- trumcp install helpers (issue #296) ---------------------------------------
+# trumcp.exe is the stdio MCP server of every open Claude Code / Claude Desktop /
+# Codex session, so it is usually RUNNING when start.ps1 runs again. Windows
+# refuses to overwrite or delete a running exe but allows renaming it, so the
+# install works like start.sh's `cp .tmp && mv -f`: copy to .tmp, rename the
+# current binary aside (.old), rename the new one into place. The agents keep
+# the renamed file until they restart; the .old copies are swept on the next
+# start, and the ones still in use are left for the start after that.
+function Get-TrumcpBin { Join-Path $env:USERPROFILE '.local\bin\trumcp.exe' }
+
+# Delete the .old copies a previous install or -c left; the ones in use stay.
+function Remove-OldTrumcp {
+    param([string]$bin)
+    $dir = Split-Path $bin
+    if (-not (Test-Path $dir)) { return }
+    Get-ChildItem -Path $dir -Filter 'trumcp.exe.old*' -ErrorAction SilentlyContinue | ForEach-Object {
+        try { Remove-Item -Force $_.FullName -ErrorAction Stop } catch { }
+    }
+}
+
+# Rename $bin aside: .old, or .old-<timestamp> when .old is still in use.
+# Returns the new path; throws when even the rename fails.
+function Move-TrumcpAside {
+    param([string]$bin)
+    $old = "$bin.old"
+    if (Test-Path $old) { $old = "$bin.old-" + (Get-Date -Format 'yyyyMMdd-HHmmss') }
+    Move-Item -Force $bin $old -ErrorAction Stop
+    return $old
+}
+
+# The parents of the processes running trumcp.exe (claude.exe, Codex...), for
+# the message when the binary cannot be replaced or deleted.
+function Get-TrumcpUsers {
+    $list = @()
+    Get-CimInstance Win32_Process -Filter "Name='trumcp.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
+        $p = Get-CimInstance Win32_Process -Filter "ProcessId=$($_.ParentProcessId)" -ErrorAction SilentlyContinue
+        $who = if ($p) { "$($p.Name) (pid $($_.ParentProcessId))" } else { "trumcp.exe (pid $($_.ProcessId))" }
+        $list += $who
+    }
+    return @($list | Sort-Object -Unique)
+}
+
+# Install $built as $bin. Returns 'same' (already that build, nothing done),
+# 'new', 'updated' (the running copy was renamed aside: the agents keep it until
+# they restart), or $null after a warning naming the cause.
+function Install-Trumcp {
+    param([string]$built, [string]$bin)
+    $tmp = "$bin.tmp"
+    try {
+        New-Item -ItemType Directory -Force -Path (Split-Path $bin) | Out-Null
+        Remove-OldTrumcp $bin
+        $same = $false
+        if (Test-Path $bin) {
+            try { $same = (Get-FileHash $bin -ErrorAction Stop).Hash -eq (Get-FileHash $built -ErrorAction Stop).Hash } catch { $same = $false }
+        }
+        if ($same) { return 'same' }
+        Copy-Item -Force $built $tmp -ErrorAction Stop
+        $state = 'new'
+        if (Test-Path $bin) {
+            Move-TrumcpAside $bin | Out-Null
+            $state = 'updated'
+        }
+        Move-Item -Force $tmp $bin -ErrorAction Stop
+        return $state
+    } catch {
+        Remove-Item -Force $tmp -ErrorAction SilentlyContinue
+        $why = $_.Exception.Message
+        $users = Get-TrumcpUsers
+        if ($users.Count -gt 0) { $why = "in use by $($users -join ', '): $why" }
+        Write-Warn "could not install ${bin}: $why"
+        Write-Warn 'MCP server not registered: close the agents running trumcp.exe, or run .\start.ps1 again later'
+        return $null
+    }
+}
+# --- end trumcp install helpers -----------------------------------------------
 function Fail       { param([string]$m) Write-Host "XX  $m" -ForegroundColor Red; exit 1 }
 
 # wsl.exe emits UTF-16LE unless WSL_UTF8 is set, which turns every `--list`
@@ -184,7 +260,8 @@ Usage: .\start.ps1 [options]
 # The counterpart of ./start.sh -c. Touches no distro, so it runs before any
 # WSL check. trumcp --clean with no agent flag deregisters from all of them.
 if ($Clean) {
-    $bin = Join-Path $env:USERPROFILE '.local\bin\trumcp.exe'
+    $bin = Get-TrumcpBin
+    Remove-OldTrumcp $bin
     if (-not (Test-Path $bin)) {
         Write-Warn "$bin not found: no MCP installation to clean"
         Restore-Console
@@ -192,8 +269,21 @@ if ($Clean) {
     }
     & $bin --clean
     if ($LASTEXITCODE -ne 0) { Write-Warn 'trumcp --clean reported errors' }
-    Remove-Item -Force $bin -ErrorAction SilentlyContinue
-    Write-Ok "MCP server removed from Claude Code, Claude Desktop and Codex, and $bin deleted"
+    # A running agent holds the exe: it cannot be deleted, only renamed aside
+    # (issue #296); the next start deletes it once the agents have restarted.
+    try {
+        Remove-Item -Force $bin -ErrorAction Stop
+        Write-Ok "MCP server removed from Claude Code, Claude Desktop and Codex, and $bin deleted"
+    } catch {
+        Write-Ok 'MCP server removed from Claude Code, Claude Desktop and Codex'
+        $users = Get-TrumcpUsers
+        try {
+            $old = Move-TrumcpAside $bin
+            Write-Warn "$bin is in use by $($users -join ', '): renamed to $(Split-Path -Leaf $old), deleted on the next start"
+        } catch {
+            Write-Warn "could not delete or rename ${bin} (in use by $($users -join ', ')): $($_.Exception.Message)"
+        }
+    }
     Write-Host '  restart the agents to drop it; .\start.ps1 registers it again'
     Restore-Console
     exit 0
@@ -636,15 +726,10 @@ function Register-Mcp {
         Write-Warn 'trumcp build failed in the VM: MCP server not registered'
         return
     }
-    $binDir = Join-Path $env:USERPROFILE '.local\bin'
-    $bin = Join-Path $binDir 'trumcp.exe'
-    try {
-        New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-        Copy-Item -Force $built $bin
-    } catch {
-        Write-Warn "could not install ${bin}: MCP server not registered"
-        return
-    }
+    $bin = Get-TrumcpBin
+    $state = Install-Trumcp $built $bin
+    if (-not $state) { return }
+    if ($state -eq 'updated') { Write-Host '  trumcp.exe updated: restart Claude Code / Claude Desktop / Codex to use the new one' }
     if (-not ($VSCode -or $NoRun)) {
         $script:McpBin = $bin
         $script:McpFlags = $flags
