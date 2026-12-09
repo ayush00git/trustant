@@ -490,11 +490,15 @@ When `run.sh` ends, Ctrl-C included, `mcp_down` removes the registration
 (`trumcp --clean`) and prints `MCP server removed from <agents>`.
 
 **Browser (issue #298).** On the same default start a second background waiter
-(`browser_up`, stopped by `browser_down` when `run.sh` ends) polls
+(`browser_up`, stopped by `browser_down` when `run.sh` ends) first waits for
+`trumcp --up` to end (issue #300) - the MCP server is then initialized and
+registered, or has failed with its message; without `trumcp` this wait is
+skipped - and then polls
 `http://trustant.<current.ip, else 127.0.0.1>.nip.io:8910/` every 2s for up to
 10 minutes and opens it on the first answer: `open` on macOS, `xdg-open` on
 Linux only when it exists and `DISPLAY`/`WAYLAND_DISPLAY` is set (a headless
-server is left alone). `start.ps1` does the same with a `Start-Job` polling
+server is left alone). `start.ps1` does the same with a `Start-Job` that
+`Wait-Process`es on `trumcp --up`, then polls
 `http://trustant.127.0.0.1.nip.io:8910/` (WSL localhost forwarding) and
 `Start-Process`. Not with `-n`/`-v`; `TRUSTANT_NO_BROWSER=1` skips it.
 
@@ -1013,3 +1017,7 @@ is the WSL2 default — the distribution's `eth0` address is routable from the
 host, and the apihost `start.sh` publishes is
 `http://<wsl-ip>.nip.io:8080`, on the host-rewrite proxy port, which the
 package's `:80/:443/:6443` firewall dropin does not cover.
+
+**`-k` without the question (issue #300).** `start.ps1 -k` asks to type the
+distribution name before unregistering it; `TRUSTANT_ASSUME_YES=1` skips that
+question. Only `uninstall.ps1` sets it, after its own confirmation.

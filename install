@@ -79,6 +79,8 @@ cat <<EOF
 * 6. Publishing your apps requires a TruServerless or Apache OpenServerless
 *    installation. Visit https://trustant.ai to learn how to get one.
 * 7. Visit https://support.trustant.ai for a support forum.
+* 8. You can uninstall everything with:
+*    cd $DEST ; ./uninstall.sh
 **********************************************************************
 EOF
 }
@@ -359,6 +361,8 @@ echo > /dev/null <<"out-null" ###
 * 6. Publishing your apps requires a TruServerless or Apache OpenServerless
 *    installation. Visit https://trustant.ai to learn how to get one.
 * 7. Visit https://support.trustant.ai for a support forum.
+* 8. You can uninstall everything with:
+*    cd $Dest ; .\uninstall.ps1
 **********************************************************************
 "@
     # The default execution policy may refuse a local .ps1.
