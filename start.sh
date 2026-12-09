@@ -1263,7 +1263,9 @@ finish_native() {
     echo "Press Control-C to stop. Use ./start.sh to start again."
     local rc=0
     mcp_up
+    browser_up
     TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh || rc=$?
+    browser_down
     mcp_down
     return "$rc"
   else
@@ -1803,6 +1805,7 @@ MCP_BIN=""
 MCP_FLAGS=()
 MCP_NAMES=""
 MCP_UP_PID=""
+BROWSER_UP_PID=""
 MCP_FROM_START=0
 ensure_mcp() {
   [[ "${TRUSTANT_SKIP_MCP:-}" == 1 ]] && return 0
@@ -1866,9 +1869,11 @@ run_in_vm() {
   echo "Press Control-C to stop. Use ./start.sh to start again."
   local rc=0
   mcp_up
+  browser_up
   limactl shell --workdir "$MOUNT_DIR" "$VM_NAME" \
     env TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh || rc=$?
   restore_tty
+  browser_down
   mcp_down
   return "$rc"
 }
@@ -1884,6 +1889,44 @@ mcp_up() {
   MCP_FROM_START=1
   # A Ctrl-C that reaches this shell (native Linux) must deregister too.
   trap 'restore_tty; mcp_down; exit 130' INT TERM
+}
+
+# Opens the browser on Trustant once it answers on :8910 (issue #298): a
+# background waiter on the host, next to run.sh, polling the URL run.sh prints
+# (current.ip, else 127.0.0.1). macOS uses `open`; Linux uses `xdg-open` only
+# when there is a display, so a headless server is left alone.
+# TRUSTANT_NO_BROWSER=1 skips it.
+browser_up() {
+  [[ "${TRUSTANT_NO_BROWSER:-}" != 1 ]] || return 0
+  local opener="" ip url
+  if [[ "$(uname -s)" == Darwin ]]; then
+    opener=open
+  elif command -v xdg-open >/dev/null 2>&1 && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+    opener=xdg-open
+  fi
+  [[ -n "$opener" ]] || return 0
+  ip="$(tr -d '[:space:]' <"$SUPPORT_DIR/current.ip" 2>/dev/null || true)"
+  url="http://trustant.${ip:-127.0.0.1}.nip.io:8910/"
+  (
+    for _ in $(seq 1 300); do
+      if curl -s -o /dev/null -m 3 "$url"; then
+        "$opener" "$url" >/dev/null 2>&1 || true
+        exit 0
+      fi
+      sleep 2
+    done
+  ) </dev/null &
+  BROWSER_UP_PID=$!
+  # A Ctrl-C that reaches this shell (native Linux) must stop the waiter too.
+  trap 'restore_tty; browser_down; mcp_down; exit 130' INT TERM
+}
+
+# run.sh is over (Ctrl-C included): stop a waiter that never saw the server.
+browser_down() {
+  [[ -n "$BROWSER_UP_PID" ]] || return 0
+  kill "$BROWSER_UP_PID" 2>/dev/null || true
+  wait "$BROWSER_UP_PID" 2>/dev/null || true
+  BROWSER_UP_PID=""
 }
 
 # The other half: run.sh is over (Ctrl-C included), so the server the agents

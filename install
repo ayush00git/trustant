@@ -247,7 +247,21 @@ then
    echo "WARNING: ollama $OLLAMA_VERSION could not be downloaded - start.sh will use the ollama installer"
 fi
 
-echo "Trustant download is ready, please cd $DEST and type ./start.sh"
+cat <<EOF
+
+**********************************************************************
+* IMPORTANT:
+* 1. BEFORE starting, close Claude Desktop or Codex.
+*    If you do not do this now, you will need to restart them.
+* 2. Open a terminal, cd $DEST and type ./start.sh
+* 3. Downloading and installing the first time can take a few minutes
+*    because it creates a virtual machine - wait until a browser window
+*    with "Select your AI provider" opens.
+* 4. Start (or restart) Claude Desktop or Codex and ask
+*    "show trustant app" and "list trustant apps" to start.
+* 5. You can terminate with ^C. Repeat these instructions to start again.
+**********************************************************************
+EOF
 exit 0
 
 # Above this line is Bash Script -------------------------------------------
@@ -455,7 +469,21 @@ echo > /dev/null <<"out-null" ###
         Write-Host "WARNING: ollama $OllamaVersion could not be downloaded - start.sh will use the ollama installer"
     }
 
-    Write-Host "Trustant download is ready, please cd $Dest and type .\start.ps1"
+    Write-Host @"
+
+**********************************************************************
+* IMPORTANT:
+* 1. BEFORE starting, close Claude Desktop or Codex.
+*    If you do not do this now, you will need to restart them.
+* 2. Open PowerShell, cd $Dest and type .\start.ps1
+* 3. Downloading and installing the first time can take a few minutes
+*    because it creates a virtual machine - wait until a browser window
+*    with "Select your AI provider" opens.
+* 4. Start (or restart) Claude Desktop or Codex and ask
+*    "show trustant app" and "list trustant apps" to start.
+* 5. You can terminate with ^C. Repeat these instructions to start again.
+**********************************************************************
+"@
     # The default execution policy may refuse a local .ps1.
     Write-Host "If PowerShell refuses to run it, run it with: powershell -ExecutionPolicy Bypass -File .\start.ps1"
     Write-Host "(to make it persistent: 'Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy Bypass', then just .\start.ps1)"
