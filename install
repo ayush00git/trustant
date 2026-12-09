@@ -78,6 +78,7 @@ cat <<EOF
 * 5. You can terminate with ^C. Repeat these instructions to start again.
 * 6. Publishing your apps requires a TruServerless or Apache OpenServerless
 *    installation. Visit https://trustant.ai to learn how to get one.
+* 7. Visit https://support.trustant.ai for a support forum.
 **********************************************************************
 EOF
 }
@@ -357,6 +358,7 @@ echo > /dev/null <<"out-null" ###
 * 5. You can terminate with ^C. Repeat these instructions to start again.
 * 6. Publishing your apps requires a TruServerless or Apache OpenServerless
 *    installation. Visit https://trustant.ai to learn how to get one.
+* 7. Visit https://support.trustant.ai for a support forum.
 **********************************************************************
 "@
     # The default execution policy may refuse a local .ps1.
