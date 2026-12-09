@@ -281,6 +281,12 @@ func TestStartScriptsKeepVMInDataAndSeedDist(t *testing.T) {
 		`* 2. Open a terminal, cd $DEST and type ./start.sh`,
 		`* 2. Open PowerShell, cd $Dest and type .\start.ps1`,
 		`with "Select your AI provider" opens.`,
+		// an existing checkout is updated, then the message is shown again
+		`git pull origin "${TRUSTANT_REF:-main}" || ! git submodule update --init --recursive`,
+		`git pull origin $Ref`,
+		`if ($LASTEXITCODE -eq 0) { git submodule update --init --recursive }`,
+		"   next_steps\n   exit 0\n",
+		"        & $NextSteps\n        return\n",
 	} {
 		if !strings.Contains(inst, want) {
 			t.Errorf("install must contain %q", want)

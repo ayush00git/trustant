@@ -39,9 +39,12 @@ scripts as ANSI.
     `X:` (PowerShell);
   - the target folder must already exist - it is never created; only
     `trustant` is created inside it;
-  - `<target>/trustant` must not exist; the error suggests removing it
-    (`rm -rf <dest>` / `Remove-Item -Recurse -Force <dest>`) or running
-    `start.sh`/`start.ps1` there.
+  - when `<target>/trustant` already exists (issue #298) it is **updated in
+    place** instead of cloned: `cd <dest>`, `git pull origin main`
+    (`TRUSTANT_REF` when set), `git submodule update --init --recursive`, then
+    the closing `IMPORTANT:` box is shown again and the installer stops -
+    no requirement checks, `.env` or downloads. A failed update prints an
+    error suggesting to fix the checkout or remove it and retry.
 
   The installer then `cd`s (`Set-Location`, which also switches drive) into
   the target.
