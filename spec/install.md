@@ -92,7 +92,7 @@ scripts as ANSI.
     Downloads go to `<file>.part` and are moved into place only when complete
     (`curl`, `curl.exe` on Windows - much faster than `Invoke-WebRequest`).
 - **It does not start Trustant.** It ends with a `*`-bordered `IMPORTANT:`
-  box (issue #298) of seven steps: close Claude Desktop or Codex first (or
+  box (issue #298) of eight steps: close Claude Desktop or Codex first (or
   restart them later); open a terminal, `cd <dir>` and type `./start.sh`
   (PowerShell: open PowerShell and type `.\start.ps1`); the first run takes a
   few minutes because it creates a virtual machine - wait for the browser
@@ -101,7 +101,9 @@ scripts as ANSI.
   `^C` and repeat the steps to start again; publishing apps requires a
   TruServerless or Apache OpenServerless installation - visit
   https://trustant.ai to learn how to get one; the support forum is at
-  https://support.trustant.ai.
+  https://support.trustant.ai; uninstall everything with
+  `cd <dir> ; ./uninstall.sh` (PowerShell: `.\uninstall.ps1`, see
+  [uninstall.md](uninstall.md)).
   (PowerShell adds, after the box, a hint to run
   `powershell -ExecutionPolicy Bypass -File .\start.ps1` if the default policy
   refuses a local `.ps1`, and

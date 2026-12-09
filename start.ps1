@@ -337,8 +337,11 @@ if ($Destroy) {
     }
     Write-Warn "This unregisters '$Distro' and PERMANENTLY DELETES its Linux filesystem."
     Write-Warn "This repository lives on Windows and is not affected."
-    $answer = Read-Host "Type the distribution name to confirm"
-    if ($answer -ne $Distro) { Fail 'aborted - nothing was deleted' }
+    # uninstall.ps1 has already asked (TRUSTANT_ASSUME_YES=1, issue #300).
+    if ($env:TRUSTANT_ASSUME_YES -ne '1') {
+        $answer = Read-Host "Type the distribution name to confirm"
+        if ($answer -ne $Distro) { Fail 'aborted - nothing was deleted' }
+    }
     Write-Step "Unregistering '$Distro'"
     & wsl.exe --unregister $Distro
     if ($LASTEXITCODE -ne 0) { Fail "failed to unregister '$Distro'" }

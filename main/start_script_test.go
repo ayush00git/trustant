@@ -281,6 +281,8 @@ func TestStartScriptsKeepVMInDataAndSeedDist(t *testing.T) {
 		`* 2. Open a terminal, cd $DEST and type ./start.sh`,
 		`* 2. Open PowerShell, cd $Dest and type .\start.ps1`,
 		`with "Select your AI provider" opens.`,
+		"* 8. You can uninstall everything with:\n*    cd $DEST ; ./uninstall.sh\n",
+		"* 8. You can uninstall everything with:\n*    cd $Dest ; .\\uninstall.ps1\n",
 		// an existing checkout is updated, then the message is shown again
 		`git pull origin "${TRUSTANT_REF:-main}" || ! git submodule update --init --recursive`,
 		`git pull origin $Ref`,
@@ -317,5 +319,53 @@ func TestStartScriptsOpenBrowser(t *testing.T) {
 				t.Errorf("%s must contain %q", file, want)
 			}
 		}
+	}
+}
+
+// uninstall.sh / uninstall.ps1 (issue #300): confirmation first, then the VM
+// (start -k), the MCP server (start -c), the trumcp binary, and the folder last
+// - and only when it is a Trustant checkout.
+func TestUninstallScripts(t *testing.T) {
+	for file, order := range map[string][]string{
+		"../uninstall.sh": {
+			`! -f "$HERE/start.sh" || ! -d "$HERE/main"`,
+			`read -r answer </dev/tty`,
+			`./start.sh -k ||`,
+			`./start.sh -c ||`,
+			`rm -f "$HOME/.local/bin/trumcp"`,
+			`rm -rf "$HERE"`,
+		},
+		"../uninstall.ps1": {
+			`(Join-Path $Here 'start.ps1')`,
+			`Read-Host 'Type yes to confirm'`,
+			`$env:TRUSTANT_ASSUME_YES = '1'`,
+			`-File $Start -k`,
+			`-File $Start -c`,
+			`-Filter 'trumcp.exe*'`,
+			`Remove-Item -Recurse -Force $Here`,
+		},
+	} {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, at := string(b), 0
+		for _, want := range order {
+			i := strings.Index(text[at:], want)
+			if i < 0 {
+				t.Fatalf("%s must contain %q after the previous step", file, want)
+			}
+			at += i
+		}
+		if !strings.Contains(text, "ALL YOUR APPS ARE DELETED") {
+			t.Errorf("%s must warn that the apps are deleted", file)
+		}
+	}
+	ps, err := os.ReadFile("../start.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(ps), `if ($env:TRUSTANT_ASSUME_YES -ne '1') {`) {
+		t.Error("start.ps1 -k must skip its question when TRUSTANT_ASSUME_YES=1")
 	}
 }

@@ -1013,3 +1013,7 @@ is the WSL2 default — the distribution's `eth0` address is routable from the
 host, and the apihost `start.sh` publishes is
 `http://<wsl-ip>.nip.io:8080`, on the host-rewrite proxy port, which the
 package's `:80/:443/:6443` firewall dropin does not cover.
+
+**`-k` without the question (issue #300).** `start.ps1 -k` asks to type the
+distribution name before unregistering it; `TRUSTANT_ASSUME_YES=1` skips that
+question. Only `uninstall.ps1` sets it, after its own confirmation.
