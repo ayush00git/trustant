@@ -789,13 +789,18 @@ if ($script:McpBin) {
     $null = $up.Handle   # without it ExitCode stays empty after the exit
     $fromStart = '1'
 }
-# Opens the default browser on Trustant once it answers on :8910 (issue #298):
-# a background job polling the URL through WSL's localhost forwarding.
+# Opens the default browser on Trustant once it answers on :8910 (issue #298)
+# AND the MCP installation is over (issue #300): a background job that first
+# waits for `trumcp --up` to end - it has then initialized the current app and
+# registered the agents - and then polls the URL through WSL's localhost
+# forwarding. Without trumcp it only polls.
 # $env:TRUSTANT_NO_BROWSER = '1' skips it.
 $browserJob = $null
 if ($env:TRUSTANT_NO_BROWSER -ne '1') {
-    $browserJob = Start-Job -ArgumentList 'http://trustant.127.0.0.1.nip.io:8910/' -ScriptBlock {
-        param($url)
+    $upId = if ($up) { $up.Id } else { 0 }
+    $browserJob = Start-Job -ArgumentList 'http://trustant.127.0.0.1.nip.io:8910/', $upId -ScriptBlock {
+        param($url, $upId)
+        if ($upId) { Wait-Process -Id $upId -ErrorAction SilentlyContinue }
         for ($i = 0; $i -lt 300; $i++) {
             & curl.exe -s -o NUL -m 3 $url
             if ($LASTEXITCODE -eq 0) { Start-Process $url; return }

@@ -304,10 +304,13 @@ func TestStartScriptsOpenBrowser(t *testing.T) {
 			"browser_up\n", "browser_down\n", `"$opener" "$url"`,
 			`TRUSTANT_NO_BROWSER`, `${DISPLAY:-}${WAYLAND_DISPLAY:-}`,
 			`trap 'restore_tty; browser_down; mcp_down; exit 130' INT TERM`,
+			// after the MCP installation, not next to it (issue #300)
+			`while kill -0 "$mcp_pid" 2>/dev/null; do sleep 1; done`,
 		},
 		"../start.ps1": {
 			`Start-Process $url`, `TRUSTANT_NO_BROWSER`, `Stop-Job $browserJob`,
 			`http://trustant.127.0.0.1.nip.io:8910/`,
+			`if ($upId) { Wait-Process -Id $upId -ErrorAction SilentlyContinue }`,
 		},
 	} {
 		b, err := os.ReadFile(file)

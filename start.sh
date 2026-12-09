@@ -1930,9 +1930,12 @@ mcp_up() {
   trap 'restore_tty; mcp_down; exit 130' INT TERM
 }
 
-# Opens the browser on Trustant once it answers on :8910 (issue #298): a
-# background waiter on the host, next to run.sh, polling the URL run.sh prints
-# (current.ip, else 127.0.0.1). macOS uses `open`; Linux uses `xdg-open` only
+# Opens the browser on Trustant once it answers on :8910 (issue #298) AND the
+# MCP installation is over (issue #300): a background waiter on the host, next
+# to run.sh, first waits for `trumcp --up` (mcp_up, called just before) to end
+# - it has then initialized the current app and registered the agents - and
+# then polls the URL run.sh prints (current.ip, else 127.0.0.1). Without
+# trumcp it only polls. macOS uses `open`; Linux uses `xdg-open` only
 # when there is a display, so a headless server is left alone.
 # TRUSTANT_NO_BROWSER=1 skips it.
 browser_up() {
@@ -1946,7 +1949,12 @@ browser_up() {
   [[ -n "$opener" ]] || return 0
   ip="$(tr -d '[:space:]' <"$SUPPORT_DIR/current.ip" 2>/dev/null || true)"
   url="http://trustant.${ip:-127.0.0.1}.nip.io:8910/"
+  local mcp_pid="$MCP_UP_PID"
   (
+    # Not `wait`: trumcp --up is a sibling of this subshell, not its child.
+    if [[ -n "$mcp_pid" ]]; then
+      while kill -0 "$mcp_pid" 2>/dev/null; do sleep 1; done
+    fi
     for _ in $(seq 1 300); do
       if curl -s -o /dev/null -m 3 "$url"; then
         "$opener" "$url" >/dev/null 2>&1 || true
