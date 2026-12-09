@@ -786,11 +786,28 @@ if ($script:McpBin) {
     $null = $up.Handle   # without it ExitCode stays empty after the exit
     $fromStart = '1'
 }
+# Opens the default browser on Trustant once it answers on :8910 (issue #298):
+# a background job polling the URL through WSL's localhost forwarding.
+# $env:TRUSTANT_NO_BROWSER = '1' skips it.
+$browserJob = $null
+if ($env:TRUSTANT_NO_BROWSER -ne '1') {
+    $browserJob = Start-Job -ArgumentList 'http://trustant.127.0.0.1.nip.io:8910/' -ScriptBlock {
+        param($url)
+        for ($i = 0; $i -lt 300; $i++) {
+            & curl.exe -s -o NUL -m 3 $url
+            if ($LASTEXITCODE -eq 0) { Start-Process $url; return }
+            Start-Sleep -Seconds 2
+        }
+    }
+}
 $runExit = 0
 try {
     & wsl.exe -d $Distro -u $User --cd $RepoWsl -- env "TRUSTANT_FROM_START=$fromStart" bash ./run.sh
     $runExit = $LASTEXITCODE
 } finally {
+    if ($browserJob) {
+        try { Stop-Job $browserJob; Remove-Job $browserJob -Force } catch { }
+    }
     if ($up) {
         $registered = $up.HasExited -and ($up.ExitCode -eq 0)
         if (-not $up.HasExited) { try { $up.Kill() } catch { } }

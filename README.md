@@ -8,7 +8,7 @@ You can use Trustant in two ways:
 
  **As an MCP server**, straight from Claude Desktop, Claude Code or Codex: build apps on your machine and publish them wherever you want.
 
-![Trustant as an MCP server](./mcp.png)
+![Trustant as an MCP server](./mcp.jpg)
 
 [Click here to watch a demo](https://www.youtube.com/watch?v=mZOd5bcVi7o).
 

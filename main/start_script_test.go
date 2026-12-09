@@ -277,11 +277,45 @@ func TestStartScriptsKeepVMInDataAndSeedDist(t *testing.T) {
 		`https://pub.trustant.ai/truserverless/truserverless_${TsVersion}_${Arch}.deb`,
 		`https://github.com/ollama/ollama/releases/download/v${OLLAMA_VERSION}/ollama-linux-${ARCH}.tar.zst`,
 		`https://github.com/ollama/ollama/releases/download/v${OllamaVersion}/ollama-linux-${Arch}.tar.zst`,
-		`Trustant download is ready, please cd $DEST and type ./start.sh`,
-		`Trustant download is ready, please cd $Dest and type .\start.ps1`,
+		`* 1. BEFORE starting, close Claude Desktop or Codex.`,
+		`* 2. Open a terminal, cd $DEST and type ./start.sh`,
+		`* 2. Open PowerShell, cd $Dest and type .\start.ps1`,
+		`with "Select your AI provider" opens.`,
+		// an existing checkout is updated, then the message is shown again
+		`git pull origin "${TRUSTANT_REF:-main}" || ! git submodule update --init --recursive`,
+		`git pull origin $Ref`,
+		`if ($LASTEXITCODE -eq 0) { git submodule update --init --recursive }`,
+		"   next_steps\n   exit 0\n",
+		"        & $NextSteps\n        return\n",
 	} {
 		if !strings.Contains(inst, want) {
 			t.Errorf("install must contain %q", want)
+		}
+	}
+}
+
+// start.sh and start.ps1 open the browser once Trustant answers (issue #298),
+// stop the waiter when run.sh ends, and honour TRUSTANT_NO_BROWSER.
+func TestStartScriptsOpenBrowser(t *testing.T) {
+	for file, wants := range map[string][]string{
+		"../start.sh": {
+			"browser_up\n", "browser_down\n", `"$opener" "$url"`,
+			`TRUSTANT_NO_BROWSER`, `${DISPLAY:-}${WAYLAND_DISPLAY:-}`,
+			`trap 'restore_tty; browser_down; mcp_down; exit 130' INT TERM`,
+		},
+		"../start.ps1": {
+			`Start-Process $url`, `TRUSTANT_NO_BROWSER`, `Stop-Job $browserJob`,
+			`http://trustant.127.0.0.1.nip.io:8910/`,
+		},
+	} {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(b), want) {
+				t.Errorf("%s must contain %q", file, want)
+			}
 		}
 	}
 }

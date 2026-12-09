@@ -489,6 +489,15 @@ registers the agents and prints `Interrupt with ^C` / `Restart with ./start.sh`.
 When `run.sh` ends, Ctrl-C included, `mcp_down` removes the registration
 (`trumcp --clean`) and prints `MCP server removed from <agents>`.
 
+**Browser (issue #298).** On the same default start a second background waiter
+(`browser_up`, stopped by `browser_down` when `run.sh` ends) polls
+`http://trustant.<current.ip, else 127.0.0.1>.nip.io:8910/` every 2s for up to
+10 minutes and opens it on the first answer: `open` on macOS, `xdg-open` on
+Linux only when it exists and `DISPLAY`/`WAYLAND_DISPLAY` is set (a headless
+server is left alone). `start.ps1` does the same with a `Start-Job` polling
+`http://trustant.127.0.0.1.nip.io:8910/` (WSL localhost forwarding) and
+`Start-Process`. Not with `-n`/`-v`; `TRUSTANT_NO_BROWSER=1` skips it.
+
 **Installing over a running `trumcp` (issue #296).** `trumcp` is the stdio MCP
 server of every open Claude Code, Claude Desktop or Codex session, so it is
 usually running when `start.sh`/`start.ps1` runs again. `start.sh` copies to

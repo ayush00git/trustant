@@ -61,10 +61,36 @@ then
    echo "ERROR: $TARGET does not exist - create it first or choose another folder"
    exit 1
 fi
+# The closing message, also shown after updating an existing checkout.
+next_steps() {
+cat <<EOF
+
+**********************************************************************
+* IMPORTANT:
+* 1. BEFORE starting, close Claude Desktop or Codex.
+*    If you do not do this now, you will need to restart them.
+* 2. Open a terminal, cd $DEST and type ./start.sh
+* 3. Downloading and installing the first time can take a few minutes
+*    because it creates a virtual machine - wait until a browser window
+*    with "Select your AI provider" opens.
+* 4. Start (or restart) Claude Desktop or Codex and ask
+*    "show trustant app" and "list trustant apps" to start.
+* 5. You can terminate with ^C. Repeat these instructions to start again.
+**********************************************************************
+EOF
+}
+# An existing checkout is updated in place, then the message is shown again.
 if [ -e "$DEST" ]
 then
-   echo "ERROR: $DEST already exists - remove it (rm -rf $DEST) or cd there and run ./start.sh"
-   exit 1
+   echo "$DEST already exists - updating it"
+   cd "$DEST" || exit 1
+   if ! git pull origin "${TRUSTANT_REF:-main}" || ! git submodule update --init --recursive
+   then
+      echo "ERROR: updating $DEST failed - fix it there, or remove it (rm -rf $DEST) and retry"
+      exit 1
+   fi
+   next_steps
+   exit 0
 fi
 cd "$TARGET" || exit 1
 
@@ -247,7 +273,7 @@ then
    echo "WARNING: ollama $OLLAMA_VERSION could not be downloaded - start.sh will use the ollama installer"
 fi
 
-echo "Trustant download is ready, please cd $DEST and type ./start.sh"
+next_steps
 exit 0
 
 # Above this line is Bash Script -------------------------------------------
@@ -307,13 +333,44 @@ echo > /dev/null <<"out-null" ###
         return
     }
     # The target must be an existing folder: trustant is created inside it,
-    # and only there - never on top of an existing checkout.
+    # and only there; an existing checkout is updated, not replaced.
     if (-not (Test-Path -PathType Container $Target)) {
         Write-Host "ERROR: $Target does not exist - create it first or choose another folder"
         return
     }
+    # The closing message, also shown after updating an existing checkout.
+    $NextSteps = {
+    Write-Host @"
+
+**********************************************************************
+* IMPORTANT:
+* 1. BEFORE starting, close Claude Desktop or Codex.
+*    If you do not do this now, you will need to restart them.
+* 2. Open PowerShell, cd $Dest and type .\start.ps1
+* 3. Downloading and installing the first time can take a few minutes
+*    because it creates a virtual machine - wait until a browser window
+*    with "Select your AI provider" opens.
+* 4. Start (or restart) Claude Desktop or Codex and ask
+*    "show trustant app" and "list trustant apps" to start.
+* 5. You can terminate with ^C. Repeat these instructions to start again.
+**********************************************************************
+"@
+    # The default execution policy may refuse a local .ps1.
+    Write-Host "If PowerShell refuses to run it, run it with: powershell -ExecutionPolicy Bypass -File .\start.ps1"
+    Write-Host "(to make it persistent: 'Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy Bypass', then just .\start.ps1)"
+    }
+    # An existing checkout is updated in place, then the message is shown again.
     if (Test-Path $Dest) {
-        Write-Host "ERROR: $Dest already exists - remove it (Remove-Item -Recurse -Force $Dest) or cd there and run .\start.ps1"
+        Write-Host "$Dest already exists - updating it"
+        Set-Location $Dest
+        $Ref = if ($env:TRUSTANT_REF) { $env:TRUSTANT_REF } else { 'main' }
+        git pull origin $Ref
+        if ($LASTEXITCODE -eq 0) { git submodule update --init --recursive }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "ERROR: updating $Dest failed - fix it there, or remove it (Remove-Item -Recurse -Force $Dest) and retry"
+            return
+        }
+        & $NextSteps
         return
     }
 
@@ -455,10 +512,7 @@ echo > /dev/null <<"out-null" ###
         Write-Host "WARNING: ollama $OllamaVersion could not be downloaded - start.sh will use the ollama installer"
     }
 
-    Write-Host "Trustant download is ready, please cd $Dest and type .\start.ps1"
-    # The default execution policy may refuse a local .ps1.
-    Write-Host "If PowerShell refuses to run it, run it with: powershell -ExecutionPolicy Bypass -File .\start.ps1"
-    Write-Host "(to make it persistent: 'Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy Bypass', then just .\start.ps1)"
+    & $NextSteps
 }
 return
 
