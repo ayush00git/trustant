@@ -877,9 +877,48 @@ wait_for_openwhisk() {
 TRIES=150      # x4s = 10 minutes per stage
 DELAY=4
 
+# Stale CNI host-port rules (issue #294). The package's preloaded cluster was
+# built with another node IP: k3s's first start brings up the svclb pods
+# (hostPorts 80/443 for traefik, 8080 for apihost-proxy) and the CNI portmap
+# plugin writes their CNI-HOSTPORT-DNAT rules; then k3s notices the node IP
+# changed and exits on purpose so systemd restarts it, skipping the CNI
+# teardown. The restarted k3s appends the new pods' rules BEHIND the stale
+# ones, and iptables takes the first match: :80 goes to a dead pod IP for good
+# and stage 1 below never passes. Drop every rule whose sandbox (the id in the
+# portmap comment) is gone — never by IP, a live pod may reuse an old one.
+# Idempotent and never fatal: the probes still say what is wrong.
+prune_stale_hostports() {
+  local live rules line id chain ports target
+  live="$(sudo -n k3s crictl pods -q 2>/dev/null || true)"
+  [ -n "$live" ] || return 0
+  rules="$(sudo -n iptables -t nat -S CNI-HOSTPORT-DNAT 2>/dev/null | grep '^-A' || true)"
+  [ -n "$rules" ] || return 0
+  while IFS= read -r line; do
+    id="$(printf '%s\n' "$line" | sed -n 's/.*id: \\"\([0-9a-f]*\)\\".*/\1/p')"
+    chain="${line##* }"
+    [ -n "$id" ] && [ -n "$chain" ] || continue
+    grep -qx "$id" <<<"$live" && continue
+    ports="$(printf '%s\n' "$line" | grep -o 'dports [0-9,]*' || true)"
+    target="$(sudo -n iptables -t nat -S "$chain" 2>/dev/null | grep -o 'to-destination [0-9.:]*' | head -1 || true)"
+    # The rule spec is re-parsed by the shell to undo the quoting of -S.
+    if eval "sudo -n iptables -t nat -D CNI-HOSTPORT-DNAT ${line#-A CNI-HOSTPORT-DNAT }" 2>/dev/null; then
+      sudo -n iptables -t nat -F "$chain" 2>/dev/null || true
+      sudo -n iptables -t nat -X "$chain" 2>/dev/null || true
+      echo "stale host-port rule for ${ports#dports } -> ${target#to-destination } removed (sandbox ${id:0:12} is gone)"
+    else
+      echo "could not remove stale host-port rule in $chain: $line" >&2
+    fi
+  done <<<"$rules"
+}
+
 up=0
+failed=0
+prune_stale_hostports
 for _ in $(seq 1 $TRIES); do
   if curl -fsS -m 5 -o /dev/null http://miniops.me; then up=1; break; fi
+  # k3s may still have been in its node-IP restart when we pruned: look again.
+  failed=$((failed + 1))
+  [ $((failed % 10)) -ne 0 ] || prune_stale_hostports
   sleep $DELAY
 done
 [ "$up" = 1 ] || { echo "http://miniops.me never answered" >&2; exit 1; }

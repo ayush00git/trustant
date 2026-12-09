@@ -429,6 +429,28 @@ names the one that lost:
 Each stage retries every 4s for up to 10 minutes and then aborts the run with the
 stage that timed out (the second one also reporting the last description seen).
 
+**Stale host-port rules on a fresh install (issue #294).** The truserverless
+package ships a preloaded k3s state built on a machine with another node IP
+(`10.1.0.218` at the time of writing). On its first start in a new VM or distro
+k3s brings up the snapshot's `svclb-traefik` (hostPorts 80/443) and
+`svclb-apihost-proxy` (8080) pods, and the CNI `portmap` plugin writes their
+`CNI-HOSTPORT-DNAT` rules. Seconds later k3s logs `NodeIPs changed for the node`
+and **exits with status 1 on purpose** so systemd restarts it; that exit skips
+the CNI teardown. The restarted k3s recreates the pods with new IPs and appends
+their rules *behind* the stale ones, and iptables takes the first match: `:80`
+is DNATed to a dead pod IP (soon reused by another pod, which refuses it), so
+stage 1 would never pass. The guest script therefore runs
+`prune_stale_hostports` before the first probe and again after every 10 failed
+ones (k3s may still be mid-restart the first time): it lists the live sandboxes
+(`k3s crictl pods -q`) and, for every `CNI-HOSTPORT-DNAT` rule whose sandbox id
+(the `id:` in the portmap comment) is not among them, deletes the rule and
+flushes and deletes its `CNI-DN-*` chain, printing
+`stale host-port rule for <ports> -> <target> removed`. Rules are matched by
+sandbox id, never by IP, so a live pod that reuses an old address is never
+touched. The step is idempotent and never fatal. The ideal fix is in the
+package's postinst (another repo); this keeps `start.sh` self-healing until then.
+Manual scenario: [tests/fresh-install-hostports.md](../tests/fresh-install-hostports.md).
+
 ## GitHub CLI availability in the VM
 
 `start.sh` must explicitly ensure GitHub CLI is installed in the VM with
@@ -475,6 +497,23 @@ Linux only when it exists and `DISPLAY`/`WAYLAND_DISPLAY` is set (a headless
 server is left alone). `start.ps1` does the same with a `Start-Job` polling
 `http://trustant.127.0.0.1.nip.io:8910/` (WSL localhost forwarding) and
 `Start-Process`. Not with `-n`/`-v`; `TRUSTANT_NO_BROWSER=1` skips it.
+
+**Installing over a running `trumcp` (issue #296).** `trumcp` is the stdio MCP
+server of every open Claude Code, Claude Desktop or Codex session, so it is
+usually running when `start.sh`/`start.ps1` runs again. `start.sh` copies to
+`trumcp.tmp` and `mv -f`s it over the binary, which Unix allows (the running
+processes keep the old inode). Windows refuses to overwrite or delete a running
+exe but allows renaming it, so `start.ps1` (`Install-Trumcp`) does the same in
+three moves: sweep the `trumcp.exe.old*` copies a previous run left (the ones
+still in use stay, silently), skip the install when the installed binary already
+has the built one's hash, else copy to `trumcp.exe.tmp`, rename the current
+`trumcp.exe` to `trumcp.exe.old` (or `.old-<timestamp>` when `.old` is still in
+use), and rename `.tmp` into place. The agents keep the renamed file until they
+restart, which the script says in one line
+(`trumcp.exe updated: restart Claude Code / Claude Desktop / Codex to use the new one`).
+When even the rename fails, the warning names the cause and the agents holding
+the exe (`in use by claude.exe (pid N), ...`), and what to do (close them or run
+`.\start.ps1` again later); nothing is registered. A failure here is never fatal.
 
 **Leftover VMs (issue #290, macOS).** A `limactl hostagent` that outlives its
 instance (a stop or delete that did not reach it) keeps its VM running. Every
@@ -538,7 +577,10 @@ it (no reinstall) — the Stopped path above.
 (unregisters it from Claude Code, Claude Desktop and Codex), then deletes the
 binary. It touches no VM and runs before any check; a missing binary is a
 warning, nothing to clean. `.\start.ps1 -c` (`-Clean`) does the same on Windows
-with `%USERPROFILE%\.local\bin\trumcp.exe`.
+with `%USERPROFILE%\.local\bin\trumcp.exe`; when a running agent holds the exe
+it cannot be deleted, so it is renamed to `trumcp.exe.old` with a warning naming
+the agents (`is in use by claude.exe (pid N): renamed to trumcp.exe.old, deleted
+on the next start`), never reported as deleted; the next start or `-c` sweeps it.
 ./start.sh -h (`.\start.ps1 -h`, `-Help`) lists the options and exits. Any other
 unknown `start.sh` option fails with the help.
 

@@ -31,6 +31,8 @@ Convenience scripts that set up Trustant from sources and register its MCP serve
 
 After installing, remember to restart Claude Code, Claude Desktop or Codex so they pick up the MCP server.
 
+In Claude Desktop use a Chat or Cowork session: its Code tab cannot show the Trustant views (an [upstream bug](https://github.com/anthropics/claude-code/issues/106708), the views say so).
+
 To check that the MCP server is registered, ask the AI to `list trustant apps`, then `show trustant app` to see the default app you can modify.
 
 More user-friendly one-click installers are available from [Trustant.ai](https://trustant.ai)
