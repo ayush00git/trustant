@@ -328,7 +328,9 @@ start. Extracting straight into `/usr/local` once left a `bin/ollama` without it
 `lib/ollama` or unit, and the next start accepted it as installed. "Already
 installed" therefore requires the pinned version **and**
 `/etc/systemd/system/ollama.service`, the last file the install writes (upstream's
-installer writes it too); anything less is reinstalled.
+installer writes it too); anything less is reinstalled. This check runs before
+the tarball is cached, so an installed ollama never triggers the ~1.5GB download
+(issue #302).
 
 `OLLAMA_VERSION` is a plain variable near the top of `start.sh`, defaulting to
 the image's `ARG OLLAMA_VERSION=` and overridable from the environment. It names
