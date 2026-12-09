@@ -76,6 +76,8 @@ cat <<EOF
 * 4. Start (or restart) Claude Desktop or Codex and ask
 *    "show trustant app" and "list trustant apps" to start.
 * 5. You can terminate with ^C. Repeat these instructions to start again.
+* 6. Publishing your apps requires a TruServerless or Apache OpenServerless
+*    installation. Visit https://trustant.ai to learn how to get one.
 **********************************************************************
 EOF
 }
@@ -353,6 +355,8 @@ echo > /dev/null <<"out-null" ###
 * 4. Start (or restart) Claude Desktop or Codex and ask
 *    "show trustant app" and "list trustant apps" to start.
 * 5. You can terminate with ^C. Repeat these instructions to start again.
+* 6. Publishing your apps requires a TruServerless or Apache OpenServerless
+*    installation. Visit https://trustant.ai to learn how to get one.
 **********************************************************************
 "@
     # The default execution policy may refuse a local .ps1.
