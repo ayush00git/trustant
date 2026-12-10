@@ -59,7 +59,7 @@ jobs:
         id: dist
         run: |
           OLLAMA_VERSION="$(grep -m1 '^ARG OLLAMA_VERSION=' image/Dockerfile | cut -d= -f2 | tr -d ' ')"
-          echo "key=dist-$(dpkg --print-architecture)-$(head -n1 truserverless.txt | tr -d '[:space:]')-ollama-${OLLAMA_VERSION}" >>"$GITHUB_OUTPUT"
+          echo "key=dist-$(dpkg --print-architecture)-$(head -n1 main/truserverless.txt | tr -d '[:space:]')-ollama-${OLLAMA_VERSION}" >>"$GITHUB_OUTPUT"
 
       # start.sh skips both big downloads when they are already in dist/.
       - name: Cache dist/ downloads
@@ -105,7 +105,7 @@ jobs:
       # default project never calls a model, so a placeholder is enough.
       - name: Seed a placeholder provider
         run: |
-          set -a; source .env; set +a
+          set -a; source main/.env; set +a
           WS="$(eval echo "$WORKSPACE_DIR")/trustant.json"
           [[ -s "$WS" ]] || echo '{}' >"$WS"
           jq '.provider = "private" | .pi = {"default": "ci-model"}' "$WS" >"$WS.tmp" && mv "$WS.tmp" "$WS"

@@ -25,7 +25,7 @@ the native-Linux path of [start.md](start.md), the same as a developer Linux hos
    is private but in the same org, so the job's `GITHUB_TOKEN` reaches it. A
    plain anonymous `git clone --recurse-submodules` would not.
 3. `dist/` is cached with `actions/cache`. The key is the dpkg arch, the
-   `truserverless.txt` pin and the `OLLAMA_VERSION` from `image/Dockerfile`.
+   `main/truserverless.txt` pin and the `OLLAMA_VERSION` from `image/Dockerfile`.
    `start.sh` skips both downloads on a cache hit.
 4. `./start.sh -n` in the foreground, with stdin on `/dev/null` so any
    prompt fails instead of hanging, and a 45-minute step timeout. On native
