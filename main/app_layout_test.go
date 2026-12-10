@@ -107,4 +107,12 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 	if !strings.Contains(string(host), "'allow-scripts allow-forms allow-popups allow-downloads'") {
 		t.Error("viewhost.js sandbox changed")
 	}
+	// The panel works on the app the page loaded, never on the NAME cookie,
+	// which another tab rewrites (PR #289 review).
+	if strings.Contains(string(host), "cookie(") || !strings.Contains(string(host), "app: app,") {
+		t.Error("viewhost.js must send the app passed to mount, not the NAME cookie")
+	}
+	if !strings.Contains(src, "TrustantViewHost.mount(view, t.id, appName)") {
+		t.Error("app.html must pass its appName to TrustantViewHost.mount")
+	}
 }

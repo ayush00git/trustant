@@ -18,6 +18,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -80,6 +81,7 @@ func TestS3BucketMapping(t *testing.T) {
 type fakeS3 struct {
 	mu      sync.Mutex
 	objects map[string][]byte // "bucket/key"
+	ctypes  map[string]string // "bucket/key" -> Content-Type; default application/octet-stream
 	t       *testing.T
 }
 
@@ -118,8 +120,18 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Write([]byte(`<Error><Code>NoSuchKey</Code><Message>The key does not exist</Message></Error>`))
 			return
 		}
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Range", "bytes 0-"+strconv.Itoa(len(data)-1)+"/"+strconv.Itoa(len(data)))
+		ctype := f.ctypes[k]
+		if ctype == "" {
+			ctype = "application/octet-stream"
+		}
+		full := len(data)
+		if rng := strings.TrimPrefix(r.Header.Get("range"), "bytes=0-"); rng != r.Header.Get("range") {
+			if end, err := strconv.Atoi(rng); err == nil && end+1 < len(data) {
+				data = data[:end+1]
+			}
+		}
+		w.Header().Set("Content-Type", ctype)
+		w.Header().Set("Content-Range", "bytes 0-"+strconv.Itoa(len(data)-1)+"/"+strconv.Itoa(full))
 		w.WriteHeader(206)
 		w.Write(data)
 	case r.Method == "PUT":
@@ -179,5 +191,44 @@ func TestS3ToolsAgainstFakeServer(t *testing.T) {
 	}
 	if _, err := s3Preview(ctx, cfg, s3ObjectArgs{Bucket: "data", Key: "a\nb"}); err == nil {
 		t.Fatal("a key with control characters must be refused")
+	}
+}
+
+// An image whose key has no image extension is first read with the text
+// limit; it must be read again whole, and a cut image is never sent (PR #289
+// review).
+func TestS3PreviewImageWithoutExtension(t *testing.T) {
+	img := append([]byte{0x89, 'P', 'N', 'G'}, make([]byte, browseS3TextMax*2)...)
+	big := make([]byte, browseS3ImageMax+10)
+	f := &fakeS3{
+		objects: map[string][]byte{"u-data/photo": img, "u-data/huge": big},
+		ctypes:  map[string]string{"u-data/photo": "image/png", "u-data/huge": "image/png"},
+		t:       t,
+	}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	saved, savedNow := browseS3EndpointOverride, browseNow
+	browseS3EndpointOverride = strings.TrimPrefix(srv.URL, "http://")
+	browseNow = func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
+	t.Cleanup(func() { browseS3EndpointOverride, browseNow = saved, savedNow })
+
+	cfg := &opsConfig{}
+	cfg.S3.Host = "s3"
+	cfg.S3.Bucket.Static, cfg.S3.Bucket.Data = "u-web", "u-data"
+	cfg.S3.Access.Key, cfg.S3.Secret.Key = "AK", "SK"
+	ctx := context.Background()
+
+	pv, err := s3Preview(ctx, cfg, s3ObjectArgs{Bucket: "data", Key: "photo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "data:image/png;base64," + base64.StdEncoding.EncodeToString(img)
+	if pv["image"] != want || pv["too_large"] != nil {
+		t.Fatalf("image without extension must be previewed whole: too_large=%v, image len %d, want %d",
+			pv["too_large"], len(fmt.Sprint(pv["image"])), len(want))
+	}
+	pv, err = s3Preview(ctx, cfg, s3ObjectArgs{Bucket: "data", Key: "huge"})
+	if err != nil || pv["too_large"] != true || pv["image"] != nil {
+		t.Fatalf("an image over the limit must be refused, not cut: %v %v", pv["too_large"], err)
 	}
 }

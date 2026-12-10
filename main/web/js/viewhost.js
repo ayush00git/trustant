@@ -27,24 +27,23 @@
  * Go handlers as the MCP tools. trustant-auth.js adds the CSRF header to that
  * fetch, as for every other /api call of this page.
  *
- * window.TrustantViewHost.mount(container, browserId)
+ * window.TrustantViewHost.mount(container, browserId, app)
+ *
+ * app is the name the page fixed at load. It is never re-read from the NAME
+ * cookie: opening another app in a second tab rewrites that cookie, and this
+ * panel would then browse and change the other app's services.
  */
 (function () {
     'use strict';
 
     const PROTOCOL = '2026-01-26';
 
-    function cookie(name) {
-        const m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
-        return m ? decodeURIComponent(m[1]) : '';
-    }
-
-    async function callTool(params) {
+    async function callTool(app, params) {
         const p = params || {};
         const resp = await fetch('/api/browse/call', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ app: cookie('NAME'), name: p.name, arguments: p.arguments || {} })
+            body: JSON.stringify({ app: app, name: p.name, arguments: p.arguments || {} })
         });
         let data = null;
         try { data = await resp.json(); } catch (e) { data = null; }
@@ -52,7 +51,7 @@
         return data;
     }
 
-    function mount(container, browserId) {
+    function mount(container, browserId, app) {
         const frame = document.createElement('iframe');
         // allow-downloads: the bucket views save files; allow-popups: open
         // links. Never allow-same-origin — that would hand the view this page.
@@ -89,7 +88,7 @@
                 });
                 break;
             case 'tools/call':
-                callTool(m.params).then(
+                callTool(app, m.params).then(
                     (result) => reply(m.id, result),
                     (err) => fail(m.id, -32603, err.message || String(err))
                 );

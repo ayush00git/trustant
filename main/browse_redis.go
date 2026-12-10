@@ -286,6 +286,7 @@ type redisSetArgs struct {
 	Key   string `json:"key" jsonschema:"the key, without the app prefix"`
 	Value string `json:"value" jsonschema:"string value"`
 	TTL   int64  `json:"ttl,omitempty" jsonschema:"expiry in seconds; 0 keeps no expiry"`
+	NX    bool   `json:"nx,omitempty" jsonschema:"only create the key: fail if it already exists"`
 }
 
 type redisExpireArgs struct {
@@ -489,8 +490,16 @@ func redisSet(ctx context.Context, cfg *opsConfig, a redisSetArgs) (map[string]a
 	if a.TTL > 0 {
 		args = append(args, "EX", strconv.FormatInt(a.TTL, 10))
 	}
-	if _, err := rc.do(args...); err != nil {
+	// NX: creating a key must never replace an existing one, of any type.
+	if a.NX {
+		args = append(args, "NX")
+	}
+	reply, err := rc.do(args...)
+	if err != nil {
 		return nil, err
+	}
+	if a.NX && reply == nil {
+		return nil, fmt.Errorf("key %q already exists", strings.TrimPrefix(key, prefix))
 	}
 	return map[string]any{"key": strings.TrimPrefix(key, prefix), "set": true}, nil
 }
@@ -537,7 +546,7 @@ func redisExpire(ctx context.Context, cfg *opsConfig, a redisExpireArgs) (map[st
 func registerBrowseRedisTools() {
 	defineBrowseTool("redis_scan", "Scan the app's Redis keys (inside its prefix), with type and TTL (for the Redis browser).", redisScan)
 	defineBrowseTool("redis_get", "Read one Redis key of the app: its type, TTL and a page of its value.", redisGet)
-	defineBrowseTool("redis_set", "Set a string key of the app's Redis, optionally with a TTL.", redisSet)
+	defineBrowseTool("redis_set", "Set a string key of the app's Redis, optionally with a TTL; with nx it only creates the key.", redisSet)
 	defineBrowseTool("redis_del", "Delete one key of the app's Redis.", redisDel)
 	defineBrowseTool("redis_expire", "Set or remove the expiry of one key of the app's Redis.", redisExpire)
 }

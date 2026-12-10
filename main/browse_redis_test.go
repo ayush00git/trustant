@@ -128,10 +128,24 @@ func (f *fakeRedis) exec(a []string) string {
 	case "GETRANGE":
 		return bulk(f.data[a[1]])
 	case "SET":
+		var ttl int64
+		nx := false
+		for i := 3; i < len(a); i++ {
+			switch a[i] {
+			case "NX":
+				nx = true
+			case "EX":
+				i++
+				ttl, _ = strconv.ParseInt(a[i], 10, 64)
+			}
+		}
+		if _, exists := f.data[a[1]]; nx && exists {
+			return "$-1\r\n"
+		}
 		f.data[a[1]] = a[2]
-		if len(a) == 5 {
-			n, _ := strconv.ParseInt(a[4], 10, 64)
-			f.ttl[a[1]] = n
+		delete(f.ttl, a[1])
+		if ttl > 0 {
+			f.ttl[a[1]] = ttl
 		}
 		return "+OK\r\n"
 	case "DEL":
@@ -204,6 +218,16 @@ func TestRedisToolsStayInsideThePrefix(t *testing.T) {
 	}
 	if f.data["app1:k"] != "v" || f.ttl["app1:k"] != 60 {
 		t.Fatalf("set: %v %v", f.data, f.ttl)
+	}
+	// "New key" (nx) must not overwrite an existing key (PR #289 review).
+	if _, err := redisSet(ctx, cfg, redisSetArgs{Key: "k", Value: "other", NX: true}); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("nx over an existing key must fail: %v", err)
+	}
+	if f.data["app1:k"] != "v" || f.ttl["app1:k"] != 60 {
+		t.Fatalf("nx must leave the key and its TTL alone: %v %v", f.data, f.ttl)
+	}
+	if _, err := redisSet(ctx, cfg, redisSetArgs{Key: "fresh", Value: "x", NX: true}); err != nil || f.data["app1:fresh"] != "x" {
+		t.Fatalf("nx on a new key must create it: %v %v", err, f.data)
 	}
 	if _, err := redisExpire(ctx, cfg, redisExpireArgs{Key: "k", TTL: 0}); err != nil || f.ttl["app1:k"] != 0 {
 		t.Fatalf("persist: %v %v", err, f.ttl)

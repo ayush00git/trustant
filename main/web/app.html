@@ -1323,7 +1323,7 @@
                     view.id = 'browser-' + t.id;
                     view.className = 'wb-tab-view';
                     body.appendChild(view);
-                    if (window.TrustantViewHost) window.TrustantViewHost.mount(view, t.id);
+                    if (window.TrustantViewHost) window.TrustantViewHost.mount(view, t.id, appName);
                     else view.textContent = 'The browser host did not load.';
                 }
                 if (view) view.classList.toggle('hidden', t.id !== active);

@@ -355,10 +355,19 @@ func s3Preview(ctx context.Context, cfg *opsConfig, a s3ObjectArgs) (map[string]
 	if err != nil {
 		return nil, err
 	}
+	isImage := strings.HasPrefix(ctype, "image/") && !strings.Contains(ctype, "svg")
+	// The key had no image extension but S3 says it is one: it was read with
+	// the text limit, so read it again with the image limit.
+	if isImage && max < browseS3ImageMax && size > int64(len(data)) && size <= browseS3ImageMax {
+		if data, size, ctype, err = s3Get(ctx, cfg, a, browseS3ImageMax); err != nil {
+			return nil, err
+		}
+	}
 	out := map[string]any{"key": a.Key, "size": size, "content_type": ctype}
 	switch {
-	case strings.HasPrefix(ctype, "image/") && !strings.Contains(ctype, "svg"):
-		if size > browseS3ImageMax || int64(len(data)) > browseS3ImageMax {
+	case isImage:
+		// Never send a cut image: a partial file renders as a broken picture.
+		if size > browseS3ImageMax || int64(len(data)) > browseS3ImageMax || int64(len(data)) < size {
 			out["too_large"] = true
 			return out, nil
 		}

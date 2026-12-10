@@ -66,7 +66,7 @@ Every other `/api/browse/…` path is 404.
 
 ## 3. The workbench host (`web/js/viewhost.js`)
 
-`TrustantViewHost.mount(container, id)` creates an iframe on
+`TrustantViewHost.mount(container, id, app)` creates an iframe on
 `/api/browse/view/<id>` with `sandbox="allow-scripts allow-forms allow-popups
 allow-downloads"` — **never `allow-same-origin`**: the view has an opaque
 origin and cannot read the page, its cookies or the session. It speaks the MCP
@@ -75,8 +75,9 @@ frame:
 
 - `ui/initialize` → protocol `2026-01-26`, host `trustant-workbench`,
   `displayMode: inline`;
-- `tools/call` → `POST /api/browse/call` with the app of the `NAME` cookie;
-  an HTTP error becomes a JSON-RPC error;
+- `tools/call` → `POST /api/browse/call` with the `app` given to `mount` —
+  the name `app.html` fixed at load, never the `NAME` cookie, which opening
+  another app in a second tab rewrites; an HTTP error becomes a JSON-RPC error;
 - `ui/open-link` → `window.open` for `http(s)` URLs only;
 - other requests are refused (`-32601`); notifications are ignored.
 
@@ -117,7 +118,7 @@ cannot name another bucket. Keys up to 1024 bytes, no control characters.
 | Tool | Args | Does |
 |---|---|---|
 | `s3_list` | `bucket, prefix?, token?` | ListObjectsV2 with `delimiter=/`, 200 keys per page: `{folders, objects: [{key,size,modified}], next_token?}`; the folder marker itself is skipped |
-| `s3_preview` | `bucket, key` | text up to 256 KB (`truncated`), or a raster image up to 4 MB as a `data:` URI; SVG is shown as text; otherwise `binary` / `too_large` |
+| `s3_preview` | `bucket, key` | text up to 256 KB (`truncated`), or a raster image up to 4 MB as a `data:` URI; SVG is shown as text; otherwise `binary` / `too_large`. An image is never sent cut: one whose key has no image extension is read again with the 4 MB limit, and one larger than that is `too_large` |
 | `s3_download` | `bucket, key` | the object base64, **8 MB** max (larger: "use rclone in the Terminal") |
 | `s3_upload` | `bucket, key, data (base64), content_type?` | PUT, **10 MB** max; the type defaults from the extension |
 | `s3_delete` | `bucket, key` | DELETE |
@@ -140,7 +141,7 @@ EXPIRE PERSIST`).
 |---|---|---|
 | `redis_scan` | `pattern?, cursor?` | one SCAN page (COUNT 200) with `TYPE`/`PTTL` per key: `{prefix, keys: [{key,type,ttl_ms}], cursor, done?}` |
 | `redis_get` | `key, offset?, cursor?` | type, TTL, length, and a page of the value: string (256 KB), hash/set (one HSCAN/SSCAN page, COUNT 200), list/zset (200 from `offset`), stream (first 100). Non-UTF-8 values come as `{base64}` |
-| `redis_set` | `key, value, ttl?` | `SET` a string (256 KB max), `EX ttl` when > 0 |
+| `redis_set` | `key, value, ttl?, nx?` | `SET` a string (256 KB max), `EX ttl` when > 0; with `nx` (`SET … NX`) it only creates the key and fails with "key already exists" |
 | `redis_del` | `key` | `DEL` |
 | `redis_expire` | `key, ttl` | `EXPIRE`, or `PERSIST` when ttl ≤ 0 |
 
@@ -191,7 +192,8 @@ for destructive actions, responsive (side list above the content under
 - **Redis**: pattern + Scan, key list with type badge and TTL, **Load more**
   until the scan is done; value viewer per type with paging; string edit
   (disabled when truncated or binary), TTL set/remove, delete (confirmed);
-  **New key** creates a string.
+  **New key** creates a string with `nx`, so it never replaces an existing
+  key of any type (or its TTL); **Save** of an open key keeps a plain `SET`.
 - **Milvus**: collections with rows and load state → **Data** (filter, output
   fields, 100-row pages, **Delete matching** confirmed) and **Schema** (fields,
   indexes, raw JSON).

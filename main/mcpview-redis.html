@@ -233,7 +233,7 @@
     const save = el('button', 'primary', 'Create');
     save.onclick = async () => {
       if (!k.value.trim()) return showError('A key is required.');
-      try { await call('redis_set', { key: k.value.trim(), value: ta.value, ttl: parseInt(ttl.value, 10) || 0 }); scan(false); openKey(k.value.trim()); } catch (e) { showError(e); }
+      try { await call('redis_set', { key: k.value.trim(), value: ta.value, ttl: parseInt(ttl.value, 10) || 0, nx: true }); scan(false); openKey(k.value.trim()); } catch (e) { showError(e); }
     };
     bar.appendChild(el('span', 'muted', 'TTL (s)')); bar.appendChild(ttl); bar.appendChild(save);
     d.appendChild(k); d.appendChild(ta); d.appendChild(bar);
