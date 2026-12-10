@@ -308,7 +308,7 @@ start_vm_abort() {
 # Never fatal, silent when there is none.
 kill_stale_vms() {
   local pidfile="$LIMA_HOME/$VM_NAME/ha.pid" keep pids n
-  keep="$(tr -d '[:space:]' <"$pidfile" 2>/dev/null || true)"
+  keep="$(tr -d '[:space:]' 2>/dev/null <"$pidfile" || true)"
   stale_vm_pids() {
     ps -axwwo pid=,command= 2>/dev/null | awk -v f="--pidfile $pidfile " -v keep="$keep" \
       'index($0, "limactl hostagent") && index($0, f) && $1 != keep {print $1}' || true
