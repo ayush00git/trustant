@@ -418,11 +418,11 @@ textarea {
 /* The Chat panel's tab strip: Chat and the data browsers
  * (spec/3-app.md "Chat tabs"). Scrolls sideways when the panel is narrow.
  * It wears the chat header's colour in the workbench theme (see "Workbench
- * theme" below): white with black labels in light, #1a2332 with white labels
+ * theme" below): white with black labels in light, #222222 with white labels
  * in dark; the active tab is underlined in the theme's azure. */
 .wb-tabs {
     --wb-tabs-bg: #f4f4f5;
-    --wb-tabs-ink: #1f2328;
+    --wb-tabs-ink: #232323;
     --wb-tabs-line: var(--wb-tabs-ink);
     flex-shrink: 0;
     display: flex;
@@ -961,55 +961,55 @@ html[data-theme] .wb-tab:hover:not(:disabled) {
 /* Changes badge: azure when clean, orange when there are changes. */
 html[data-theme] .nu-rail-badge.bg-green-500 {
     background: var(--wb-accent);
-    color: #111927;
+    color: #191919;
 }
 
 html[data-theme] .nu-rail-badge.bg-orange-500 {
     background: var(--wb-orange);
-    color: #111927;
+    color: #191919;
 }
 
 html[data-theme="light"] .wb-tabs {
     --wb-tabs-bg: #ffffff;
-    --wb-tabs-ink: #111927;
+    --wb-tabs-ink: #191919;
     --wb-tabs-line: #0369a1;
-    border-bottom: 1px solid #e2e8f0;
+    border-bottom: 1px solid #e5e5e5;
 }
 
 html[data-theme="dark"] .wb-tabs {
-    --wb-tabs-bg: #1a2332;
+    --wb-tabs-bg: #222222;
     --wb-tabs-ink: #ffffff;
     --wb-tabs-line: #38bdf8;
-    border-bottom: 1px solid #2a3447;
+    border-bottom: 1px solid #363636;
 }
 
 /* Dark: the four frame bars and the Files panel are dark grey with white
- * icons and text; the workspace behind the panels is the chat's navy. */
+ * icons and text; the workspace behind the panels is the chat's darker grey. */
 html[data-theme="dark"] .nu-rail,
 html[data-theme="dark"] #topStrip,
 html[data-theme="dark"] #bottomStrip,
 html[data-theme="dark"] #filesPanel {
     --nu-ink: #ffffff;
-    --nu-paper: #1a2332;
-    --nu-muted: #a4b1cd;
-    --nu-rule: #2a3447;
-    --nu-accent: #24304a;
+    --nu-paper: #222222;
+    --nu-muted: #b3b3b3;
+    --nu-rule: #363636;
+    --nu-accent: #303030;
     --nu-control-text: #ffffff;
-    --nu-control-bg: #24304a;
-    --nu-control-border: #2a3447;
-    --nu-control-hover: #24304a;
-    background: #1a2332;
+    --nu-control-bg: #303030;
+    --nu-control-border: #363636;
+    --nu-control-hover: #303030;
+    background: #222222;
     color: #ffffff;
 }
 
 html[data-theme="dark"] #workbenchBody {
-    --nu-rule: #2a3447;
-    --nu-muted: #a4b1cd;
-    background: #141d2b;
+    --nu-rule: #363636;
+    --nu-muted: #b3b3b3;
+    background: #1c1c1c;
 }
 
 html[data-theme="dark"] .nu-rail-badge {
-    border-color: #1a2332;
+    border-color: #222222;
 }
 
 /* The logo: the colour SVG in light, the white mark in dark. */

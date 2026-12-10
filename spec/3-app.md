@@ -134,7 +134,7 @@ The Chat panel starts with a tab strip (`#chatTabs`, `.wb-tabs`, one
 `#chatTab-<id>` button each): **Chat**, **PostgreSQL**, **Redis**, **Milvus**,
 **Web** and **Data** — the data browsers of [23-browsers.md](23-browsers.md).
 The strip wears the chat header's colour in the workbench theme (see
-"Theme"): white with black labels (`#111927`) in light, `#1a2332` with white
+"Theme"): white with black labels (`#191919`) in light, `#222222` with white
 labels in dark, with a 1px rule under it. The active tab is underlined in the
 theme's azure (`#0369a1` light, `#38bdf8` dark), and a hovered tab turns
 azure; inactive tabs are dimmed. It
@@ -205,17 +205,17 @@ button of the right rail, pushed to its bottom.
   changes (dark text).
 - **Dark**: the logo becomes the white mark `trustant-logo-dark.png` (CSS
   swaps `.wb-logo-light` / `.wb-logo-dark`), the app name is white, and the four
-  bars and the Files panel are `#1a2332` with white icons and text (rules
-  `#2a3447`, muted `#a4b1cd`). Behind the panels the workspace is `#141d2b`.
+  bars and the Files panel are `#222222` with white icons and text (rules
+  `#363636`, muted `#b3b3b3`). Behind the panels the workspace is `#1c1c1c`.
   Hovered icons turn azure `#38bdf8`, the active one is azure on an azure
   tint; the Changes badge is azure `#38bdf8` clean, orange `#ff9a3c` changed.
 
 | Role | Light | Dark |
 |---|---|---|
-| Bars | `#ffffff` | `#1a2332` |
-| Chat, tabs, browsers | `#ffffff` | `#141d2b` (chat header and tabs `#1a2332`) |
-| Text / muted | `#111927` / `#4a5568` | `#ffffff` / `#a4b1cd` |
-| Rules | `#e2e8f0` | `#2a3447` |
+| Bars | `#ffffff` | `#222222` |
+| Chat, tabs, browsers | `#ffffff` | `#1c1c1c` (chat header and tabs `#222222`) |
+| Text / muted | `#191919` / `#555555` | `#ffffff` / `#b3b3b3` |
+| Rules | `#e5e5e5` | `#363636` |
 | Main: hover, active, buttons, focus (azure) | `#0284c7` fill with white text (`#0ea5e9` in the bars), `#0369a1` as text, tint `#e0f2fe` | `#38bdf8` fill with dark text, tint 16% |
 | Info, notebook (blue) | `#1d4ed8` | `#6b9bff` (fills `#3b6fe0`) |
 | Completed in the chat: tool status, copied, finished steps (teal green) | `#0f766e` | `#2dd4bf` |
