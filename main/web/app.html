@@ -27,6 +27,12 @@
         (function () {
             let t = null;
             try { t = localStorage.getItem('trustant-theme'); } catch (e) { /* storage off */ }
+            // The cookie backs it up: it survives a different port or a
+            // partitioned/blocked localStorage, which are per origin.
+            if (t !== 'dark' && t !== 'light') {
+                const m = document.cookie.match(/(?:^|;\s*)trustant-theme=(dark|light)/);
+                t = m ? m[1] : null;
+            }
             document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
         })();
     </script>
@@ -679,6 +685,7 @@
             const t = theme === 'dark' ? 'dark' : 'light';
             document.documentElement.dataset.theme = t;
             try { localStorage.setItem('trustant-theme', t); } catch (e) { /* storage off */ }
+            document.cookie = `trustant-theme=${t}; path=/; max-age=31536000; SameSite=Lax`;
             const btn = document.getElementById('themeBtn');
             btn.dataset.tip = t === 'dark' ? 'Light mode' : 'Dark mode';
             btn.setAttribute('aria-label', btn.dataset.tip);

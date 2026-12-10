@@ -190,7 +190,10 @@ dark, tooltip "Dark mode" / "Light mode", `aria-pressed` in dark) is the last
 button of the left rail, right after the Tutorial icon.
 
 - **State**: `data-theme="light|dark"` on `<html>`, saved in `localStorage` as
-  `trustant-theme`. An inline script in `<head>` sets it before the first
+  `trustant-theme` and in a `trustant-theme` cookie (path `/`, one year). The
+  cookie is the fallback when `localStorage` has no value (another port of the
+  same host, storage blocked), so leaving the workbench and coming back keeps
+  the choice. An inline script in `<head>` sets it before the first
   paint, so the page never flashes the other theme.
 - **Scope**: the colours are in `trustant-ui.css` ("Workbench theme"). Dark
   mode redefines the `--nu-*` tokens only inside the frame bars (`#topStrip`,
