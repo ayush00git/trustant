@@ -256,7 +256,7 @@ The shim is a classic script and does nothing outside an iframe.
 
 ### 6.5 The app's own MCP servers (`mcpproxy*.go`)
 
-The servers listed in the private launch config (`~/.config/trustant/runtime/<app>/mcp.json`) are re-exposed: postgres, redis, milvus, mongodb, s3, openserverless and others.
+The servers listed in the private launch config (`~/.config/trustant/runtime/<app>/mcp.json`) are re-exposed: postgres, redis, milvus, s3, openserverless and others (never MongoDB, issue #230).
 
 - **Starting.** Trustant starts each one as an MCP client: over stdio in the workbench with the app's env, or over Streamable HTTP.
   - Each runs in its own process group, killed as a group; on Linux also with `Pdeathsig`.
