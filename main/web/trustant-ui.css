@@ -241,8 +241,9 @@ textarea {
 }
 
 /* Workbench rails (spec/3-app.md "Sidebars"): two white, icon-only columns
- * either side of the workspace. Each button's name is its `data-tip` tooltip
- * and its aria-label; there are no visible labels. */
+ * either side of the workspace, borderless so they read as one frame with the
+ * top and bottom strips. Each button's name is its `data-tip` tooltip and its
+ * aria-label; there are no visible labels. */
 .nu-rail {
     position: relative;
     z-index: 40;
@@ -254,14 +255,6 @@ textarea {
     gap: .25rem;
     padding: .5rem 0;
     background: #fff;
-}
-
-.nu-rail-left {
-    border-right: 1px solid var(--nu-rule);
-}
-
-.nu-rail-right {
-    border-left: 1px solid var(--nu-rule);
 }
 
 .nu-rail-sep {

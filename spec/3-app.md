@@ -11,21 +11,31 @@ Issue #286 replaced the top toolbar with two icon sidebars around a panel
 workspace:
 
 ```
-┌──────────────────────────────────────────────────────────────┐
-│ #topStrip: logo · app name                 Credits · Top-up  │
-├────┬──────────────┬──────────────────────────────────────┬───┤
-│left│ #filesPanel  │ #workspace: panels side by side      │rgt│
-│rail│ (when open)  │ Chat (tabs: Chat · Redis · …) │ App  │rail│
+┌──────────────────────────────────────────────────────────┬───┐
+│ #topStrip: logo · app name             Credits · Top-up  │rgt│
+├────┬──────────────┬──────────────────────────────────────┤rail│
+│left│ #filesPanel  │ #workspace: panels side by side      │   │
+│rail│ (when open)  │ Chat (tabs: Chat · Redis · …) │ App  │   │
 │    │              ├──────────────────────────────────────┤   │
 │    │              │ #terminalPane (when open)            │   │
-└────┴──────────────┴──────────────────────────────────────┴───┘
+├────┴──────────────┴──────────────────────────────────────┤   │
+│ #bottomStrip                                             │   │
+└──────────────────────────────────────────────────────────┴───┘
 ```
+
+The right rail runs the full height of the window. Beside it, `#frameMain`
+stacks the top strip, the row of left rail, Files panel and workspace, and the
+bottom strip; `#frame` holds the two. All four bars are white with no border,
+so they read as one frame around the workspace. The top strip does not use the
+shared `.nu-topbar` style (off-white with a bottom rule) of the other pages.
 
 - **Top strip** (`#topStrip`, 2.75rem): the Trustant logo, the app name, and,
   only when `provider == "trustant"`, the **Credits box** and **Top-up** button
   (see "Credits" below). It holds no other control.
 - **Left rail** (`#leftRail`): tools, files, configuration and panel management.
 - **Right rail** (`#rightRail`): navigation, changes and preview controls.
+- **Bottom strip** (`#bottomStrip`, 2.75rem like the top strip): white and
+  empty; it closes the frame.
 - **Workspace** (`#workspace`): the panels chosen in the Panels menu (Chat,
   whose tabs also hold the data browsers, and App), with the
   optional terminal pane below them (`#workbenchBody` is the column holding
@@ -34,7 +44,7 @@ workspace:
 ## Sidebars
 
 Both rails are white, 3rem wide, fixed in the layout (they never cover the
-workspace), with a thin rule towards it. Their buttons (`.nu-rail-btn`) are
+workspace), with no border: they meet the workspace directly. Their buttons (`.nu-rail-btn`) are
 **icon-only**: inline Heroicons-v1 outline SVGs that inherit the button colour.
 There are no text labels. Each button's name is a CSS tooltip, from its
 `data-tip` attribute, shown beside the rail towards the workspace after a short

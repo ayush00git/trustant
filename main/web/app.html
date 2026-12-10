@@ -40,9 +40,14 @@
     </style>
 </head>
 <body class="h-full flex flex-col">
-    <!-- Top strip (spec/3-app.md "Layout"): identity and credits only. Every
-         action lives in the two rails below. -->
-    <div id="topStrip" class="h-11 nu-topbar flex items-center px-3 gap-3 shrink-0">
+    <!-- Frame (spec/3-app.md "Layout"): the right rail runs the full height;
+         the top strip, the left rail and the bottom strip fill the column
+         beside it, so the four white bars frame the workspace. -->
+    <div id="frame" class="flex-1 flex min-h-0">
+    <div id="frameMain" class="flex-1 flex flex-col min-w-0 min-h-0">
+    <!-- Top strip: identity and credits only. Every action lives in the two
+         rails. -->
+    <div id="topStrip" class="h-11 bg-white flex items-center px-3 gap-3 shrink-0">
         <img src="trustant-logo.svg" alt="Trustant Logo" class="h-7 w-auto">
         <h1 id="appName" class="text-base font-medium text-[color:var(--nu-ink)] whitespace-nowrap truncate"></h1>
         <div class="flex-1"></div>
@@ -222,8 +227,14 @@
                 <div id="terminalHost" class="w-full h-full"></div>
             </div>
         </div>
+    </div>
 
-        <!-- Right rail: navigation, changes and preview controls. -->
+    <!-- Bottom strip: closes the frame, as high as the top strip. -->
+    <div id="bottomStrip" class="h-11 shrink-0 bg-white" aria-hidden="true"></div>
+    </div>
+
+        <!-- Right rail: navigation, changes and preview controls, from the top
+             of the window to the bottom. -->
         <nav id="rightRail" class="nu-rail nu-rail-right" aria-label="Navigation and preview">
             <button id="backBtn" type="button" onclick="goBack()" class="nu-rail-btn"
                 data-tip="Back" aria-label="Back to application list">
