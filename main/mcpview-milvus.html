@@ -7,10 +7,10 @@
 <!-- Trustant Milvus browser (spec/23-browsers.md). Same file in the /mcp server
      (ui://trustant/milvus.html) and in the workbench panel. -->
 <style>
-  :root { --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; --soft:#f9fafb; --err:#b91c1c; --ok:#047857; --bg:#fff; --sel:#eff6ff; --accent-ink:var(--accent); --on-accent:#fff; --confirm-bg:#fef2f2; --confirm-line:#fecaca; }
+  :root { --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; --soft:#f9fafb; --err:#b91c1c; --ok:#047857; --bg:#fff; --sel:#f3f3f3; --accent-ink:var(--accent); --on-accent:#fff; --confirm-bg:#fef2f2; --confirm-line:#fecaca; }
   /* Host theme (bridge: hostContext.theme / ?theme=): azure (main), blue, yellow and orange; red for errors. */
-  html[data-theme="light"] { color-scheme:light; --bg:#fff; --fg:#191919; --muted:#555555; --line:#e5e5e5; --soft:#f5f5f5; --sel:#e0f2fe; --accent:#0284c7; --accent-ink:#0369a1; --on-accent:#fff; --err:#d32f2f; --ok:#1d4ed8; --warn:#b88600; --confirm-bg:#fdecec; --confirm-line:#f5c2c2; }
-  html[data-theme="dark"] { color-scheme:dark; --bg:#1c1c1c; --fg:#fff; --muted:#b3b3b3; --line:#363636; --soft:#222222; --sel:#1c3046; --accent:#38bdf8; --accent-ink:#38bdf8; --on-accent:#191919; --err:#ff5c5c; --ok:#6b9bff; --warn:#ffc94d; --confirm-bg:#3a1a22; --confirm-line:#5c2630; }
+  html[data-theme="light"] { color-scheme:light; --bg:#fff; --fg:#191919; --muted:#555555; --line:#e5e5e5; --soft:#f5f5f5; --sel:#ededed; --accent:#0284c7; --accent-ink:#0369a1; --on-accent:#fff; --err:#d32f2f; --ok:#1d4ed8; --warn:#b88600; --confirm-bg:#fdecec; --confirm-line:#f5c2c2; }
+  html[data-theme="dark"] { color-scheme:dark; --bg:#1c1c1c; --fg:#fff; --muted:#b3b3b3; --line:#363636; --soft:#222222; --sel:#2a2a2a; --accent:#38bdf8; --accent-ink:#38bdf8; --on-accent:#191919; --err:#ff5c5c; --ok:#6b9bff; --warn:#ffc94d; --confirm-bg:#3a1a22; --confirm-line:#5c2630; }
   /* Azure is the main colour: hovered and focused controls turn azure. */
   html[data-theme] button:hover:not(:disabled):not(.primary):not(.danger) { border-color:var(--accent); color:var(--accent-ink); }
   html[data-theme] input:focus, html[data-theme] textarea:focus, html[data-theme] select:focus { outline:2px solid var(--accent); outline-offset:-1px; border-color:var(--accent); }
