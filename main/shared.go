@@ -196,7 +196,7 @@ func sharedHostKey(host string) string {
 // That is not cosmetic: a path picked under a stale block resolves on the
 // machine that authored the .env.shared and resolves to nothing on a fresh
 // installation, producing a declaration that works for its author and nobody
-// else. The same file drives MCP generation and appServiceRuntimeEnv, so a
+// else. The same file drives MCP generation and shared-variable resolution, so a
 // stale block is a wrong service binding.
 //
 // Consequence: a failed login now leaves NO config rather than a stale one.
