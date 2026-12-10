@@ -187,7 +187,7 @@ one harmonic palette of **azure**, **blue**, **yellow** and **orange**;
 colour**: hovered icons, clicked/active icons, buttons, focus rings, the active
 tab, and the chat's provider/model pickers on hover and focus. The **theme** button (`#themeBtn`, moon in light, sun in
 dark, tooltip "Dark mode" / "Light mode", `aria-pressed` in dark) is the last
-button of the right rail, pushed to its bottom.
+button of the left rail, right after the Tutorial icon.
 
 - **State**: `data-theme="light|dark"` on `<html>`, saved in `localStorage` as
   `trustant-theme`. An inline script in `<head>` sets it before the first

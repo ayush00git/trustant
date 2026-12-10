@@ -239,18 +239,19 @@ The steps follow the left rail, then the right rail, top to bottom:
    session keeps running while its panel is closed.
 3. **The terminal** — spotlight **Terminal**: a shell inside the application, at
    the bottom of the workspace.
-4. **Back** — spotlight **Back**: leaves the workbench for the application list.
-5. **Changes** — spotlight the Changes icon: its badge counts the changed files,
+4. **Light and dark** — spotlight the theme button, the last of the left rail:
+   switches the workbench, chat and data browsers included, between light and
+   dark; remembered.
+5. **Back** — spotlight **Back**: leaves the workbench for the application list.
+6. **Changes** — spotlight the Changes icon: its badge counts the changed files,
    and it opens Commit and Revert.
-6. **Computer, tablet and phone** — spotlight the device group as a whole (the
+7. **Computer, tablet and phone** — spotlight the device group as a whole (the
    three buttons are one control): desktop, tablet (820x1180) or phone
    (390x844).
-7. **The route** — spotlight **Route**: which page the preview opens, with query
+8. **The route** — spotlight **Route**: which page the preview opens, with query
    parameters; hover it for the current route.
-8. **Reload** — spotlight **Reload**: refreshes the preview; Shift+click
+9. **Reload** — spotlight **Reload**: refreshes the preview; Shift+click
    redeploys instead.
-9. **Light and dark** — spotlight the theme button: switches the workbench,
-   chat and data browsers included, between light and dark; remembered.
 10. **Tutorial complete** — recaps both rails and closes.
 
 

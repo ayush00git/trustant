@@ -1025,12 +1025,8 @@ html[data-theme="dark"] .wb-logo-dark {
     display: block;
 }
 
-/* Theme toggle: the bottom button of the right rail. It shows the moon in
+/* Theme toggle: the last button of the left rail. It shows the moon in
  * light (go dark) and the sun in dark (go light). */
-#themeBtn {
-    margin-top: auto;
-}
-
 #themeBtn .wb-sun,
 html[data-theme="dark"] #themeBtn .wb-moon {
     display: none;

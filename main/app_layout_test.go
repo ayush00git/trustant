@@ -118,7 +118,7 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 }
 
 // Light and dark mode (spec/3-app.md "Theme", issue #286): the toggle sits at
-// the bottom of the right rail, the theme is set before the first paint, and
+// the end of the left rail, the theme is set before the first paint, and
 // the chat and the browsers are told the theme rather than left to follow
 // the OS.
 func TestWorkbenchTheme(t *testing.T) {
@@ -126,12 +126,12 @@ func TestWorkbenchTheme(t *testing.T) {
 	css := readWebFile(t, "web/trustant-ui.css")
 	host := readWebFile(t, "web/js/viewhost.js")
 
-	right := strings.Index(src, `id="rightRail"`)
+	left := strings.Index(src, `id="leftRail"`)
 	theme := strings.Index(src, `id="themeBtn"`)
-	reload := strings.Index(src, `id="reloadBtn"`)
-	end := strings.Index(src[right:], "</nav>") + right
-	if right < 0 || theme < reload || theme > end {
-		t.Error("#themeBtn must be the last button of #rightRail")
+	tutorial := strings.Index(src, `id="tutorialBtn"`)
+	end := strings.Index(src[left:], "</nav>") + left
+	if left < 0 || theme < tutorial || theme > end {
+		t.Error("#themeBtn must be the last button of #leftRail")
 	}
 	head := src[:strings.Index(src, "</head>")]
 	if !strings.Contains(head, "localStorage.getItem('trustant-theme')") ||
