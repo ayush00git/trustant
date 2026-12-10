@@ -299,3 +299,29 @@ func TestPostgresIntegration(t *testing.T) {
 		t.Fatalf("columns: %v %v", cols, err)
 	}
 }
+
+// The browsers follow the host's theme (MCP Apps hostContext.theme), from the
+// workbench and from other MCP clients alike (spec/23-browsers.md).
+func TestBrowseViewsFollowHostTheme(t *testing.T) {
+	bridge, err := os.ReadFile("mcpview-bridge.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"applyHostContext(r && r.hostContext)", `"ui/notifications/host-context-changed"`, `get("theme")`, `setAttribute("data-theme", t)`} {
+		if !strings.Contains(string(bridge), want) {
+			t.Errorf("mcpview-bridge.js lacks %q", want)
+		}
+	}
+	for _, b := range browsers {
+		page := b.page()
+		for _, sel := range []string{`html[data-theme="light"]`, `html[data-theme="dark"]`} {
+			if !strings.Contains(page, sel) {
+				t.Errorf("%s view has no %s palette", b.ID, sel)
+			}
+		}
+		if strings.Contains(page, "background:#eff6ff") || strings.Contains(page, "background:#fef2f2") {
+			t.Errorf("%s view still hard-codes a light-only colour", b.ID)
+		}
+	}
+}
+

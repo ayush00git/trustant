@@ -249,7 +249,9 @@ The steps follow the left rail, then the right rail, top to bottom:
    parameters; hover it for the current route.
 8. **Reload** — spotlight **Reload**: refreshes the preview; Shift+click
    redeploys instead.
-9. **Tutorial complete** — recaps both rails and closes.
+9. **Light and dark** — spotlight the theme button: switches the workbench,
+   chat and data browsers included, between light and dark; remembered.
+10. **Tutorial complete** — recaps both rails and closes.
 
 
 # Page requirements
@@ -257,7 +259,7 @@ The steps follow the left rail, then the right rail, top to bottom:
 The tutorials address controls by id or marker, which the pages must keep:
 
 - `app.html`: `filesBtn`, `panelsBtn`, `terminalBtn`, `backBtn`, `changesBtn`,
-  `deviceToggle`, `routeBtn`, `reloadBtn` — the controls of the Sidebars tour —
+  `deviceToggle`, `routeBtn`, `reloadBtn`, `themeBtn` — the controls of the Sidebars tour —
   and `leftFrame`, which the Templates tour reaches TruACP through, plus
   `window.TrustantPanels` to turn the Chat panel back on.
 - `app.html`, for the Menus tour: `panelsBtn`/`panelsMenu`;

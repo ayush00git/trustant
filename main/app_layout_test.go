@@ -116,3 +116,56 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 		t.Error("app.html must pass its appName to TrustantViewHost.mount")
 	}
 }
+
+// Light and dark mode (spec/3-app.md "Theme", issue #286): the toggle sits at
+// the bottom of the right rail, the theme is set before the first paint, and
+// the chat and the browsers are told the theme rather than left to follow
+// the OS.
+func TestWorkbenchTheme(t *testing.T) {
+	src := readWebFile(t, "web/app.html")
+	css := readWebFile(t, "web/trustant-ui.css")
+	host := readWebFile(t, "web/js/viewhost.js")
+
+	right := strings.Index(src, `id="rightRail"`)
+	theme := strings.Index(src, `id="themeBtn"`)
+	reload := strings.Index(src, `id="reloadBtn"`)
+	end := strings.Index(src[right:], "</nav>") + right
+	if right < 0 || theme < reload || theme > end {
+		t.Error("#themeBtn must be the last button of #rightRail")
+	}
+	head := src[:strings.Index(src, "</head>")]
+	if !strings.Contains(head, "localStorage.getItem('trustant-theme')") ||
+		!strings.Contains(head, "document.documentElement.dataset.theme") {
+		t.Error("the <head> must set data-theme from localStorage before the page paints")
+	}
+	if _, err := os.Stat("web/trustant-logo-dark.png"); err != nil {
+		t.Errorf("the dark logo is missing: %s", err)
+	}
+	if !strings.Contains(src, `class="wb-logo-dark`) || !strings.Contains(src, `class="wb-logo-light`) {
+		t.Error("the top strip must carry both logos")
+	}
+	// The chat: ?theme= for the first paint, then a message to its origin.
+	if !strings.Contains(src, "${leftURL}/?theme=${currentTheme()}") ||
+		!strings.Contains(src, "{ type: 'trustant-theme', theme: currentTheme() }, origin") {
+		t.Error("app.html must pass the theme to the chat iframe")
+	}
+	// The tab strip follows the workbench theme, not the OS.
+	tabs := css[strings.Index(css, ".wb-tabs {"):strings.Index(css, ".wb-tab {")]
+	if strings.Contains(tabs, "prefers-color-scheme") {
+		t.Error(".wb-tabs must not follow prefers-color-scheme")
+	}
+	for _, sel := range []string{`html[data-theme="light"] .wb-tabs`, `html[data-theme="dark"] .wb-tabs`, `html[data-theme="dark"] .nu-rail`} {
+		if !strings.Contains(css, sel) {
+			t.Errorf("trustant-ui.css lacks %s", sel)
+		}
+	}
+	// The browsers: theme in the URL, in hostContext, and on change.
+	for _, want := range []string{"'?theme=' + theme", "theme: theme }", "ui/notifications/host-context-changed", "setTheme: setTheme"} {
+		if !strings.Contains(host, want) {
+			t.Errorf("viewhost.js lacks %q", want)
+		}
+	}
+	if !strings.Contains(src, "window.TrustantViewHost.setTheme(t)") {
+		t.Error("app.html must forward the theme to the view host")
+	}
+}

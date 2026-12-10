@@ -1386,11 +1386,20 @@
                     next: 'Next'
                 },
                 {
+                    id: 'theme',
+                    page: 'app',
+                    target: '#themeBtn',
+                    title: 'Light and dark',
+                    text: 'The last button switches the workbench between light and dark mode, ' +
+                        'chat and data browsers included. Your choice is remembered.',
+                    next: 'Next'
+                },
+                {
                     id: 'complete',
                     page: 'app',
                     title: 'Tutorial complete',
                     text: 'That is the workbench: tools on the left — Files, Panels, Terminal, Config, ' +
-                        'Utils and Tutorial — and navigation and preview controls on the right.',
+                        'Utils and Tutorial — and navigation, preview controls and the light/dark switch on the right.',
                     finish: 'Close'
                 }
             ]

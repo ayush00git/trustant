@@ -417,13 +417,13 @@ textarea {
 
 /* The Chat panel's tab strip: Chat and the data browsers
  * (spec/3-app.md "Chat tabs"). Scrolls sideways when the panel is narrow.
- * It wears the chat's own header gray (TruACP --bg-alt, which follows
- * prefers-color-scheme) so it reads as part of the chat. In the dark scheme
- * the labels and the active tab's line are white; white would vanish on the
- * light gray, so there they take the chat's text color. */
+ * It wears the chat header's colour in the workbench theme (see "Workbench
+ * theme" below): white with black labels in light, #1a2332 with white labels
+ * in dark; the active tab is underlined in the theme's azure. */
 .wb-tabs {
     --wb-tabs-bg: #f4f4f5;
     --wb-tabs-ink: #1f2328;
+    --wb-tabs-line: var(--wb-tabs-ink);
     flex-shrink: 0;
     display: flex;
     align-items: stretch;
@@ -432,13 +432,6 @@ textarea {
     overflow-y: hidden;
     background: var(--wb-tabs-bg);
     scrollbar-width: none;
-}
-
-@media (prefers-color-scheme: dark) {
-    .wb-tabs {
-        --wb-tabs-bg: #26272b;
-        --wb-tabs-ink: #ffffff;
-    }
 }
 
 .wb-tab {
@@ -459,7 +452,7 @@ textarea {
 
 .wb-tab.is-active {
     opacity: 1;
-    border-bottom-color: var(--wb-tabs-ink);
+    border-bottom-color: var(--wb-tabs-line);
 }
 
 .wb-tab:disabled {
@@ -911,3 +904,139 @@ textarea {
 .tutorial-link:hover {
     color: var(--nu-ink);
 }
+
+/* Workbench theme (spec/3-app.md "Theme"): app.html sets html[data-theme]
+ * to light or dark before its first paint. The accents are one harmonic
+ * palette of azure (the main colour: hover, active, buttons), blue, yellow
+ * and orange, with red only for errors and danger. Dark mode redefines the --nu-* tokens only inside the
+ * frame bars, the Files panel and the workspace, so every existing rule there
+ * recolours itself while modals and the other pages keep their look. */
+html[data-theme="light"] {
+    --wb-accent: #0ea5e9;
+    --wb-accent-ink: #0369a1;
+    --wb-active-bg: #e0f2fe;
+    --wb-orange: #f28c28;
+}
+
+html[data-theme="dark"] {
+    --wb-accent: #38bdf8;
+    --wb-accent-ink: #38bdf8;
+    --wb-active-bg: rgb(56 189 248 / .16);
+    --wb-orange: #ff9a3c;
+}
+
+html[data-theme] .nu-rail,
+html[data-theme] #topStrip,
+html[data-theme] #bottomStrip,
+html[data-theme] #filesPanel,
+html[data-theme] #workbenchBody {
+    --nu-brand: var(--wb-accent-ink);
+    --nu-brand-soft: var(--wb-active-bg);
+}
+
+/* Azure is the main colour: a hovered icon turns azure, a clicked/active one
+ * is azure on an azure tint. */
+html[data-theme] .nu-rail-btn:hover:not(:disabled),
+html[data-theme] #workbenchBody .nu-icon-btn:hover,
+html[data-theme] #filesPanel .nu-icon-btn:hover,
+html[data-theme] .nu-rail .nu-menu-item:hover:not(:disabled) {
+    color: var(--wb-accent-ink);
+}
+
+html[data-theme] .nu-rail-btn.is-active,
+html[data-theme] .nu-rail-group:has(> .nu-flyout:not(.hidden)) > .nu-rail-btn {
+    background: var(--wb-active-bg);
+    color: var(--wb-accent-ink);
+}
+
+html[data-theme] #topStrip .nu-btn-secondary:hover {
+    border-color: var(--wb-accent);
+    color: var(--wb-accent-ink);
+}
+
+html[data-theme] .wb-tab:hover:not(:disabled) {
+    color: var(--wb-accent-ink);
+}
+
+/* Changes badge: azure when clean, orange when there are changes. */
+html[data-theme] .nu-rail-badge.bg-green-500 {
+    background: var(--wb-accent);
+    color: #111927;
+}
+
+html[data-theme] .nu-rail-badge.bg-orange-500 {
+    background: var(--wb-orange);
+    color: #111927;
+}
+
+html[data-theme="light"] .wb-tabs {
+    --wb-tabs-bg: #ffffff;
+    --wb-tabs-ink: #111927;
+    --wb-tabs-line: #0369a1;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+html[data-theme="dark"] .wb-tabs {
+    --wb-tabs-bg: #1a2332;
+    --wb-tabs-ink: #ffffff;
+    --wb-tabs-line: #38bdf8;
+    border-bottom: 1px solid #2a3447;
+}
+
+/* Dark: the four frame bars and the Files panel are dark grey with white
+ * icons and text; the workspace behind the panels is the chat's navy. */
+html[data-theme="dark"] .nu-rail,
+html[data-theme="dark"] #topStrip,
+html[data-theme="dark"] #bottomStrip,
+html[data-theme="dark"] #filesPanel {
+    --nu-ink: #ffffff;
+    --nu-paper: #1a2332;
+    --nu-muted: #a4b1cd;
+    --nu-rule: #2a3447;
+    --nu-accent: #24304a;
+    --nu-control-text: #ffffff;
+    --nu-control-bg: #24304a;
+    --nu-control-border: #2a3447;
+    --nu-control-hover: #24304a;
+    background: #1a2332;
+    color: #ffffff;
+}
+
+html[data-theme="dark"] #workbenchBody {
+    --nu-rule: #2a3447;
+    --nu-muted: #a4b1cd;
+    background: #141d2b;
+}
+
+html[data-theme="dark"] .nu-rail-badge {
+    border-color: #1a2332;
+}
+
+/* The logo: the colour SVG in light, the white mark in dark. */
+.wb-logo-dark {
+    display: none;
+}
+
+html[data-theme="dark"] .wb-logo-light {
+    display: none;
+}
+
+html[data-theme="dark"] .wb-logo-dark {
+    display: block;
+}
+
+/* Theme toggle: the bottom button of the right rail. It shows the moon in
+ * light (go dark) and the sun in dark (go light). */
+#themeBtn {
+    margin-top: auto;
+}
+
+#themeBtn .wb-sun,
+html[data-theme="dark"] #themeBtn .wb-moon {
+    display: none;
+}
+
+html[data-theme="dark"] #themeBtn .wb-sun {
+    display: block;
+}
+

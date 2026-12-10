@@ -21,6 +21,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Trustant App</title>
+    <!-- Workbench theme (spec/3-app.md "Theme"): set before anything paints,
+         so the page never flashes the other theme. Light is the default. -->
+    <script>
+        (function () {
+            let t = null;
+            try { t = localStorage.getItem('trustant-theme'); } catch (e) { /* storage off */ }
+            document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
+        })();
+    </script>
     <script src="tailwind.js"></script>
     <script src="trustant-auth.js"></script>
     <script src="js/envtable.js"></script>
@@ -48,7 +57,8 @@
     <!-- Top strip: identity and credits only. Every action lives in the two
          rails. -->
     <div id="topStrip" class="h-11 bg-white flex items-center px-3 gap-3 shrink-0">
-        <img src="trustant-logo.svg" alt="Trustant Logo" class="h-7 w-auto">
+        <img src="trustant-logo.svg" alt="Trustant Logo" class="wb-logo-light h-7 w-auto">
+        <img src="trustant-logo-dark.png" alt="Trustant Logo" class="wb-logo-dark h-7 w-auto">
         <h1 id="appName" class="text-base font-medium text-[color:var(--nu-ink)] whitespace-nowrap truncate"></h1>
         <div class="flex-1"></div>
         <div id="creditsBox" class="hidden items-center gap-1 px-2 py-1 nu-status-pill text-xs">
@@ -282,6 +292,12 @@
             <button id="reloadBtn" type="button" onclick="reloadOrRedeploy(event)" class="nu-rail-btn"
                 data-tip="Reload (Shift: redeploy)" aria-label="Reload the preview (Shift+click to redeploy)">
                 <svg id="reloadBtnIcon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M19.418 9A7.999 7.999 0 006.01 5.99L4 8m0 8l2.01 2.01A7.999 7.999 0 0019.418 15"/></svg>
+            </button>
+            <!-- Light/dark theme, at the bottom of the rail (spec/3-app.md "Theme"). -->
+            <button id="themeBtn" type="button" onclick="toggleTheme()" class="nu-rail-btn"
+                data-tip="Dark mode" aria-label="Dark mode" aria-pressed="false">
+                <svg class="wb-moon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+                <svg class="wb-sun" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
             </button>
         </nav>
     </div>
@@ -643,11 +659,45 @@
         }
         setRouteLabel(currentRoute);
 
+        // Workbench theme (spec/3-app.md "Theme"). The <head> script already
+        // set data-theme. The chat is another origin and themes itself: it
+        // gets ?theme= for its first paint and a trustant-theme message on
+        // load and on every toggle (trustant-acp web/theme-bridge.ts); the
+        // iframe's color-scheme makes its prefers-color-scheme agree too.
+        // The data browsers get it from the view host as hostContext.theme.
+        function currentTheme() {
+            return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+        }
+        function postChatTheme() {
+            const frame = document.getElementById('leftFrame');
+            if (!frame.getAttribute('src') || !frame.contentWindow) return;
+            let origin;
+            try { origin = new URL(frame.src).origin; } catch (e) { return; }
+            frame.contentWindow.postMessage({ type: 'trustant-theme', theme: currentTheme() }, origin);
+        }
+        function applyTheme(theme) {
+            const t = theme === 'dark' ? 'dark' : 'light';
+            document.documentElement.dataset.theme = t;
+            try { localStorage.setItem('trustant-theme', t); } catch (e) { /* storage off */ }
+            const btn = document.getElementById('themeBtn');
+            btn.dataset.tip = t === 'dark' ? 'Light mode' : 'Dark mode';
+            btn.setAttribute('aria-label', btn.dataset.tip);
+            btn.setAttribute('aria-pressed', String(t === 'dark'));
+            document.getElementById('leftFrame').style.colorScheme = t;
+            postChatTheme();
+            if (window.TrustantViewHost) window.TrustantViewHost.setTheme(t);
+        }
+        function toggleTheme() {
+            applyTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+        }
+        applyTheme(currentTheme());
+        document.getElementById('leftFrame').addEventListener('load', postChatTheme);
+
         // TruACP owns its cwd and ACP sessions. The public hostname is
         // truacp.<domain>, but the iframe always loads the
         // runtime root instead of an OpenCode directory/session route.
         if (leftURL) {
-            document.getElementById('leftFrame').src = `${leftURL}/`;
+            document.getElementById('leftFrame').src = `${leftURL}/?theme=${currentTheme()}`;
         }
         if (rightURL) {
             const currentQuery = getCookie('QUERY') || '';

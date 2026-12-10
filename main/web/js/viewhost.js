@@ -28,6 +28,7 @@
  * fetch, as for every other /api call of this page.
  *
  * window.TrustantViewHost.mount(container, browserId, app)
+ * window.TrustantViewHost.setTheme('light' | 'dark')
  *
  * app is the name the page fixed at load. It is never re-read from the NAME
  * cookie: opening another app in a second tab rewrites that cookie, and this
@@ -37,6 +38,22 @@
     'use strict';
 
     const PROTOCOL = '2026-01-26';
+
+    // The workbench theme, given to every view as MCP Apps hostContext.theme:
+    // in the URL for the first paint, in the ui/initialize reply, and as a
+    // host-context-changed notification when the user toggles it.
+    let theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+    const frames = new Set();
+
+    function setTheme(t) {
+        theme = t === 'dark' ? 'dark' : 'light';
+        for (const f of Array.from(frames)) {
+            if (!f.isConnected) { frames.delete(f); continue; }
+            if (f.contentWindow) {
+                f.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: theme } }, '*');
+            }
+        }
+    }
 
     async function callTool(app, params) {
         const p = params || {};
@@ -57,9 +74,10 @@
         // links. Never allow-same-origin — that would hand the view this page.
         frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-downloads');
         frame.setAttribute('title', browserId + ' browser');
-        frame.src = '/api/browse/view/' + encodeURIComponent(browserId);
+        frame.src = '/api/browse/view/' + encodeURIComponent(browserId) + '?theme=' + theme;
         frame.style.cssText = 'border:0;width:100%;height:100%;display:block;background:#fff';
         container.appendChild(frame);
+        frames.add(frame);
 
         function post(msg) {
             if (frame.contentWindow) frame.contentWindow.postMessage(msg, '*');
@@ -84,7 +102,7 @@
                     protocolVersion: PROTOCOL,
                     hostInfo: { name: 'trustant-workbench', version: '1' },
                     hostCapabilities: { openLinks: {}, serverTools: {} },
-                    hostContext: { displayMode: 'inline', availableDisplayModes: ['inline'] }
+                    hostContext: { displayMode: 'inline', availableDisplayModes: ['inline'], theme: theme }
                 });
                 break;
             case 'tools/call':
@@ -115,5 +133,5 @@
         return frame;
     }
 
-    window.TrustantViewHost = { mount: mount };
+    window.TrustantViewHost = { mount: mount, setTheme: setTheme };
 })();

@@ -74,12 +74,28 @@ Apps `ui/*` JSON-RPC of the bridge over `postMessage`, and only from its own
 frame:
 
 - `ui/initialize` → protocol `2026-01-26`, host `trustant-workbench`,
-  `displayMode: inline`;
+  `displayMode: inline`, `theme` (the workbench's light/dark mode);
 - `tools/call` → `POST /api/browse/call` with the `app` given to `mount` —
   the name `app.html` fixed at load, never the `NAME` cookie, which opening
   another app in a second tab rewrites; an HTTP error becomes a JSON-RPC error;
 - `ui/open-link` → `window.open` for `http(s)` URLs only;
 - other requests are refused (`-32601`); notifications are ignored.
+
+The view URL also carries `?theme=<mode>` for the first paint, and
+`TrustantViewHost.setTheme(mode)` (called by the workbench's theme toggle)
+sends `ui/notifications/host-context-changed` with `{theme}` to every view
+still in the page.
+
+**Theme in the views.** `mcpview-bridge.js` sets `data-theme` on the view's
+`<html>` from `?theme=`, from `hostContext.theme` in the `ui/initialize` reply
+and from `host-context-changed`, so the views also follow MCP clients that send
+a theme (Claude Desktop…). The PostgreSQL, Redis, Milvus and bucket views keep
+their colours in CSS variables, with `html[data-theme="light"|"dark"]` blocks
+in the azure, blue, yellow and orange palette of [3-app.md](3-app.md) "Theme"
+(Redis type badges: string azure, hash yellow, list blue, set orange, zset
+indigo blue, stream grey — red is never a type colour). Azure is the main
+colour: primary buttons, selection, the active tab, and hovered buttons and
+focused fields. Without a theme they look as before.
 
 The listener removes itself once the view's iframe is gone. Because the
 sandbox has no `allow-modals`, views confirm destructive actions with an
