@@ -190,9 +190,10 @@ in a transaction, **read-only and rolled back unless `write`**:
 `QueryExecModeExec` (the extended protocol: one statement only, so
 `COMMIT; …` cannot leave the transaction). Results are text format, exactly as
 PostgreSQL prints them. Caps: 500 rows, 2 KB per cell (`…`), about 1 MB per
-reply (`truncated`). When a cap is hit the query is cancelled
-(`CancelRequest`) so closing the rows does not download the rest of the
-result. This guard protects the user from a slip; it is not a
+reply (`truncated`). When a cap is hit a read-only query is
+cancelled (`CancelRequest`) so closing the rows does not download the rest of
+the result; a `write` statement is never cancelled (that would abort it), it
+finishes and the rest is drained. This guard protects the user from a slip; it is not a
 security boundary (the agent has full access through its MCP server).
 
 | Tool | Args | Does |

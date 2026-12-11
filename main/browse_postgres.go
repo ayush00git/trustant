@@ -135,12 +135,15 @@ func pgRun(ctx context.Context, cfg *opsConfig, sql string, write bool, args ...
 		}
 		out = append(out, row)
 	}
-	if truncated {
-		// Otherwise Close drains the rest of the result over the network.
+	// A read-only query is cancelled at the cap, otherwise Close drains the
+	// rest of the result over the network. A write is never cancelled: that
+	// would abort it, so it finishes and the drain is the price.
+	cancelled := truncated && !write
+	if cancelled {
 		_ = conn.PgConn().CancelRequest(ctx)
 	}
 	rows.Close()
-	if err := rows.Err(); err != nil && !truncated {
+	if err := rows.Err(); err != nil && !cancelled {
 		return nil, err
 	}
 	tag := rows.CommandTag()
