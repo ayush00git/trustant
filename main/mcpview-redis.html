@@ -223,6 +223,7 @@
       } else {
         d.appendChild(el('div', 'empty', 'This key type cannot be shown here.'));
       }
+      if (v.elements_truncated) d.appendChild(el('div', 'msg muted', 'Some values are shown truncated: one is cut at 256 KB, a page at 8 MB in total.'));
     } catch (e) { showError(e); }
   }
   function pager(d, v, next, more) {

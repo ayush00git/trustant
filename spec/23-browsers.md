@@ -156,7 +156,7 @@ EXPIRE PERSIST`).
 | Tool | Args | Does |
 |---|---|---|
 | `redis_scan` | `pattern?, cursor?` | one SCAN page (COUNT 200) with `TYPE`/`PTTL` per key: `{prefix, keys: [{key,type,ttl_ms}], cursor, done?}` |
-| `redis_get` | `key, offset?, cursor?` | type, TTL, length, and a page of the value: string (256 KB), hash/set (one HSCAN/SSCAN page, COUNT 200), list/zset (200 from `offset`), stream (first 100). Non-UTF-8 values come as `{base64}` |
+| `redis_get` | `key, offset?, cursor?` | type, TTL, length, and a page of the value: string (256 KB), hash/set (one HSCAN/SSCAN page, COUNT 200), list/zset (200 from `offset`), stream (first 100). Non-UTF-8 values come as `{base64}`. The page is read under a byte budget: each element keeps at most 256 KB and the whole reply 8 MB; an element past either is cut, not failed (text ends with `… [truncated, N bytes]`, binary is `{base64, truncated, size}`), and the reply says `elements_truncated` |
 | `redis_set` | `key, value, ttl?, nx?` | `SET` a string (256 KB max), `EX ttl` when > 0; with `nx` (`SET … NX`) it only creates the key and fails with "key already exists" |
 | `redis_del` | `key` | `DEL` |
 | `redis_expire` | `key, ttl` | `EXPIRE`, or `PERSIST` when ttl ≤ 0 |

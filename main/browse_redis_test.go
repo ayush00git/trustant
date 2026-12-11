@@ -348,3 +348,47 @@ func TestMilvusToolsAgainstFakeServer(t *testing.T) {
 		t.Fatalf("no Milvus: %v", err)
 	}
 }
+
+// A key's value is read under a byte budget: an oversized element and the
+// elements past the budget come back truncated, never as an error, and the
+// connection stays in step for the next reply.
+func TestRedisReplyBudgetTruncates(t *testing.T) {
+	big := strings.Repeat("a", browseRedisValueMax+1000)
+	stream := "*2\r\n" + bulk(big) + bulk("small") + ":7\r\n"
+	rc := &redisConn{r: bufio.NewReader(strings.NewReader(stream)), budget: browseRedisReplyMax}
+	v, err := rc.read(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arr := v.([]any)
+	tr, ok := arr[0].(redisTrunc)
+	if !ok || len(tr.data) != browseRedisValueMax || tr.size != len(big) {
+		t.Fatalf("oversized element not cut to the element cap: %T", arr[0])
+	}
+	if s, _ := redisDisplay(arr[0]).(string); !strings.HasSuffix(s, fmt.Sprintf("[truncated, %d bytes]", len(big))) {
+		t.Errorf("truncated element must say so, got suffix %q", s[len(s)-40:])
+	}
+	if string(arr[1].([]byte)) != "small" || !rc.cut {
+		t.Errorf("small element = %v, cut = %v", arr[1], rc.cut)
+	}
+
+	stream = "*3\r\n" + bulk(strings.Repeat("b", 60)) + bulk(strings.Repeat("c", 60)) + bulk("dd") + ":7\r\n"
+	rc = &redisConn{r: bufio.NewReader(strings.NewReader(stream)), budget: 100}
+	v, err = rc.read(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arr = v.([]any)
+	if len(arr[0].([]byte)) != 60 {
+		t.Errorf("first element must be whole")
+	}
+	if tr := arr[1].(redisTrunc); len(tr.data) != 40 || tr.size != 60 {
+		t.Errorf("second element must keep the 40 bytes left, got %d", len(tr.data))
+	}
+	if tr := arr[2].(redisTrunc); len(tr.data) != 0 || tr.size != 2 {
+		t.Errorf("past the budget an element keeps nothing, got %d", len(tr.data))
+	}
+	if n, err := rc.read(0); err != nil || n.(int64) != 7 {
+		t.Errorf("connection out of step after truncation: %v %v", n, err)
+	}
+}

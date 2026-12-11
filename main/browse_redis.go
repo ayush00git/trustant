@@ -81,6 +81,18 @@ func (e redisError) Error() string { return "Redis: " + string(e) }
 type redisConn struct {
 	c net.Conn
 	r *bufio.Reader
+	// budget, when > 0, caps the bulk bytes kept from the replies still to
+	// be read: each element keeps at most browseRedisValueMax bytes and the
+	// whole reply at most budget, the rest is read and dropped. cut records
+	// that something was truncated. Set it before reading a key's value.
+	budget int
+	cut    bool
+}
+
+// redisTrunc is a bulk string cut short by the reply budget.
+type redisTrunc struct {
+	data []byte
+	size int
 }
 
 func dialRedis(ctx context.Context, cfg *opsConfig) (*redisConn, string, error) {
@@ -198,8 +210,37 @@ func (rc *redisConn) read(depth int) (any, error) {
 		if n < 0 {
 			return nil, nil
 		}
+		if rc.budget > 0 && (n > browseRedisValueMax || n > rc.budget) {
+			keep := min(n, browseRedisValueMax, rc.budget)
+			buf := make([]byte, keep)
+			if _, err := io.ReadFull(rc.r, buf); err != nil {
+				return nil, err
+			}
+			if _, err := io.CopyN(io.Discard, rc.r, int64(n-keep+2)); err != nil {
+				return nil, err
+			}
+			rc.budget -= keep
+			if rc.budget == 0 {
+				rc.budget = -1 // spent: every further element keeps nothing
+			}
+			rc.cut = true
+			return redisTrunc{data: buf, size: n}, nil
+		}
+		if rc.budget < 0 {
+			if _, err := io.CopyN(io.Discard, rc.r, int64(n+2)); err != nil {
+				return nil, err
+			}
+			rc.cut = true
+			return redisTrunc{size: n}, nil
+		}
 		if n > browseRedisReplyMax {
 			return nil, errors.New("Redis value too large")
+		}
+		if rc.budget > 0 {
+			rc.budget -= n
+			if rc.budget == 0 {
+				rc.budget = -1
+			}
 		}
 		buf := make([]byte, n+2)
 		if _, err := io.ReadFull(rc.r, buf); err != nil {
@@ -258,6 +299,16 @@ func redisInt(v any) int64 {
 // redisDisplay makes a value JSON-safe: UTF-8 text as is, anything else as
 // base64 with a marker.
 func redisDisplay(v any) any {
+	if t, ok := v.(redisTrunc); ok {
+		b := t.data
+		for len(b) > 0 && !utf8.Valid(b) && len(t.data)-len(b) < utf8.UTFMax {
+			b = b[:len(b)-1] // a cut may split the last rune
+		}
+		if utf8.Valid(b) {
+			return fmt.Sprintf("%s… [truncated, %d bytes]", b, t.size)
+		}
+		return map[string]any{"base64": base64.StdEncoding.EncodeToString(t.data), "truncated": true, "size": t.size}
+	}
 	b, ok := v.([]byte)
 	if !ok {
 		if s, ok := v.(string); ok {
@@ -365,6 +416,13 @@ func redisGet(ctx context.Context, cfg *opsConfig, a redisKeyArgs) (map[string]a
 	}
 	typ := redisStr(meta[0])
 	out := map[string]any{"key": strings.TrimPrefix(key, prefix), "type": typ, "ttl_ms": redisInt(meta[1])}
+	// Cap what one key can pull into memory: elements are cut, not failed.
+	rc.budget = browseRedisReplyMax
+	defer func() {
+		if rc.cut && typ != "string" {
+			out["elements_truncated"] = true
+		}
+	}()
 	offset := a.Offset
 	if offset < 0 {
 		offset = 0

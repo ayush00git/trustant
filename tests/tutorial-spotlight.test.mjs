@@ -707,7 +707,7 @@ test('the Toolbar tour walks every control in bar order', () => {
     }
 
     assert.deepEqual(ids,
-        ['files', 'panels', 'terminal', 'back', 'changes', 'device', 'route', 'reload', 'complete'],
+        ['files', 'panels', 'terminal', 'theme', 'back', 'changes', 'device', 'route', 'reload', 'complete'],
         'the tour covers the left rail, then the right rail, top to bottom');
     assert.ok(actionLabels(document).includes('Close'), 'the last step finishes');
 });
