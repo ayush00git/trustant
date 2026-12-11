@@ -232,3 +232,15 @@ func TestS3PreviewImageWithoutExtension(t *testing.T) {
 		t.Fatalf("an image over the limit must be refused, not cut: %v %v", pv["too_large"], err)
 	}
 }
+
+// SigV4 canonical header values collapse inner whitespace runs: a content
+// type with a double space must sign like the single-spaced one.
+func TestSigV4CollapsesHeaderWhitespace(t *testing.T) {
+	sign := func(ct string) string {
+		return sigV4("PUT", "/k", "", map[string]string{"content-type": ct, "host": "h"},
+			browseS3EmptyHash, "AK", "SK", "us-east-1", "s3", "20250101T000000Z")
+	}
+	if sign("text/plain;  charset=utf-8") != sign("text/plain; charset=utf-8") {
+		t.Error("inner whitespace runs are not collapsed")
+	}
+}

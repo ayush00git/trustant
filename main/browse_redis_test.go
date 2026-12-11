@@ -392,3 +392,15 @@ func TestRedisReplyBudgetTruncates(t *testing.T) {
 		t.Errorf("connection out of step after truncation: %v %v", n, err)
 	}
 }
+
+// Past the budget a stream ID or field name keeps what was read, so fields
+// of one entry never collide on "", and `\` (the glob escape) is refused in
+// the prefix, which SCAN MATCH would otherwise read as an escape.
+func TestRedisTruncatedNamesAndPrefixEscape(t *testing.T) {
+	if got := redisStr(redisTrunc{data: []byte("fie"), size: 9}); got != "fie…" {
+		t.Errorf("redisStr(truncated) = %q", got)
+	}
+	if validRedisPrefix(`a\b:`) == nil {
+		t.Error(`a prefix with \ must be refused`)
+	}
+}

@@ -1260,7 +1260,7 @@
         const panelState = loadPanelState();
 
         function savePanelState() {
-            localStorage.setItem(PANELS_KEY, JSON.stringify(panelState));
+            try { localStorage.setItem(PANELS_KEY, JSON.stringify(panelState)); } catch (e) { /* storage off */ }
         }
 
         function panelEl(id) {
@@ -1349,9 +1349,6 @@
 
         function setPanel(id, on) {
             panelState.on[id] = !!on;
-            // Turning Chat on for the assistant (the tutorial) means the chat
-            // itself, not a browser tab.
-            if (id === 'chat' && on) panelState.tab = 'chat';
             savePanelState();
             layoutPanels();
             showChatTab();
@@ -1360,7 +1357,12 @@
         // The tutorial turns the Chat panel on, on its Chat tab, through this
         // when a step needs the assistant (spec/16-tutorial.md).
         window.TrustantPanels = {
-            set: setPanel,
+            // Turning Chat on for the assistant means the chat itself, not a
+            // browser tab; the Panels menu keeps the tab the user was on.
+            set: (id, on) => {
+                if (id === 'chat' && on) panelState.tab = 'chat';
+                setPanel(id, on);
+            },
             isOn: (id) => !!panelState.on[id]
         };
 
@@ -1368,7 +1370,10 @@
         // mounted the first time its tab is picked and then kept, hidden, so
         // going back to it finds the same query, key or folder.
         function chatTabUnavailable(def) {
-            const status = def.browser && browseStatus ? browseStatus[def.id] : null;
+            // Not known yet: a remembered browser tab waits for the status
+            // instead of mounting a view whose service may be gone.
+            if (def.browser && !browseStatus) return { configured: false, reason: 'Checking the service…' };
+            const status = def.browser ? browseStatus[def.id] : null;
             return !!status && !status.configured ? status : null;
         }
 
@@ -1471,12 +1476,11 @@
         fetch('/api/browse/status?app=' + encodeURIComponent(appName || ''))
             .then((r) => (r.ok ? r.json() : null))
             .then((data) => {
-                if (data && data.services) {
-                    browseStatus = data.services;
-                    showChatTab();
-                }
+                // A failed check leaves the tabs usable, as before.
+                browseStatus = (data && data.services) || {};
+                showChatTab();
             })
-            .catch(() => {});
+            .catch(() => { browseStatus = {}; showChatTab(); });
 
         // Terminal pane — xterm.js over the /api/terminal/<name> WebSocket.
         // See spec/12-terminal.md. Height persists; visibility does not, because

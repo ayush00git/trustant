@@ -57,7 +57,7 @@ func validRedisPrefix(prefix string) error {
 		return errors.New("the app's Redis prefix must be non-empty and end with ':'")
 	}
 	for _, r := range prefix {
-		if strings.ContainsRune("*?[]", r) || r < 0x20 {
+		if strings.ContainsRune("*?[]\\", r) || r < 0x20 {
 			return errors.New("the app's Redis prefix contains unsupported characters")
 		}
 	}
@@ -281,6 +281,10 @@ func redisStr(v any) string {
 		return t
 	case int64:
 		return strconv.FormatInt(t, 10)
+	case redisTrunc:
+		// What the reply budget kept: an entry ID or a field name past the
+		// budget must not collapse to "" and collide with its siblings.
+		return string(t.data) + "…"
 	}
 	return ""
 }

@@ -329,4 +329,3 @@ func TestBrowseViewsFollowHostTheme(t *testing.T) {
 		}
 	}
 }
-

@@ -39,7 +39,9 @@ hold another app's services. Right after the app's login,
 private `mcp.json`. Every browser call reads that snapshot (the app name is
 checked against `namePattern`). An app never launched has none: the error is
 "this app has no service configuration yet: launch it once (ops ide login
-records its services)".
+records its services)". Deleting the app (`DELETE /api/repo`) removes
+`runtime/<app>/`, so an app recreated with the same name never connects with
+the old credentials.
 
 ## 2. Workbench routes (`handleBrowse`, `/api/browse/`)
 
@@ -53,8 +55,10 @@ added by `trustant-auth.js`).
   no S3 host; no web/data bucket.
 - `GET /api/browse/view/<id>` → the view with the bridge inlined;
   `Content-Security-Policy` (`browseViewCSP`: `default-src 'none'`, inline
-  script/style, `data:`/`blob:` images and media, `frame-ancestors 'self'` — the
-  view makes no network request of its own), `Cache-Control: no-store`,
+  script/style, `data:`/`blob:` images and media, `frame-ancestors 'self'`, and
+  `sandbox allow-scripts allow-forms allow-popups allow-downloads` so the page
+  has an opaque origin even when opened top-level — the view makes no network
+  request of its own), `Cache-Control: no-store`,
   `X-Content-Type-Options: nosniff`. Unknown id → 404; non-GET → 405.
 - `POST /api/browse/call {app, name, arguments}` → a `CallToolResult` as JSON
   (`{content, structuredContent?, isError?}`). Unknown tool, invalid app name or
@@ -127,7 +131,8 @@ the browsers are for the user.
 
 A small **SigV4** signer (path-style, region `us-east-1`, service `s3`,
 `x-amz-content-sha256` always sent; the request URL is set opaque so Go does not
-re-escape the signed path). No SDK. The `bucket` argument is **only** `web` or
+re-escape the signed path; canonical header values are trimmed and inner
+whitespace runs collapsed to one space). No SDK. The `bucket` argument is **only** `web` or
 `data`, mapped to `s3.bucket.static` / `s3.bucket.data` of the snapshot: a view
 cannot name another bucket. Keys up to 1024 bytes, no control characters.
 
@@ -148,7 +153,7 @@ with the user of `redisUsername` (the prefix without `:`). **Every key is under
 the app's prefix**: the view sends keys without it and the server always
 prepends it (a key that itself starts with the prefix text round-trips
 exactly); `SCAN MATCH` is `prefix+pattern`. The prefix must end with `:` and
-contain no glob characters (`*?[]`), else the browser is disabled. Only the
+contain no glob characters or the glob escape (`*?[]\`), else the browser is disabled. Only the
 commands of `browseRedisCommands` can be sent (`AUTH SCAN TYPE PTTL STRLEN
 GETRANGE HLEN HSCAN LLEN LRANGE SCARD SSCAN ZCARD ZRANGE XLEN XRANGE SET DEL
 EXPIRE PERSIST`).
@@ -185,7 +190,9 @@ in a transaction, **read-only and rolled back unless `write`**:
 `QueryExecModeExec` (the extended protocol: one statement only, so
 `COMMIT; …` cannot leave the transaction). Results are text format, exactly as
 PostgreSQL prints them. Caps: 500 rows, 2 KB per cell (`…`), about 1 MB per
-reply (`truncated`). This guard protects the user from a slip; it is not a
+reply (`truncated`). When a cap is hit the query is cancelled
+(`CancelRequest`) so closing the rows does not download the rest of the
+result. This guard protects the user from a slip; it is not a
 security boundary (the agent has full access through its MCP server).
 
 | Tool | Args | Does |

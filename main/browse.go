@@ -62,7 +62,9 @@ const (
 	// browseViewCSP mirrors mcpAppMeta: the view is inline-only and talks to
 	// its host through postMessage alone.
 	browseViewCSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
-		"img-src data: blob:; media-src data: blob:; frame-ancestors 'self'"
+		"img-src data: blob:; media-src data: blob:; frame-ancestors 'self'; " +
+		// Opaque origin however it is opened, even top-level in the address bar.
+		"sandbox allow-scripts allow-forms allow-popups allow-downloads"
 	browseBucketMark = "__TRUSTANT_BUCKET__"
 )
 

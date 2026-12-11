@@ -126,7 +126,8 @@ once. The order in the workspace is the order of the menu.
   Panels in the left sidebar."
 - `window.TrustantPanels = {set(id, on), isOn(id)}` lets the tutorial turn the
   Chat panel back on (spec/16-tutorial.md); `set('chat', true)` also selects
-  the Chat tab.
+  the Chat tab. Turning Chat on from the Panels menu keeps the tab the user
+  was on.
 
 ## Chat tabs
 
@@ -150,7 +151,13 @@ assistant. The active tab is underlined and saved as `tab` in
   hidden, so returning to it finds the same state.
 - A browser whose service is not configured (`GET /api/browse/status`) has its
   tab disabled, with the reason as its tooltip; if it was the saved tab, the
-  Chat tab is shown.
+  Chat tab is shown. Until the status answers, browser tabs are disabled
+  ("Checking the service…"), so a saved browser tab never mounts a view whose
+  service may be gone; a failed status check leaves them enabled.
+- The browser frame's own background follows the theme (`#fff` / `#1c1c1c`),
+  so a view loading in dark mode does not flash white.
+- Panel state is saved in `localStorage` inside a `try`: a storage failure
+  (private mode, full quota) never stops the layout from updating.
 - The strip scrolls sideways when the panel is narrow.
 
 # Config Menu

@@ -135,8 +135,12 @@ func pgRun(ctx context.Context, cfg *opsConfig, sql string, write bool, args ...
 		}
 		out = append(out, row)
 	}
+	if truncated {
+		// Otherwise Close drains the rest of the result over the network.
+		_ = conn.PgConn().CancelRequest(ctx)
+	}
 	rows.Close()
-	if err := rows.Err(); err != nil {
+	if err := rows.Err(); err != nil && !truncated {
 		return nil, err
 	}
 	tag := rows.CommandTag()

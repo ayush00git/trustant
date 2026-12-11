@@ -45,10 +45,16 @@
     let theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
     const frames = new Set();
 
+    // The frame's own background, seen while a view loads: no white flash in dark.
+    function frameBackground() {
+        return theme === 'dark' ? '#1c1c1c' : '#fff';
+    }
+
     function setTheme(t) {
         theme = t === 'dark' ? 'dark' : 'light';
         for (const f of Array.from(frames)) {
             if (!f.isConnected) { frames.delete(f); continue; }
+            f.style.background = frameBackground();
             if (f.contentWindow) {
                 f.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: theme } }, '*');
             }
@@ -75,7 +81,7 @@
         frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-downloads');
         frame.setAttribute('title', browserId + ' browser');
         frame.src = '/api/browse/view/' + encodeURIComponent(browserId) + '?theme=' + theme;
-        frame.style.cssText = 'border:0;width:100%;height:100%;display:block;background:#fff';
+        frame.style.cssText = 'border:0;width:100%;height:100%;display:block;background:' + frameBackground();
         container.appendChild(frame);
         frames.add(frame);
 

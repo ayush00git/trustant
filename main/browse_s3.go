@@ -99,7 +99,8 @@ func hmacSHA256(key []byte, data string) []byte {
 }
 
 // sigV4 returns the Authorization header for a request. headers holds the
-// signed headers by lowercase name, values already trimmed.
+// signed headers by lowercase name; values are trimmed and inner whitespace
+// runs collapsed to one space, as SigV4 canonical headers require.
 func sigV4(method, canonicalURI, canonicalQuery string, headers map[string]string, payloadHash,
 	accessKey, secretKey, region, service, amzDate string) string {
 	names := make([]string, 0, len(headers))
@@ -109,7 +110,7 @@ func sigV4(method, canonicalURI, canonicalQuery string, headers map[string]strin
 	sort.Strings(names)
 	var canonHeaders strings.Builder
 	for _, k := range names {
-		canonHeaders.WriteString(k + ":" + strings.TrimSpace(headers[k]) + "\n")
+		canonHeaders.WriteString(k + ":" + strings.Join(strings.Fields(headers[k]), " ") + "\n")
 	}
 	signed := strings.Join(names, ";")
 	canonical := strings.Join([]string{method, canonicalURI, canonicalQuery, canonHeaders.String(), signed, payloadHash}, "\n")
