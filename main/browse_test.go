@@ -322,6 +322,11 @@ func TestBrowseViewsFollowHostTheme(t *testing.T) {
 		if strings.Contains(page, "background:#eff6ff") || strings.Contains(page, "background:#fef2f2") {
 			t.Errorf("%s view still hard-codes a light-only colour", b.ID)
 		}
+		// A filled button keeps its fill on hover: the generic pale hover
+		// background would leave its white label unreadable.
+		if strings.Contains(page, "button:hover:not(:disabled) { background:var(--soft)") {
+			t.Errorf("%s view: the hover background also hits primary/danger buttons", b.ID)
+		}
 	}
 }
 

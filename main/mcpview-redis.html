@@ -24,7 +24,8 @@
   .grow { flex:1; min-width:0; }
   .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
   button { font:inherit; border:1px solid var(--line); background:var(--bg); color:inherit; border-radius:6px; padding:4px 10px; cursor:pointer; }
-  button:hover:not(:disabled) { background:var(--soft); }
+  button:hover:not(:disabled):not(.primary):not(.danger) { background:var(--soft); }
+  button.primary:hover:not(:disabled), button.danger:hover:not(:disabled) { filter:brightness(1.1); }
   button.primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
   button.danger { background:var(--err); border-color:var(--err); color:#fff; }
   button:disabled { opacity:.5; cursor:default; }
