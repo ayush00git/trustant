@@ -261,44 +261,48 @@ function stepCounter(document) {
 
 /** app.html scaffolding the tours address. */
 function appPage(body, { commitDisabled = false } = {}) {
+    const made = {};
     const frame = new El('iframe');
     frame.id = 'leftFrame';
     frame.setRect({ x: 0, y: 80, width: 500, height: 720 });
     body.appendChild(frame);
 
-    // Config/Utils, which the Menus tour opens itself. Menus start hidden, the
-    // way app.html renders them.
-    [['configBtn', 'configMenu', ['configEnv', 'configSkills', 'configAgents']],
-     ['utilsBtn', 'utilsMenu', ['utilsRevert', 'utilsReload', 'utilsRedeploy',
-                                'utilsClean', 'utilsDebug', 'utilsFiles', 'utilsUpload']]]
-        .forEach(([btnId, menuId, items], m) => {
+    // The rail fly-outs the Menus tour opens itself. Menus start hidden, the
+    // way app.html renders them. Panels sits where the remedy for a closed
+    // Chat panel points, so its button doubles as that target.
+    [['panelsBtn', 'panelsMenu', ['panelsItem-chat', 'panelsItem-app'], 200],
+     ['configBtn', 'configMenu', ['configEnv', 'configSkills', 'configAgents'], 300],
+     ['utilsBtn', 'utilsMenu', ['utilsRedeploy', 'utilsClean', 'utilsDebug', 'utilsUpload'], 390],
+     ['changesBtn', 'changesMenu', ['saveBtn', 'changesRevert'], 480]]
+        .forEach(([btnId, menuId, items, x]) => {
             const btn = new El('button');
             btn.id = btnId;
-            btn.setRect({ x: 300 + m * 90, y: 20, width: 80, height: 30 });
+            made[btnId] = btn;
+            btn.setRect({ x, y: 20, width: btnId === 'panelsBtn' ? 40 : 80, height: 30 });
             body.appendChild(btn);
             const menu = new El('div');
             menu.id = menuId;
             menu.classList.add('hidden');
-            menu.setRect({ x: 300 + m * 90, y: 55, width: 160, height: 30 * items.length });
+            menu.setRect({ x, y: 55, width: 160, height: 30 * items.length });
             body.appendChild(menu);
             items.forEach((id, i) => {
                 const item = new El('button');
                 item.id = id;
-                item.setRect({ x: 300 + m * 90, y: 55 + i * 30, width: 160, height: 30 });
+                made[id] = item;
+                item.setRect({ x, y: 55 + i * 30, width: 160, height: 30 });
                 menu.appendChild(item);
             });
         });
 
-    const toggle = new El('button');
-    toggle.id = 'sidebarToggleBtn';
-    toggle.setRect({ x: 200, y: 20, width: 40, height: 30 });
-    body.appendChild(toggle);
-
-    const save = new El('button');
-    save.id = 'saveBtn';
+    const toggle = made.panelsBtn;
+    const save = made.saveBtn;
     save.disabled = commitDisabled;
-    save.setRect({ x: 700, y: 20, width: 100, height: 30 });
-    body.appendChild(save);
+
+    // The Sidebars tour's third step spotlights the Terminal button.
+    const terminal = new El('button');
+    terminal.id = 'terminalBtn';
+    terminal.setRect({ x: 700, y: 20, width: 100, height: 30 });
+    body.appendChild(terminal);
 
     const modal = new El('div');
     modal.id = 'saveModal';
@@ -332,13 +336,13 @@ function appPage(body, { commitDisabled = false } = {}) {
     back.id = 'backBtn';
     back.setRect({ x: 900, y: 20, width: 80, height: 30 });
     body.appendChild(back);
-    return { frame, toggle, save, modal, panel, confirm, spinner, result, resultText, cont, back };
+    return { frame, toggle, save, terminal, modal, panel, confirm, spinner, result, resultText, cont, back };
 }
 
 test('a step with a target leaves a hole and covers everything else', () => {
     const { sandbox, document, body } = makeEnv();
     const dom = appPage(body);
-    // The Toolbar tour's Commit step spotlights #saveBtn at (700,20)-(800,50).
+    // The Sidebars tour's Terminal step spotlights #terminalBtn at (700,20)-(800,50).
     sandbox.sessionStorage.setItem(
         'trustant.tutorial',
         JSON.stringify({ tour: 'toolbar', step: 2, data: {} })
@@ -349,7 +353,7 @@ test('a step with a target leaves a hole and covers everything else', () => {
     assert.equal(covered(document, 100, 400), true, 'the rest of the page must be covered');
     assert.equal(covered(document, 750, 300), true, 'below the target must be covered');
     assert.ok(masks(document).length >= 4, 'the cover is tiled from several masks');
-    assert.ok(dom.save);
+    assert.ok(dom.terminal);
 });
 
 test('the masks cover the whole viewport when there is no target', () => {
@@ -369,7 +373,7 @@ test('two targets keep two holes open at once', () => {
     appPage(body);
     sandbox.Tutorial.start('notebook');
 
-    // The sidebar precondition spotlights #sidebarToggleBtn (200,20) while the
+    // The Chat precondition spotlights #panelsBtn (200,20) while the
     // frame is hidden; with the frame visible the step's own frame target takes
     // over. Both paths tile the same way, and the masks must leave exactly the
     // spotlit rect open and cover the rest.
@@ -389,7 +393,7 @@ test('two targets keep two holes open at once', () => {
 test('keys inside the spotlight are not swallowed', () => {
     const { sandbox, document, body } = makeEnv();
     const dom = appPage(body);
-    // The Commit step of the Toolbar tour spotlights #saveBtn.
+    // The Terminal step of the Sidebars tour spotlights #terminalBtn.
     sandbox.sessionStorage.setItem(
         'trustant.tutorial',
         JSON.stringify({ tour: 'toolbar', step: 2, data: {} })
@@ -398,7 +402,7 @@ test('keys inside the spotlight are not swallowed', () => {
 
     const keydown = document.listeners.keydown[0];
     let prevented = false;
-    keydown({ key: 'a', target: dom.save, preventDefault: () => (prevented = true), stopPropagation: () => {} });
+    keydown({ key: 'a', target: dom.terminal, preventDefault: () => (prevented = true), stopPropagation: () => {} });
     assert.equal(prevented, false, 'typing into the spotlighted control must be allowed');
 
     // A key aimed at the masked page is still swallowed.
@@ -471,7 +475,7 @@ test('a hidden assistant panel shows the sidebar remedy instead of hanging', () 
     sandbox.Tutorial.start('notebook');
 
     assert.match(overlay(document).querySelector('.tutorial-card-title').textContent, /Show the assistant/);
-    // The sidebar toggle is the live control, not the frame.
+    // The Panels button is the live control, not the frame.
     assert.equal(covered(document, 220, 35), false);
 });
 
@@ -703,8 +707,8 @@ test('the Toolbar tour walks every control in bar order', () => {
     }
 
     assert.deepEqual(ids,
-        ['pane', 'terminal', 'commit', 'device', 'route', 'reload', 'back', 'complete'],
-        'the tour covers the toolbar left to right');
+        ['files', 'panels', 'terminal', 'theme', 'back', 'changes', 'device', 'route', 'reload', 'complete'],
+        'the tour covers the left rail, then the right rail, top to bottom');
     assert.ok(actionLabels(document).includes('Close'), 'the last step finishes');
 });
 
@@ -766,8 +770,8 @@ test('the Menus tour opens each menu itself and walks its items', () => {
 
     // The overlay swallows clicks, so the user could never open these: the tour
     // has to do it, or every step would wait on a menu that stays shut.
-    assert.equal(isOpen('configMenu'), true, 'Config is opened by the tour');
-    assert.equal(sandbox.Tutorial.stepIdForTest(), 'config');
+    assert.equal(isOpen('panelsMenu'), true, 'Panels is opened by the tour');
+    assert.equal(sandbox.Tutorial.stepIdForTest(), 'panels');
 
     const ids = [];
     for (let i = 0; i < 20; i++) {
@@ -779,9 +783,9 @@ test('the Menus tour opens each menu itself and walks its items', () => {
     }
 
     assert.deepEqual(ids,
-        ['config', 'env', 'skills', 'agents', 'utils', 'revert', 'reload-redeploy',
-         'clean', 'debug', 'files', 'upload', 'complete'],
-        'the tour walks Config then Utils');
+        ['panels', 'config', 'env', 'skills', 'agents', 'utils', 'redeploy',
+         'clean', 'debug', 'upload', 'changes', 'commit', 'revert', 'complete'],
+        'the tour walks Panels, Config, Utils, then Changes');
 });
 
 test('the Menus tour shows one menu at a time and closes them when it ends', () => {
@@ -791,9 +795,15 @@ test('the Menus tour shows one menu at a time and closes them when it ends', () 
 
     sandbox.Tutorial.start('menus');
     sandbox.Tutorial.tickForTest();
-    assert.equal(isOpen('utilsMenu'), false, 'Utils stays shut while Config is described');
+    assert.equal(isOpen('utilsMenu'), false, 'Utils stays shut while Panels is described');
 
-    // Reaching the Utils half closes Config, so only one dropdown is ever up.
+    press(document, 'Next');
+    sandbox.Tutorial.tickForTest();
+    assert.equal(sandbox.Tutorial.stepIdForTest(), 'config');
+    assert.equal(isOpen('configMenu'), true, 'Config is opened in turn');
+    assert.equal(isOpen('panelsMenu'), false, 'Panels is closed again');
+
+    // Reaching the Utils half closes Config, so only one fly-out is ever up.
     for (let i = 0; i < 4; i++) { press(document, 'Next'); sandbox.Tutorial.tickForTest(); }
     assert.equal(sandbox.Tutorial.stepIdForTest(), 'utils');
     assert.equal(isOpen('utilsMenu'), true, 'Utils is opened in turn');
@@ -804,4 +814,24 @@ test('the Menus tour shows one menu at a time and closes them when it ends', () 
     sandbox.Tutorial.stop();
     assert.equal(isOpen('utilsMenu'), false, 'exiting closes the menu it opened');
     assert.equal(isOpen('configMenu'), false);
+});
+
+test('a closed Chat panel is reopened through the page instead of waiting', () => {
+    const { sandbox, window, document, body } = makeEnv();
+    const dom = appPage(body);
+    dom.frame.classList.add('hidden');
+    const calls = [];
+    window.TrustantPanels = {
+        set: (id, on) => {
+            calls.push([id, on]);
+            dom.frame.classList.remove('hidden');
+        }
+    };
+
+    sandbox.Tutorial.start('notebook');
+    sandbox.Tutorial.tickForTest();
+
+    assert.deepEqual(calls, [['chat', true]], 'the precondition turns the Chat panel on itself');
+    assert.equal(sandbox.Tutorial.stepIdForTest(), 'open');
+    assert.doesNotMatch(overlay(document).querySelector('.tutorial-card-title').textContent, /Show the assistant/);
 });

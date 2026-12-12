@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bucket</title>
+<!-- Trustant S3 bucket browser (spec/23-browsers.md). One template served
+     twice, as ui://trustant/web.html (static bucket) and ui://trustant/data.html
+     (data bucket): the server replaces the data-bucket placeholder. The view
+     names the bucket only as "web" or "data"; the server maps it. -->
+<style>
+  :root { --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; --soft:#f9fafb; --err:#b91c1c; --ok:#047857; --bg:#fff; --sel:#f3f3f3; --accent-ink:var(--accent); --on-accent:#fff; --confirm-bg:#fef2f2; --confirm-line:#fecaca; }
+  /* Host theme (bridge: hostContext.theme / ?theme=): azure (main), blue, yellow and orange; red for errors. */
+  html[data-theme="light"] { color-scheme:light; --bg:#fff; --fg:#191919; --muted:#555555; --line:#e5e5e5; --soft:#f5f5f5; --sel:#ededed; --accent:#0284c7; --accent-ink:#0369a1; --on-accent:#fff; --err:#d32f2f; --ok:#1d4ed8; --warn:#b88600; --confirm-bg:#fdecec; --confirm-line:#f5c2c2; }
+  html[data-theme="dark"] { color-scheme:dark; --bg:#1c1c1c; --fg:#fff; --muted:#b3b3b3; --line:#363636; --soft:#222222; --sel:#2a2a2a; --accent:#38bdf8; --accent-ink:#38bdf8; --on-accent:#191919; --err:#ff5c5c; --ok:#6b9bff; --warn:#ffc94d; --confirm-bg:#3a1a22; --confirm-line:#5c2630; }
+  /* Azure is the main colour: hovered and focused controls turn azure. */
+  html[data-theme] button:hover:not(:disabled):not(.primary):not(.danger) { border-color:var(--accent); color:var(--accent-ink); }
+  html[data-theme] input:focus, html[data-theme] textarea:focus, html[data-theme] select:focus { outline:2px solid var(--accent); outline-offset:-1px; border-color:var(--accent); }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; }
+  body { font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--fg); background:var(--bg); display:flex; flex-direction:column; min-height:480px; }
+  header { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line); flex-shrink:0; flex-wrap:wrap; }
+  header h1 { font-size:14px; margin:0; font-weight:600; }
+  .muted { color:var(--muted); }
+  .grow { flex:1; min-width:0; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+  button { font:inherit; border:1px solid var(--line); background:var(--bg); color:inherit; border-radius:6px; padding:4px 10px; cursor:pointer; }
+  button:hover:not(:disabled):not(.primary):not(.danger) { background:var(--soft); }
+  button.primary:hover:not(:disabled), button.danger:hover:not(:disabled) { filter:brightness(1.1); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+  button.danger { background:var(--err); border-color:var(--err); color:#fff; }
+  button.link { border:0; padding:0; background:none; color:var(--accent-ink); }
+  button:disabled { opacity:.5; cursor:default; }
+  .crumbs { display:flex; align-items:center; gap:4px; padding:8px 12px; flex-wrap:wrap; border-bottom:1px solid var(--line); flex-shrink:0; }
+  main { flex:1; display:flex; min-height:0; }
+  .listing { flex:1; min-width:0; overflow:auto; }
+  .row { display:flex; align-items:center; gap:8px; padding:5px 12px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .row:hover { background:var(--soft); }
+  .row.on { background:var(--sel); }
+  .row .n { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .row .s { color:var(--muted); font-size:12px; white-space:nowrap; }
+  .ico { width:16px; text-align:center; flex-shrink:0; }
+  aside { width:45%; max-width:560px; flex-shrink:0; border-left:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+  .bar { display:flex; align-items:center; gap:8px; padding:8px 12px; flex-wrap:wrap; flex-shrink:0; }
+  .preview { flex:1; min-height:0; overflow:auto; padding:0 12px 12px; }
+  .preview pre { margin:0; padding:8px; background:var(--soft); border:1px solid var(--line); border-radius:6px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
+  .preview img { max-width:100%; border:1px solid var(--line); border-radius:6px; background:repeating-conic-gradient(#f3f4f6 0 25%, #fff 0 50%) 0 0/16px 16px; }
+  .msg { padding:6px 12px; font-size:12px; }
+  .err { color:var(--err); white-space:pre-wrap; }
+  .ok { color:var(--ok); }
+  .confirm { display:flex; align-items:center; gap:8px; padding:8px 12px; background:var(--confirm-bg); border-bottom:1px solid var(--confirm-line); }
+  .empty { padding:24px; color:var(--muted); text-align:center; }
+  .hidden { display:none !important; }
+  .drop { outline:2px dashed var(--accent); outline-offset:-6px; }
+  @media (max-width: 640px) {
+    main { flex-direction:column; }
+    aside { width:auto; max-width:none; border-left:0; border-top:1px solid var(--line); max-height:50vh; }
+  }
+</style>
+<!--TRUSTANT-BRIDGE-->
+</head>
+<body data-bucket="__TRUSTANT_BUCKET__">
+  <header>
+    <h1 id="title">Bucket</h1>
+    <span class="muted grow" id="status"></span>
+    <button id="uploadBtn" title="Upload files into this folder (10 MB each)">Upload</button>
+    <input type="file" id="fileInput" multiple class="hidden">
+    <button id="refreshBtn">Refresh</button>
+  </header>
+  <div class="confirm hidden" id="confirmBar"><span class="grow" id="confirmText"></span><button class="danger" id="confirmOk">Delete</button><button id="confirmCancel">Cancel</button></div>
+  <div class="msg err hidden" id="err"></div>
+  <div class="crumbs" id="crumbs"></div>
+  <main>
+    <div class="listing" id="listing"></div>
+    <aside class="hidden" id="side">
+      <div class="bar">
+        <strong class="mono grow" id="objName" style="overflow-wrap:anywhere"></strong>
+        <button id="downloadBtn">Download</button>
+        <button id="deleteBtn">Delete</button>
+        <button id="closeBtn" aria-label="Close preview">✕</button>
+      </div>
+      <div class="msg muted" id="objInfo"></div>
+      <div class="preview" id="preview"></div>
+    </aside>
+  </main>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const BUCKET = document.body.dataset.bucket === 'web' ? 'web' : 'data';
+  const UPLOAD_MAX = 10 << 20;
+  let prefix = '', token = '', selected = null;
+
+  $('title').textContent = BUCKET === 'web' ? 'Web bucket' : 'Data bucket';
+  document.title = $('title').textContent;
+  $('status').textContent = BUCKET === 'web' ? 'public static files of the app' : 'private files of the app';
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+  function showError(e) { $('err').textContent = (e && e.message) || String(e); $('err').classList.remove('hidden'); }
+  function clearError() { $('err').classList.add('hidden'); }
+  async function call(name, args) { clearError(); return TV.data(await TV.call(name, Object.assign({ bucket: BUCKET }, args || {}))); }
+  function confirmAction(text, label) {
+    return new Promise((resolve) => {
+      $('confirmText').textContent = text;
+      $('confirmOk').textContent = label || 'Confirm';
+      $('confirmBar').classList.remove('hidden');
+      const done = (v) => { $('confirmBar').classList.add('hidden'); $('confirmOk').onclick = $('confirmCancel').onclick = null; resolve(v); };
+      $('confirmOk').onclick = () => done(true);
+      $('confirmCancel').onclick = () => done(false);
+    });
+  }
+  function size(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1 << 20) return (n / 1024).toFixed(1) + ' KB';
+    if (n < 1 << 30) return (n / (1 << 20)).toFixed(1) + ' MB';
+    return (n / (1 << 30)).toFixed(1) + ' GB';
+  }
+  function base(key) { const k = key.replace(/\/$/, ''); return k.slice(k.lastIndexOf('/') + 1) + (key.endsWith('/') ? '/' : ''); }
+
+  function crumbs() {
+    const c = $('crumbs'); c.textContent = '';
+    const root = el('button', 'link', BUCKET); root.onclick = () => go(''); c.appendChild(root);
+    let acc = '';
+    prefix.split('/').filter(Boolean).forEach((part) => {
+      acc += part + '/';
+      const p = acc;
+      c.appendChild(el('span', 'muted', '/'));
+      const b = el('button', 'link', part); b.onclick = () => go(p); c.appendChild(b);
+    });
+  }
+
+  function go(p) { prefix = p; token = ''; closeSide(); list(false); }
+
+  async function list(more) {
+    if (!more) { $('listing').textContent = ''; crumbs(); }
+    else { const m = $('moreRow'); if (m) m.remove(); }
+    try {
+      const res = await call('s3_list', { prefix, token: more ? token : '' });
+      const host = $('listing');
+      res.folders.forEach((f) => {
+        const row = el('div', 'row');
+        row.appendChild(el('span', 'ico', '📁'));
+        row.appendChild(el('span', 'n mono', base(f)));
+        row.onclick = () => go(f);
+        host.appendChild(row);
+      });
+      res.objects.forEach((o) => {
+        const row = el('div', 'row');
+        row.dataset.key = o.key;
+        row.appendChild(el('span', 'ico', '📄'));
+        const n = el('span', 'n mono', base(o.key)); n.title = o.key; row.appendChild(n);
+        row.appendChild(el('span', 's', size(o.size)));
+        row.appendChild(el('span', 's', (o.modified || '').replace('T', ' ').replace(/\..*$/, '')));
+        row.onclick = () => preview(o);
+        host.appendChild(row);
+      });
+      token = res.next_token || '';
+      if (token) {
+        const m = el('div', 'bar'); m.id = 'moreRow';
+        const b = el('button', '', 'Load more'); b.onclick = () => list(true); m.appendChild(b);
+        host.appendChild(m);
+      }
+      if (!host.querySelector('.row')) host.appendChild(el('div', 'empty', prefix ? 'This folder is empty.' : 'The bucket is empty. Upload files, or drop them here.'));
+    } catch (e) { showError(e); }
+  }
+
+  function closeSide() { selected = null; $('side').classList.add('hidden'); for (const r of document.querySelectorAll('.row')) r.classList.remove('on'); }
+
+  async function preview(o) {
+    selected = o;
+    for (const r of document.querySelectorAll('.row')) r.classList.toggle('on', r.dataset.key === o.key);
+    $('side').classList.remove('hidden');
+    $('objName').textContent = o.key;
+    $('objInfo').textContent = size(o.size);
+    const p = $('preview'); p.textContent = 'Loading…';
+    try {
+      const res = await call('s3_preview', { key: o.key });
+      if (selected !== o) return;
+      p.textContent = '';
+      $('objInfo').textContent = size(res.size) + ' · ' + (res.content_type || 'unknown type') + (BUCKET === 'web' ? ' · public' : '');
+      if (res.image) { const img = el('img'); img.src = res.image; img.alt = o.key; p.appendChild(img); }
+      else if (res.text !== undefined) { p.appendChild(el('pre', 'mono', res.text)); if (res.truncated) p.appendChild(el('div', 'msg muted', 'Preview truncated.')); }
+      else if (res.too_large) p.appendChild(el('div', 'empty', 'Image too large to preview: download it.'));
+      else p.appendChild(el('div', 'empty', 'Binary file: no preview.'));
+    } catch (e) { p.textContent = ''; showError(e); }
+  }
+
+  async function download() {
+    if (!selected) return;
+    $('downloadBtn').disabled = true;
+    try {
+      const res = await call('s3_download', { key: selected.key });
+      const bin = atob(res.data);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([bytes], { type: res.content_type }));
+      const a = el('a'); a.href = url; a.download = res.name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (e) { showError(e); }
+    $('downloadBtn').disabled = false;
+  }
+
+  async function remove() {
+    if (!selected) return;
+    const key = selected.key;
+    if (!(await confirmAction('Delete ' + key + ' from the ' + BUCKET + ' bucket?', 'Delete'))) return;
+    try { await call('s3_delete', { key }); closeSide(); list(false); } catch (e) { showError(e); }
+  }
+
+  function readBase64(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ''));
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(file);
+    });
+  }
+  async function upload(files) {
+    let done = 0;
+    for (const f of files) {
+      if (f.size > UPLOAD_MAX) { showError(f.name + ' is larger than 10 MB: use rclone in the Terminal.'); continue; }
+      $('status').textContent = 'Uploading ' + f.name + '…';
+      try { await call('s3_upload', { key: prefix + f.name, data: await readBase64(f), content_type: f.type || '' }); done++; }
+      catch (e) { showError(e); }
+    }
+    $('status').textContent = done ? 'Uploaded ' + done + ' file' + (done > 1 ? 's' : '') + '.' : '';
+    list(false);
+  }
+
+  $('uploadBtn').onclick = () => $('fileInput').click();
+  $('fileInput').onchange = () => { const f = Array.from($('fileInput').files); $('fileInput').value = ''; if (f.length) upload(f); };
+  $('refreshBtn').onclick = () => { token = ''; list(false); };
+  $('downloadBtn').onclick = download;
+  $('deleteBtn').onclick = remove;
+  $('closeBtn').onclick = closeSide;
+  const lst = $('listing');
+  lst.addEventListener('dragover', (e) => { e.preventDefault(); lst.classList.add('drop'); });
+  lst.addEventListener('dragleave', () => lst.classList.remove('drop'));
+  lst.addEventListener('drop', (e) => { e.preventDefault(); lst.classList.remove('drop'); const f = Array.from(e.dataTransfer.files || []); if (f.length) upload(f); });
+  TV.ready.then(() => list(false), showError);
+})();
+</script>
+</body>
+</html>

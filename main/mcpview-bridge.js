@@ -31,6 +31,16 @@
     });
   }
 
+  // Host theme (MCP Apps hostContext.theme): "light" or "dark" becomes
+  // data-theme on <html>, which the views map to their palette. The Trustant
+  // workbench also passes ?theme= in the view URL so the first paint matches;
+  // other hosts (Claude Desktop…) send it in ui/initialize and on changes.
+  function applyHostContext(ctx) {
+    var t = ctx && ctx.theme;
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+  }
+  try { applyHostContext({ theme: new URLSearchParams(location.search).get("theme") }); } catch (e) { /* no URL API */ }
+
   window.addEventListener("message", function (ev) {
     if (ev.source !== window.parent) return;
     var m = ev.data;
@@ -44,6 +54,10 @@
       else p.resolve(m.result);
       return;
     }
+    if (m.method === "ui/notifications/host-context-changed") {
+      applyHostContext(m.params);
+      return;
+    }
     if (m.method && m.id !== undefined && m.id !== null) {
       send({ jsonrpc: "2.0", id: m.id, result: {} });
     }
@@ -54,6 +68,7 @@
     appInfo: { name: "trustant-view", version: "1" },
     appCapabilities: { availableDisplayModes: ["inline"] }
   }).then(function (r) {
+    applyHostContext(r && r.hostContext);
     notify("ui/notifications/initialized", {});
     return r;
   });

@@ -287,6 +287,12 @@ and `ops ide deploy`. Login refreshes `~/.ops/config.json` with the current app
 service bindings. Service credentials must stay out of the editable `.env`.
 MongoDB is never used (issue #230): no `MONGODB_URI` is derived or passed.
 
+In the same step, `generateLaunchProjectFiles` saves the app's service bindings
+to `~/.config/trustant/runtime/<app>/services.json` (mode `0600`): the data
+browsers read this per-app snapshot, because `~/.ops/config.json` is rewritten by
+every app's login. A failure to save is logged and does not stop the launch. See
+[23-browsers.md](23-browsers.md).
+
 ## generate the per-app project assets
 
 The generation must happen AFTER `ops ide login` (which refreshes
@@ -1071,7 +1077,7 @@ This endpoint is not part of the publishing gate; it does not call
 # POST /api/clean
 
 Runs `ops ide clean` in `<workbenchdir>/<name>` to remove local build artifacts
-(generated virtualenv directories if any exist, `node_modules`, `*.zip`) and stop the devel watcher. **Note:** Assistants must never create virtualenvs in the first place; Python dependencies come exclusively through the `action-requirements` tool. This endpoint is provided for cleanup purposes only. Triggered by the **Clean** entry in the Utils pulldown (see [3-app.md](3-app.md)).
+(generated virtualenv directories if any exist, `node_modules`, `*.zip`) and stop the devel watcher. **Note:** Assistants must never create virtualenvs in the first place; Python dependencies come exclusively through the `action-requirements` tool. This endpoint is provided for cleanup purposes only. Triggered by the **Clean** entry of the Utils menu (see [3-app.md](3-app.md)).
 
 It shares the request/response contract, validation, workbench precondition, and
 lifecycle lock of `POST /api/undeploy`, and returns

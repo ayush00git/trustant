@@ -302,6 +302,10 @@ The servers listed in the private launch config (`~/.config/trustant/runtime/<ap
 2. **Production target** (once the license is valid). Configured: shows apihost, user and URL, with **Change**, which opens the apihost / user / password fields and, with a `license_host`, also offers **Create App on <host>**. Not configured, with a `license_host`: **Create App on <host>** → `publish_provision`. With no stored token, or on `needs_token`, it shows the applist token text ("Please add your provisioning Token for <host>. …") and a field, then retries with the token; `token_invalid` adds "The token was rejected by <host>." `exists` shows "The user <user> already exists on <host>. Publishing will override the existing app." Always available: apihost / user / password fields (the `needs_config` form).
 3. **Publish** → `publish_run` (with the typed fields, if any): progress bar, stage message, output, then the message and production URL, and `ui/message` to the agent ("I published <app> to <url>"). A license error goes back to step 1; `needs_config` opens the fields; `pending_imports` says to publish once from the Trustant UI, which has the import popup.
 
+## 7b. Data browsers (`browse*.go`, `mcpview-{postgres,redis,milvus,bucket}.html`)
+
+Issue #286. Five model-visible view tools — `db_postgres`, `db_redis`, `db_milvus`, `bucket_web`, `bucket_data` — open `ui://trustant/{postgres,redis,milvus,web,data}.html`, browsers of the current app's services. Their data tools (`pg_*`, `redis_*`, `milvus_*`, `s3_*`) are app-only. The views reuse `mcpview-bridge.js` unchanged, and the same HTML is also a tab of the workbench Chat panel, where `app.html` is the MCP Apps host. Credentials come from the app's service snapshot, never from the model. See [23-browsers.md](23-browsers.md).
+
 ## 8. Instructions and resources
 
 - **Instructions.** The `initialize` result carries short instructions:
@@ -310,7 +314,8 @@ The servers listed in the private launch config (`~/.config/trustant/runtime/<ap
   - `packages/` holds the functions and `src/` the frontend;
   - writing a function deploys it, at its URL;
   - call `app_show` after frontend changes;
-  - `app_fetch` is the browser path and `action_invoke` the test path.
+  - `app_fetch` is the browser path and `action_invoke` the test path;
+  - `db_postgres`, `db_redis`, `db_milvus`, `bucket_web`, `bucket_data` show the app's data to the user.
 - **Resources:**
   - `trustant://instructions/openserverless`;
   - `trustant://instructions/contract`;

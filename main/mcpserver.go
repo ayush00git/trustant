@@ -329,6 +329,9 @@ src/ is the React frontend.
   page and shows it to the user as an MCP App. The page's fetch() to /api/my/... goes through Trustant to the
   deployed functions (app_fetch).
 - The app's own MCP servers are proxied as <server>__<tool> (postgres__*, redis__*, s3__*, ...).
+- db_postgres, db_redis, db_milvus, bucket_web and bucket_data show the user an interactive browser of the
+  app's data (database, keys, collections, the web and data buckets); call one when the user wants to look at
+  or check their data.
 - app_save commits the work. app_publish opens the publish view, where the user installs the license,
   creates the app on the licensed host or enters a production apihost, and publishes; never ask the user
   for a license, token or password in the conversation. publish_status reports the outcome.
@@ -352,6 +355,7 @@ func newTrustantMCPServer() *mcp.Server {
 	registerMCPAppsTools(s)
 	registerMCPPublishTools(s)
 	registerMCPPushTools(s)
+	registerMCPBrowseTools(s)
 	return s
 }
 

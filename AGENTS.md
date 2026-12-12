@@ -127,7 +127,7 @@ The Go server and everything it builds from live under [main/](main/): every `*.
 
 Everything is `package main`. Each `*.go` file owns a feature surface that maps 1:1 with a spec doc under [spec/](spec/):
 
-`go.mod` is no longer dependency-free: the terminal adds `github.com/creack/pty` and `github.com/coder/websocket`, and the MCP entry point adds `github.com/modelcontextprotocol/go-sdk` (with its small pure-Go deps). All are pure Go, so `build.sh --buildx` keeps cross-compiling `linux/amd64` and `linux/arm64` with `CGO_ENABLED=0` (`--build` compiles the host arch only).
+`go.mod` is no longer dependency-free: the terminal adds `github.com/creack/pty` and `github.com/coder/websocket`, and the MCP entry point adds `github.com/modelcontextprotocol/go-sdk` (with its small pure-Go deps), and the PostgreSQL browser adds `github.com/jackc/pgx/v5`. All are pure Go, so `build.sh --buildx` keeps cross-compiling `linux/amd64` and `linux/arm64` with `CGO_ENABLED=0` (`--build` compiles the host arch only).
 
 | File | Spec | Responsibility |
 |---|---|---|
@@ -151,6 +151,7 @@ Everything is `package main`. Each `*.go` file owns a feature surface that maps 
 | [gitignore.go](main/gitignore.go) | [13-gitignore.md](spec/13-gitignore.md) | Managed workbench `.gitignore`, untracking of pre-migration generated files, and the `CLAUDE.md`→`AGENTS.md` / `.claude`→`.agents` links |
 | [lovable.go](main/lovable.go) | [21-lovable.md](spec/21-lovable.md) | "Lovable project repo" Add App source: parses the repo/branch, detects and converts a Lovable (TanStack Start) project deterministically, commits it into the bare repo with `template.md` (embedded `lovable-conversion.md`), which TruACP auto-runs once on first launch |
 | [mcpserver.go](main/mcpserver.go), [mcpinit.go](main/mcpinit.go), [mcpapps.go](main/mcpapps.go), [mcppublish.go](main/mcppublish.go), [mcpdeploy.go](main/mcpdeploy.go), [mcppush.go](main/mcppush.go), [mcpapp.go](main/mcpapp.go), [mcpproxy.go](main/mcpproxy.go) | [22-mcpserver.md](spec/22-mcpserver.md) | `/mcp` MCP entry point (bearer token, `/api/v1/token`, `/api/v1/init`) working on the current app (`mcp.current_app`, chosen, created, deleted locally or Git-pushed to GitHub in the `apps_list` view; published from the `app_publish` view, secrets typed only there): init without TruACP/Pi/Vite, contained file tools, per-action deploy on write, `app_show` (frontend bundled into one page as an MCP App, `fetch` routed to the functions by `app_fetch`), the app's own MCP servers proxied as `<server>__<tool>` |
+| [browse.go](main/browse.go), [browse_s3.go](main/browse_s3.go), [browse_redis.go](main/browse_redis.go), [browse_milvus.go](main/browse_milvus.go), [browse_postgres.go](main/browse_postgres.go) | [23-browsers.md](spec/23-browsers.md) | Data browsers (PostgreSQL, Redis, Milvus, Web/Data S3 buckets): one `mcpview-*.html` each, served as an MCP App (`db_*`/`bucket_*` view tools, app-only data tools) and as a tab of the workbench Chat panel via `/api/browse/{status,view,call}` and [web/js/viewhost.js](main/web/js/viewhost.js); credentials from the per-app `services.json` snapshot saved at launch |
 | [shared.go](main/shared.go) | [18-shared.md](spec/18-shared.md) | `.env.shared` — apps publish service secrets as pointers into `~/.ops/config.json`; resolved into the workspace pool at launch, and per apihost at publish; pruned from the pool when the producing app is deleted |
 
 The one feature that is a shell script rather than a Go file is the screenshot
@@ -210,7 +211,7 @@ Plain HTML + Tailwind (via [web/tailwind.js](main/web/tailwind.js)) — **no bui
 Pages talk to the backend only through `/api/*` JSON endpoints.
 
 [web/js/tutorial.js](main/web/js/tutorial.js) ([spec/16-tutorial.md](spec/16-tutorial.md)) adds the
-spotlight tutorials started from the Tutorial pulldown in `app.html`; `applist.html` loads it too
+spotlight tutorials started from the Tutorial menu on the left rail of `app.html`; `applist.html` loads it too
 because the Commit and Push tutorial resumes there. Steps that point inside the TruACP iframe are
 served by the tour bridge in the `acp` submodule ([acp/web/tour-bridge.ts](main/acp/web/tour-bridge.ts)), which reports
 `data-tour` rects and notebook state across the origin boundary.

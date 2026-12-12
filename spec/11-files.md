@@ -3,7 +3,7 @@
 Read-only browser for the files of the currently-launched application, so the
 user can inspect what the assistant generated without leaving Trustant.
 
-Backend code lives in `files.go`, frontend in the Files modal of `app.html`.
+Backend code lives in `files.go`, frontend in the Files side panel of `app.html`.
 
 The viewer never writes. There is no create, edit, rename, or delete path, and
 that is what makes it safe to expose over the whole workbench.
@@ -80,18 +80,18 @@ cannot be used to probe what exists outside the workbench.
 
 # UI
 
-The **Files** entry sits in the Utils pulldown of the workbench toolbar, between
-*Debug* and *Upload* (see [3-app.md](3-app.md)). Utils holds the inspection
-actions; the Config pulldown is for configuration.
+The **Files** icon (folder) is the first button of the workbench's left rail
+(see [3-app.md](3-app.md), issue #286). It toggles a **side panel**
+(`#filesPanel`) between the rail and the workspace: the workspace shrinks to
+make room instead of being covered. The panel is 340px wide (at most 40% of the
+window) and has a header "Files — <app>" with a Refresh icon and an **X**
+(`#filesCloseBtn`), then two stacked parts:
 
-Selecting it opens a modal built from the shared Trustant primitives, sized
-`max-w-5xl max-h-[80vh]`, with two panes:
-
-- **Left (~1/3, scrollable)** — the file tree, built from the flat list by
+- **Top (~2/5, scrollable)** — the file tree, built from the flat list by
   splitting on `/`. Directories are collapsible, marked `▾` when open and `▸`
   when collapsed, and indent 12px per level. The selected file is highlighted.
   A truncated listing shows a notice above the tree.
-- **Right** — the content pane. It shows the file path, a **Copy** button that
+- **Bottom** — the content pane. It shows the file path, a **Copy** button that
   copies the raw content to the clipboard, and the content itself.
 
 **All content is inserted with `textContent`, never as HTML.** Markdown is shown
@@ -102,9 +102,9 @@ endpoints. Rendering may be reintroduced only alongside a real sanitizer.
 
 Binary and oversize files show a plain message in place of content.
 
-The tree is fetched when the modal opens; there is no polling. A **Refresh**
-control re-fetches it for when the assistant has written new files while the
-modal is open.
+The tree is fetched each time the panel opens; there is no polling. The
+**Refresh** icon re-fetches it for when the assistant has written new files
+while the panel is open.
 
-The modal closes via the X button, the Close button, Escape, or a backdrop
-click.
+The panel is not a menu: it stays open while the user works in the workspace and
+closes only through its X or the Files icon, which is active while it is open.

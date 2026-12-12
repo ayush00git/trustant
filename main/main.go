@@ -143,6 +143,7 @@ func main() {
 	http.HandleFunc("/api/memory/", handleMemory)
 	http.HandleFunc("/api/terminal/", handleTerminal)
 	http.HandleFunc("/api/files/", handleFiles)
+	http.HandleFunc("/api/browse/", handleBrowse)
 	http.HandleFunc("/api/redeploy", handleRedeploy)
 	http.HandleFunc("/api/undeploy", handleUndeploy)
 	http.HandleFunc("/api/clean", handleClean)

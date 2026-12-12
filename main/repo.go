@@ -737,6 +737,14 @@ func handleDeleteRepo(w http.ResponseWriter, r *http.Request) {
 		log.Printf("Warning: failed to remove workbench folder: %s", err)
 	}
 
+	// The data browsers' service snapshot (runtime/<app>/), so an app
+	// recreated with the same name never connects with the old credentials.
+	if snap, err := browseServicesPath(req.Name); err == nil {
+		if err := os.RemoveAll(filepath.Dir(snap)); err != nil {
+			log.Printf("Warning: failed to remove browser services snapshot: %s", err)
+		}
+	}
+
 	// Remove app entry from workspace config, along with everything the app
 	// shared. The pool is append-only otherwise, so without the prune the app's
 	// resolved secrets would outlive it forever — and, since ownership is

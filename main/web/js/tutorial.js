@@ -973,23 +973,30 @@
 
     // -------------------------------------------------------------- the tours
 
-    /** The assistant iframe is hidden by the sidebar toggle, and the choice is
-     *  remembered in localStorage — so a user who collapsed it once would find
-     *  every Notebook step waiting on a frame that can never report. */
+    /** The assistant iframe lives in the Chat panel, which the user can close
+     *  from the Panels menu — and the choice is remembered in localStorage — so
+     *  a user who closed it once would find every Notebook step waiting on a
+     *  frame that can never report. The page exposes `TrustantPanels` to turn
+     *  it back on; without it the step points at the Panels button. */
     const SIDEBAR_PRECONDITION = {
         ok: () => !!frameIframe(),
-        target: '#sidebarToggleBtn',
+        fix: () => {
+            if (window.TrustantPanels) window.TrustantPanels.set('chat', true);
+        },
+        target: '#panelsBtn',
         title: 'Show the assistant',
-        text: 'The templates live in the assistant panel. Click here to show it.',
+        text: 'The templates live in the Chat panel. Open Panels and turn on Chat.',
         missing: 'Waiting for the assistant panel…'
     };
 
-    /* The Menus tour describes dropdowns, which the user cannot open while the
-     * overlay is up: the masks swallow the click. So the tour opens the menu
-     * itself through `fix` and closes the other one, keeping exactly the menu
+    /* The Menus tour describes fly-out menus, which the user cannot open while
+     * the overlay is up: the masks swallow the click. So the tour opens the menu
+     * itself through `fix` and closes every other one, keeping exactly the menu
      * being described on screen. `hidden` is the only state these menus have —
      * app.html toggles that class and nothing else — so this drives them the
      * same way the page does, without depending on its globals. */
+    const MENUS = ['panelsMenu', 'configMenu', 'utilsMenu', 'changesMenu', 'tutorialMenu'];
+
     function menuOpen(id) {
         const node = el(id);
         return !!node && !node.classList.contains('hidden');
@@ -1000,13 +1007,15 @@
         if (node) node.classList.toggle('hidden', !open);
     }
 
+    function closeMenus() {
+        MENUS.forEach((id) => setMenu(id, false));
+    }
+
     function MENU_OPEN(menuId, buttonId) {
-        const other = menuId === 'configMenu' ? 'utilsMenu' : 'configMenu';
         return {
-            ok: () => menuOpen(menuId),
+            ok: () => menuOpen(menuId) && MENUS.every((id) => id === menuId || !menuOpen(id)),
             fix: () => {
-                setMenu(other, false);
-                setMenu(menuId, true);
+                MENUS.forEach((id) => setMenu(id, id === menuId));
             },
             target: '#' + buttonId,
             title: 'Open the menu',
@@ -1015,13 +1024,10 @@
         };
     }
 
-    /** The last step leaves the bar as the tour found it. */
+    /** The last step leaves the rails as the tour found them. */
     const MENUS_CLOSED = {
-        ok: () => !menuOpen('configMenu') && !menuOpen('utilsMenu'),
-        fix: () => {
-            setMenu('configMenu', false);
-            setMenu('utilsMenu', false);
-        },
+        ok: () => MENUS.every((id) => !menuOpen(id)),
+        fix: closeMenus,
         title: 'Closing the menus',
         missing: 'Closing the menus…'
     };
@@ -1151,11 +1157,20 @@
 
         menus: {
             title: 'Menus',
-            cleanup: () => {
-                setMenu('configMenu', false);
-                setMenu('utilsMenu', false);
-            },
+            cleanup: closeMenus,
             steps: [
+                {
+                    id: 'panels',
+                    page: 'app',
+                    precondition: MENU_OPEN('panelsMenu', 'panelsBtn'),
+                    targets: ['#panelsBtn', '#panelsMenu'],
+                    title: 'The Panels menu',
+                    text: 'Panels chooses what the workspace shows side by side: the Chat with ' +
+                        'the assistant and the App preview. Drag the bar between them to resize. ' +
+                        'The tabs on top of the Chat switch it to the browsers for your ' +
+                        'PostgreSQL, Redis, Milvus and S3 data.',
+                    next: 'Next'
+                },
                 {
                     id: 'config',
                     page: 'app',
@@ -1203,29 +1218,17 @@
                     targets: ['#utilsBtn', '#utilsMenu'],
                     title: 'The Utils menu',
                     text: 'Utils holds the actions you run on the application itself, ' +
-                        'from reloading it to inspecting its files.',
+                        'from redeploying it to uploading a file.',
                     next: 'Next'
                 },
                 {
-                    id: 'revert',
+                    id: 'redeploy',
                     page: 'app',
                     precondition: MENU_OPEN('utilsMenu', 'utilsBtn'),
-                    target: '#utilsRevert',
-                    title: 'Revert',
-                    text: 'Revert throws away uncommitted changes and returns the ' +
-                        'application to its last commit. It stays disabled while there is ' +
-                        'nothing to revert.',
-                    next: 'Next'
-                },
-                {
-                    id: 'reload-redeploy',
-                    page: 'app',
-                    precondition: MENU_OPEN('utilsMenu', 'utilsBtn'),
-                    targets: ['#utilsReload', '#utilsRedeploy'],
-                    title: 'Reload and Redeploy',
-                    text: 'Reload refreshes the preview only. Redeploy rebuilds the ' +
-                        'application on the server first, which is what you need after ' +
-                        'changing dependencies or configuration.',
+                    target: '#utilsRedeploy',
+                    title: 'Redeploy',
+                    text: 'Redeploy rebuilds the application on the server and reloads the ' +
+                        'preview, which is what you need after changing dependencies or configuration.',
                     next: 'Next'
                 },
                 {
@@ -1235,7 +1238,7 @@
                     target: '#utilsClean',
                     title: 'Clean',
                     text: 'Clean removes the build artefacts of the application and ' +
-                        'rebuilds it from scratch.',
+                        'stops the preview until the next redeploy.',
                     next: 'Next'
                 },
                 {
@@ -1249,16 +1252,6 @@
                     next: 'Next'
                 },
                 {
-                    id: 'files',
-                    page: 'app',
-                    precondition: MENU_OPEN('utilsMenu', 'utilsBtn'),
-                    target: '#utilsFiles',
-                    title: 'Files',
-                    text: 'Files browses the source of your application read-only, so you ' +
-                        'can look at what the assistant has written.',
-                    next: 'Next'
-                },
-                {
                     id: 'upload',
                     page: 'app',
                     precondition: MENU_OPEN('utilsMenu', 'utilsBtn'),
@@ -1269,28 +1262,71 @@
                     next: 'Next'
                 },
                 {
+                    id: 'changes',
+                    page: 'app',
+                    precondition: MENU_OPEN('changesMenu', 'changesBtn'),
+                    targets: ['#changesBtn', '#changesMenu'],
+                    title: 'The Changes menu',
+                    text: 'The badge counts the files you changed, added or deleted since the ' +
+                        'last commit: green when there is nothing to commit, orange otherwise.',
+                    next: 'Next'
+                },
+                {
+                    id: 'commit',
+                    page: 'app',
+                    precondition: MENU_OPEN('changesMenu', 'changesBtn'),
+                    target: '#saveBtn',
+                    title: 'Commit',
+                    text: 'Commit saves the current state of your application to the workspace. ' +
+                        'It stays disabled while there is nothing to save.',
+                    next: 'Next'
+                },
+                {
+                    id: 'revert',
+                    page: 'app',
+                    precondition: MENU_OPEN('changesMenu', 'changesBtn'),
+                    target: '#changesRevert',
+                    title: 'Revert',
+                    text: 'Revert throws away uncommitted changes and returns the ' +
+                        'application to its last commit. It stays disabled while there is ' +
+                        'nothing to revert.',
+                    next: 'Next'
+                },
+                {
                     id: 'complete',
                     page: 'app',
                     // Leave the page as the tour found it.
                     precondition: MENUS_CLOSED,
                     title: 'Tutorial complete',
-                    text: 'Config holds the settings of your application, Utils the actions ' +
-                        'you run on it.',
+                    text: 'Panels arranges the workspace, Config holds the settings of your ' +
+                        'application, Utils the actions you run on it, and Changes saves your work.',
                     finish: 'Close'
                 }
             ]
         },
 
+        // The id stays `toolbar` so a tour saved in sessionStorage by an older
+        // page still resumes; it now walks the two sidebars.
         toolbar: {
-            title: 'Toolbar',
+            title: 'Sidebars',
             steps: [
                 {
-                    id: 'pane',
+                    id: 'files',
                     page: 'app',
-                    target: '#sidebarToggleBtn',
-                    title: 'The assistant pane',
-                    text: 'This button hides and shows the assistant pane on the left. ' +
-                        'Hiding it gives the preview the full width; your session keeps running either way.',
+                    target: '#filesBtn',
+                    title: 'Files',
+                    text: 'Files opens a side panel that browses the source of your application ' +
+                        'read-only, so you can look at what the assistant has written. Close it with its X.',
+                    next: 'Next'
+                },
+                {
+                    id: 'panels',
+                    page: 'app',
+                    target: '#panelsBtn',
+                    title: 'Panels',
+                    text: 'Panels adds and removes what the workspace shows: the Chat with the ' +
+                        'assistant and the App preview. Your chat session keeps running while its ' +
+                        'panel is closed or a data browser tab is open.',
                     next: 'Next'
                 },
                 {
@@ -1298,27 +1334,44 @@
                     page: 'app',
                     target: '#terminalBtn',
                     title: 'The terminal',
-                    text: 'Terminal opens a shell inside your application, below the preview. ' +
-                        'Use it to run commands against the running app.',
+                    text: 'Terminal opens a shell inside your application, at the bottom of the ' +
+                        'workspace. Use it to run commands against the running app.',
                     next: 'Next'
                 },
                 {
-                    id: 'commit',
+                    id: 'theme',
                     page: 'app',
-                    target: '#saveBtn',
-                    title: 'Commit',
-                    text: 'Commit saves the current state of your application to the workspace. ' +
-                        'It stays disabled while there is nothing to save — the pill on its left ' +
-                        'tells you whether anything has changed.',
+                    target: '#themeBtn',
+                    title: 'Light and dark',
+                    text: 'This button switches the workbench between light and dark mode, ' +
+                        'chat and data browsers included. Your choice is remembered.',
+                    next: 'Next'
+                },
+                {
+                    id: 'back',
+                    page: 'app',
+                    target: '#backBtn',
+                    title: 'Back',
+                    text: 'The right sidebar starts with Back, which leaves the workbench and ' +
+                        'returns to the list of your applications.',
+                    next: 'Next'
+                },
+                {
+                    id: 'changes',
+                    page: 'app',
+                    target: '#changesBtn',
+                    title: 'Changes',
+                    text: 'The badge counts the files changed since the last commit — green when ' +
+                        'there is nothing to commit. Click it to Commit or Revert.',
                     next: 'Next'
                 },
                 {
                     id: 'device',
                     page: 'app',
-                    // The three segments are one control, so the whole group is
+                    // The three buttons are one control, so the whole group is
                     // spotlighted rather than any single button.
                     target: '#deviceToggle',
-                    title: 'Desktop, tablet and mobile',
+                    title: 'Computer, tablet and phone',
                     text: 'These three buttons resize the preview to a desktop, a tablet (820x1180) ' +
                         'or a phone (390x844), so you can check how your application looks on each.',
                     next: 'Next'
@@ -1329,7 +1382,7 @@
                     target: '#routeBtn',
                     title: 'The route',
                     text: 'Route controls which page of your application the preview opens, ' +
-                        'and lets you add query parameters. The current route is shown on the button.',
+                        'and lets you add query parameters. Hover it to see the current route.',
                     next: 'Next'
                 },
                 {
@@ -1342,19 +1395,11 @@
                     next: 'Next'
                 },
                 {
-                    id: 'back',
-                    page: 'app',
-                    target: '#backBtn',
-                    title: 'Back',
-                    text: 'Back leaves the workbench and returns to the list of your applications.',
-                    next: 'Next'
-                },
-                {
                     id: 'complete',
                     page: 'app',
                     title: 'Tutorial complete',
-                    text: 'That is the toolbar: the assistant pane, the terminal, Commit, the ' +
-                        'preview sizes, the route, Reload and Back.',
+                    text: 'That is the workbench: tools on the left — Files, Panels, Terminal, Config, ' +
+                        'Utils, Tutorial and the light/dark switch — and navigation and preview controls on the right.',
                     finish: 'Close'
                 }
             ]

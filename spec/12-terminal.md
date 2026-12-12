@@ -1,10 +1,10 @@
 This file describes the terminal feature.
 Put the backend code in `terminal.go`.
 
-The terminal is a **real shell** attached to a PTY, reachable from a toolbar
+The terminal is a **real shell** attached to a PTY, reachable from a
 button. It comes in two shapes, served by the same handler:
 
-- **Per app** — from the workbench toolbar, running in that app's checkout.
+- **Per app** — from the workbench's left rail, running in that app's checkout.
 - **Global** — from the app-list toolbar, running in `$WORKBENCH_DIR` itself.
   The app list needs this shape because an app has **no workbench until it is
   launched**, so a per-app terminal there would be unavailable for most cards.
@@ -256,14 +256,15 @@ assumed to protect this route.
 
 Wired in the same inline script as the rest of the page.
 
-- A **Terminal** button in the top bar's left group, immediately before the
-  Config button, using the existing `nu-btn` primitives. It toggles the pane and
-  shows an active state (`nu-btn-primary` while open).
-- The body is a vertical column: the existing `leftFrame | divider | rightFrame`
-  row on top, then a horizontal divider and the terminal pane **below**. Opening
-  the terminal shrinks the iframe row rather than replacing either frame.
-- The pane is resizable with the same drag behaviour as the vertical `#divider`.
-  Its height persists in `localStorage` under `trustant.terminal.height`.
+- A **Terminal** icon on the left rail, after Panels and before Config (see
+  [3-app.md](3-app.md) "Sidebars"). It toggles the pane and shows an active
+  state (`.is-active` and `aria-pressed="true"` while open).
+- `#workbenchBody` is a vertical column: the workspace panel row on top, then a
+  horizontal divider and the terminal pane **below**. Opening the terminal
+  shrinks the panels rather than replacing any of them.
+- The pane is resizable by dragging its divider; every workspace iframe gets
+  `pointer-events: none` meanwhile, as for the panel dividers. Its height
+  persists in `localStorage` under `trustant.terminal.height`.
   **Visibility is not persisted** — closing the pane terminates the shell.
 - xterm.js runs in a `<div>`, not an iframe. The existing frames are iframes
   only because they host other origins; a terminal needs no document boundary.

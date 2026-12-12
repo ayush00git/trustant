@@ -21,14 +21,29 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Trustant App</title>
+    <!-- Workbench theme (spec/3-app.md "Theme"): set before anything paints,
+         so the page never flashes the other theme. Light is the default. -->
+    <script>
+        (function () {
+            let t = null;
+            try { t = localStorage.getItem('trustant-theme'); } catch (e) { /* storage off */ }
+            // The cookie backs it up: it survives a different port or a
+            // partitioned/blocked localStorage, which are per origin.
+            if (t !== 'dark' && t !== 'light') {
+                const m = document.cookie.match(/(?:^|;\s*)trustant-theme=(dark|light)/);
+                t = m ? m[1] : null;
+            }
+            document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
+        })();
+    </script>
     <script src="tailwind.js"></script>
     <script src="trustant-auth.js"></script>
     <script src="js/envtable.js"></script>
     <script src="js/marked.min.js"></script>
     <script src="js/xterm.min.js"></script>
     <script src="js/xterm-addon-fit.min.js"></script>
+    <script src="js/viewhost.js"></script>
     <script src="js/tutorial.js" defer></script>
-    <script src="js/toolbar-collapse.js" defer></script>
     <link rel="stylesheet" href="js/xterm.css">
     <link rel="stylesheet" href="trustant-ui.css">
     <style>
@@ -40,65 +55,55 @@
     </style>
 </head>
 <body class="h-full flex flex-col">
-    <!-- Top Bar (10% height) -->
-    <div id="topBar" data-collapse class="h-[10%] nu-topbar flex items-center px-4 gap-3 relative">
-        <!-- Left group: logo, app name, config pulldown, utils pulldown -->
-        <div class="flex items-center gap-3 h-full shrink-0">
-            <img src="trustant-logo.svg" alt="Trustant Logo" class="h-[80%] w-auto">
-            <h1 id="appName" class="text-xl font-medium text-[color:var(--nu-ink)] whitespace-nowrap"></h1>
-            <div id="creditsBox" class="hidden items-center gap-1 px-2 py-1 nu-status-pill text-xs">
-                <span class="font-medium">Credits:</span>
-                <span id="creditsValue">…</span>
-            </div>
-            <button id="topupBtn" onclick="showTopupModal()" title="Buy more AI credits for this account" aria-label="Top-up credits"
-                class="hidden nu-btn nu-btn-secondary items-center gap-1">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-                <span class="nu-btn-label">Top-up</span>
+    <!-- Frame (spec/3-app.md "Layout"): the right rail runs the full height;
+         the top strip, the left rail and the bottom strip fill the column
+         beside it, so the four white bars frame the workspace. -->
+    <div id="frame" class="flex-1 flex min-h-0">
+    <div id="frameMain" class="flex-1 flex flex-col min-w-0 min-h-0">
+    <!-- Top strip: identity and credits only. Every action lives in the two
+         rails. -->
+    <div id="topStrip" class="h-11 bg-white flex items-center px-3 gap-3 shrink-0">
+        <img src="trustant-logo.svg" alt="Trustant Logo" class="wb-logo-light h-7 w-auto">
+        <img src="trustant-logo-dark.png" alt="Trustant Logo" class="wb-logo-dark h-7 w-auto">
+        <h1 id="appName" class="text-base font-medium text-[color:var(--nu-ink)] whitespace-nowrap truncate"></h1>
+        <div class="flex-1"></div>
+        <div id="creditsBox" class="hidden items-center gap-1 px-2 py-1 nu-status-pill text-xs">
+            <span class="font-medium">Credits:</span>
+            <span id="creditsValue">…</span>
+        </div>
+        <button id="topupBtn" onclick="showTopupModal()" title="Buy more AI credits for this account" aria-label="Top-up credits"
+            class="hidden nu-btn nu-btn-secondary nu-btn-compact items-center gap-1">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+            <span>Top-up</span>
+        </button>
+    </div>
+
+    <div id="shell" class="flex-1 flex min-h-0">
+        <!-- Left rail: tools, files, configuration and panel management.
+             Icon-only; the label is the data-tip tooltip and the aria-label. -->
+        <nav id="leftRail" class="nu-rail nu-rail-left" aria-label="Workbench tools">
+            <button id="filesBtn" type="button" onclick="toggleFilesPanel()" class="nu-rail-btn"
+                data-tip="Files" aria-label="Files" aria-pressed="false">
+                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
             </button>
-            <button id="sidebarToggleBtn" onclick="toggleSidebar()" title="Hide chat" aria-label="Hide chat" aria-pressed="false"
-                class="nu-btn nu-btn-secondary flex items-center">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path stroke-linecap="round" d="M10 4v16"/></svg>
-            </button>
-            <!-- Tutorial pulldown (spec/16-tutorial.md): second in the bar,
-                 immediately after the sidebar open/close toggle. -->
-            <div class="relative">
-                <button id="tutorialBtn" onclick="toggleTutorialMenu()" title="Guided walkthroughs of the editor" aria-label="Tutorial menu"
-                    class="nu-btn nu-btn-secondary flex items-center gap-1">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.746 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
-                    <span class="nu-btn-label">Tutorial</span>
-                    <svg class="w-3 h-3 ml-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+            <div class="nu-rail-group relative">
+                <button id="panelsBtn" type="button" onclick="togglePanelsMenu()" class="nu-rail-btn"
+                    data-tip="Panels" aria-label="Panels menu" aria-haspopup="true">
+                    <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"/></svg>
                 </button>
-                <div id="tutorialMenu" class="hidden absolute left-0 top-full mt-1 nu-dropdown py-1 z-50 min-w-[190px]">
-                    <button onclick="hideTutorialMenu(); Tutorial.start('notebook')"
-                        class="nu-menu-item">
-                        <svg class="w-4 h-4 text-[color:var(--nu-brand)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 3h9a2 2 0 012 2v11a2 2 0 01-2 2h-1M6 7h9a2 2 0 012 2v11a2 2 0 01-2 2H6a2 2 0 01-2-2V9a2 2 0 012-2z"/></svg>
-                        Templates
-                    </button>
-                    <button onclick="hideTutorialMenu(); Tutorial.start('menus')"
-                        class="nu-menu-item">
-                        <svg class="w-4 h-4 text-[color:var(--nu-brand)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
-                        Menus
-                    </button>
-                    <button onclick="hideTutorialMenu(); Tutorial.start('toolbar')"
-                        class="nu-menu-item">
-                        <svg class="w-4 h-4 text-[color:var(--nu-brand)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="1"/><path stroke-linecap="round" d="M7 14h10M7 18h6"/></svg>
-                        Toolbar
-                    </button>
-                </div>
+                <!-- Filled by renderPanelsMenu() from the PANELS table. -->
+                <div id="panelsMenu" class="nu-flyout hidden absolute top-0 left-full ml-2 nu-dropdown py-1 z-50 min-w-[210px]" role="menu"></div>
             </div>
-            <button id="terminalBtn" onclick="toggleTerminal()" title="Open a shell in this app's workbench" aria-label="Terminal"
-                class="nu-btn nu-btn-secondary flex items-center gap-1">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M4 19h16a1 1 0 001-1V6a1 1 0 00-1-1H4a1 1 0 00-1 1v12a1 1 0 001 1z"/></svg>
-                <span class="nu-btn-label">Terminal</span>
+            <button id="terminalBtn" type="button" onclick="toggleTerminal()" class="nu-rail-btn"
+                data-tip="Terminal" aria-label="Terminal" aria-pressed="false">
+                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M4 19h16a1 1 0 001-1V6a1 1 0 00-1-1H4a1 1 0 00-1 1v12a1 1 0 001 1z"/></svg>
             </button>
-            <div class="relative">
-                <button id="configBtn" onclick="toggleConfigMenu()" title="Edit this app's environment, skills and agent instructions" aria-label="Config menu"
-                    class="nu-btn nu-btn-secondary flex items-center gap-1">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.573-1.066z"/><circle cx="12" cy="12" r="3"/></svg>
-                    <span class="nu-btn-label">Config</span>
-                    <svg class="w-3 h-3 ml-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+            <div class="nu-rail-group relative">
+                <button id="configBtn" type="button" onclick="toggleConfigMenu()" class="nu-rail-btn"
+                    data-tip="Config" aria-label="Config menu" aria-haspopup="true">
+                    <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.573-1.066z"/><circle cx="12" cy="12" r="3"/></svg>
                 </button>
-                <div id="configMenu" class="hidden absolute left-0 top-full mt-1 nu-dropdown py-1 z-50 min-w-[160px]">
+                <div id="configMenu" class="nu-flyout hidden absolute top-0 left-full ml-2 nu-dropdown py-1 z-50 min-w-[170px]" role="menu">
                     <button id="configEnv" onclick="hideConfigMenu(); showEnvModal()"
                         class="nu-menu-item">
                         <svg class="w-4 h-4 text-[color:var(--nu-brand)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.573-1.066z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -116,25 +121,12 @@
                     </button>
                 </div>
             </div>
-            <div class="relative">
-                <button id="utilsBtn" onclick="toggleUtilsMenu()" title="More actions: revert, redeploy, clean, files and upload" aria-label="Utils menu"
-                    class="nu-btn nu-btn-secondary flex items-center gap-1">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
-                    <span class="nu-btn-label">Utils</span>
-                    <svg class="w-3 h-3 ml-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+            <div class="nu-rail-group relative">
+                <button id="utilsBtn" type="button" onclick="toggleUtilsMenu()" class="nu-rail-btn"
+                    data-tip="Utils" aria-label="Utils menu" aria-haspopup="true">
+                    <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                 </button>
-                <div id="utilsMenu" class="hidden absolute left-0 top-full mt-1 nu-dropdown py-1 z-50 min-w-[160px]">
-                    <button id="utilsRevert" onclick="hideUtilsMenu(); showRevertModal()" disabled
-                        class="nu-menu-item">
-                        <svg class="w-4 h-4 text-[color:var(--nu-signal)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a5 5 0 010 10H9M3 10l4-4m-4 4l4 4"/></svg>
-                        Revert
-                    </button>
-                    <button id="utilsReload" onclick="hideUtilsMenu(); reloadRightIframe()"
-                        title="Reload the preview iframe only"
-                        class="nu-menu-item">
-                        <svg class="w-4 h-4 text-[color:var(--nu-brand)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M19.418 9A7.999 7.999 0 006.01 5.99L4 8m0 8l2.01 2.01A7.999 7.999 0 0019.418 15"/></svg>
-                        Reload
-                    </button>
+                <div id="utilsMenu" class="nu-flyout hidden absolute top-0 left-full ml-2 nu-dropdown py-1 z-50 min-w-[170px]" role="menu">
                     <button id="utilsRedeploy" onclick="hideUtilsMenu(); redeploy()"
                         title="Full server-side redeploy"
                         class="nu-menu-item">
@@ -151,11 +143,6 @@
                         <svg class="w-4 h-4 text-[color:var(--nu-brand)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 8h10M7 12h6m-6 4h10M5 4h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z"/></svg>
                         Debug
                     </button>
-                    <button id="utilsFiles" onclick="hideUtilsMenu(); showFilesModal()"
-                        class="nu-menu-item">
-                        <svg class="w-4 h-4 text-[color:var(--nu-brand)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-                        Files
-                    </button>
                     <button id="utilsUpload" onclick="hideUtilsMenu(); triggerUpload()"
                         class="nu-menu-item">
                         <svg class="w-4 h-4 text-[color:var(--nu-brand)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 4v12m0-12l-4 4m4-4l4 4"/></svg>
@@ -163,68 +150,162 @@
                     </button>
                 </div>
             </div>
+            <!-- Tutorial pulldown (spec/16-tutorial.md). -->
+            <div class="nu-rail-group relative">
+                <button id="tutorialBtn" type="button" onclick="toggleTutorialMenu()" class="nu-rail-btn"
+                    data-tip="Tutorial" aria-label="Tutorial menu" aria-haspopup="true">
+                    <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.746 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+                </button>
+                <div id="tutorialMenu" class="nu-flyout hidden absolute top-0 left-full ml-2 nu-dropdown py-1 z-50 min-w-[190px]" role="menu">
+                    <button onclick="hideTutorialMenu(); Tutorial.start('notebook')"
+                        class="nu-menu-item">
+                        <svg class="w-4 h-4 text-[color:var(--nu-brand)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 3h9a2 2 0 012 2v11a2 2 0 01-2 2h-1M6 7h9a2 2 0 012 2v11a2 2 0 01-2 2H6a2 2 0 01-2-2V9a2 2 0 012-2z"/></svg>
+                        Templates
+                    </button>
+                    <button onclick="hideTutorialMenu(); Tutorial.start('menus')"
+                        class="nu-menu-item">
+                        <svg class="w-4 h-4 text-[color:var(--nu-brand)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
+                        Menus
+                    </button>
+                    <button onclick="hideTutorialMenu(); Tutorial.start('toolbar')"
+                        class="nu-menu-item">
+                        <svg class="w-4 h-4 text-[color:var(--nu-brand)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="4" height="16" rx="1"/><rect x="17" y="4" width="4" height="16" rx="1"/><path stroke-linecap="round" d="M10 9h4M10 13h4"/></svg>
+                        Sidebars
+                    </button>
+                </div>
+            </div>
+            <!-- Light/dark theme, after the other left-rail icons (spec/3-app.md "Theme"). -->
+            <button id="themeBtn" type="button" onclick="toggleTheme()" class="nu-rail-btn"
+                data-tip="Dark mode" aria-label="Dark mode" aria-pressed="false">
+                <svg class="wb-moon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+                <svg class="wb-sun" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+            </button>
             <input type="file" id="fileInput" class="hidden" onchange="handleFileUpload(event)">
-        </div>
-        <div class="flex-1"></div>
-        <!-- Right group: git status, commit, device toggle, route, query, back -->
-        <div class="flex items-center gap-2 shrink-0">
-            <div id="gitStatus" class="nu-status-pill flex items-center gap-1 px-2 py-1 text-xs">
-                <span id="gitDot" class="w-2.5 h-2.5 rounded-full bg-green-500 inline-block"></span>
-                <span id="gitText">No changes</span>
+        </nav>
+
+        <!-- Files side panel (spec/11-files.md): a collapsible panel beside the
+             left rail. It pushes the workspace aside instead of covering it. -->
+        <aside id="filesPanel" class="hidden w-[340px] max-w-[40vw] shrink-0 flex-col bg-white border-r border-[color:var(--nu-rule)] min-h-0" aria-label="Files">
+            <div class="flex items-center justify-between px-3 py-2 border-b border-[color:var(--nu-rule)] gap-2">
+                <h3 class="text-sm font-medium truncate">Files — <span id="filesAppName"></span></h3>
+                <div class="flex items-center gap-1 shrink-0">
+                    <button onclick="loadFileTree()" class="nu-icon-btn" title="Refresh" aria-label="Refresh files">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M19.418 9A7.999 7.999 0 006.01 5.99L4 8m0 8l2.01 2.01A7.999 7.999 0 0019.418 15"/></svg>
+                    </button>
+                    <button id="filesCloseBtn" onclick="closeFilesPanel()" class="nu-icon-btn" title="Close" aria-label="Close files">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
             </div>
-            <button id="saveBtn" onclick="showSaveModal()" disabled title="Commit your changes to this app's repository" aria-label="Commit"
-                class="nu-btn nu-btn-primary flex items-center gap-1">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                <span class="nu-btn-label">Commit</span>
-            </button>
-            <div id="deviceToggle" class="flex items-center rounded-[4px] overflow-hidden border border-[color:var(--nu-control-border)]" role="group" aria-label="Preview device size">
-                <button id="devDesktop" type="button" onclick="setDevice('desktop')" title="Desktop preview" aria-label="Desktop preview"
-                    class="nu-segment-btn flex items-center justify-center">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
-                </button>
-                <button id="devTablet" type="button" onclick="setDevice('tablet')" title="Tablet preview (820x1180)" aria-label="Tablet preview"
-                    class="nu-segment-btn flex items-center justify-center border-l border-[color:var(--nu-control-border)]">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path stroke-linecap="round" d="M11 18.5h2"/></svg>
-                </button>
-                <button id="devMobile" type="button" onclick="setDevice('mobile')" title="Mobile preview (390x844)" aria-label="Mobile preview"
-                    class="nu-segment-btn flex items-center justify-center border-l border-[color:var(--nu-control-border)]">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path stroke-linecap="round" d="M11 18.5h2"/></svg>
-                </button>
+            <div id="filesLoading" class="p-6 text-center text-sm text-[color:var(--nu-muted)]">Loading...</div>
+            <div id="filesBody" class="hidden flex-1 flex flex-col min-h-0">
+                <div class="basis-2/5 min-h-[120px] overflow-auto p-2 border-b border-[color:var(--nu-rule)]">
+                    <div id="filesTruncated" class="hidden text-xs text-[color:var(--nu-signal)] px-2 py-1">
+                        Listing truncated at 5000 entries.
+                    </div>
+                    <div id="filesTree" class="text-sm"></div>
+                </div>
+                <div class="flex-1 flex flex-col min-h-0">
+                    <div class="flex items-center justify-between px-3 py-1.5 border-b border-[color:var(--nu-rule)] gap-2">
+                        <span id="filesCurrentPath" class="text-xs text-[color:var(--nu-muted)] truncate">Select a file</span>
+                        <button id="filesCopyBtn" onclick="copyFileContent()"
+                            class="nu-btn nu-btn-secondary nu-btn-compact hidden shrink-0">Copy</button>
+                    </div>
+                    <div id="filesContent" class="flex-1 overflow-auto p-3 text-xs nu-code" style="white-space: pre-wrap;"></div>
+                </div>
             </div>
-            <button id="routeBtn" onclick="showRouteModal()" title="Change the preview URL path" aria-label="Change route"
-                class="nu-btn nu-btn-secondary flex items-center gap-1">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-4 0a1 1 0 01-1-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 01-1 1h-2z"/></svg>
-                <span class="nu-btn-label">Route:</span> <span id="routeLabel">/</span>
-            </button>
-            <button id="reloadBtn" onclick="reloadOrRedeploy(event)"
-                title="Reload the preview (Shift+click to redeploy)"
-                class="nu-btn nu-btn-secondary flex items-center justify-center gap-1 min-w-[7.5rem]">
-                <svg id="reloadBtnIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M19.418 9A7.999 7.999 0 006.01 5.99L4 8m0 8l2.01 2.01A7.999 7.999 0 0019.418 15"/></svg>
-                <span id="reloadBtnLabel" class="nu-btn-label">Reload</span>
-            </button>
-            <button id="backBtn" onclick="goBack()" title="Return to the application list" aria-label="Back to application list"
-                class="nu-btn nu-btn-secondary flex items-center gap-1">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
-                <span class="nu-btn-label">Back</span>
-            </button>
+            <div id="filesError" class="hidden p-3 text-left text-red-700 text-xs nu-code nu-output m-3 max-h-48 overflow-y-auto whitespace-pre-wrap"></div>
+        </aside>
+
+        <!-- Workspace: the panels chosen in the Panels menu side by side, with an
+             optional terminal pane below. Panels are ordered with CSS `order`
+             and hidden with `hidden`: an iframe moved in the DOM reloads, which
+             would drop the assistant's session (spec/3-app.md "Panels"). -->
+        <div id="workbenchBody" class="flex-1 flex flex-col min-w-0 min-h-0">
+            <div id="workspace" class="flex-1 flex min-h-0">
+                <!-- Chat panel: a tab strip (Chat + the data browsers) over one
+                     body. A browser tab hides the chat frame, never moves it
+                     (spec/3-app.md "Chat tabs"). -->
+                <section id="chatPanel" class="wb-panel" data-panel="chat" aria-label="Chat">
+                    <!-- Filled by renderChatTabs() from the CHAT_TABS table. -->
+                    <div id="chatTabs" class="wb-tabs" role="tablist" aria-label="Chat and data browsers"></div>
+                    <div id="chatBody" class="wb-panel-body">
+                        <iframe id="leftFrame" class="w-full h-full"></iframe>
+                    </div>
+                </section>
+                <section id="appPanel" class="wb-panel" data-panel="app" aria-label="App preview">
+                    <div id="rightPane" class="h-full w-full relative overflow-hidden">
+                        <div id="deviceStage" class="absolute inset-0">
+                            <iframe id="rightFrame" class="w-full h-full"></iframe>
+                        </div>
+                    </div>
+                </section>
+                <div id="workspaceEmpty" class="hidden flex-1 items-center justify-center text-sm text-[color:var(--nu-muted)] p-6 text-center">
+                    No panels are open. Add one from Panels in the left sidebar.
+                </div>
+            </div>
+            <div id="terminalDivider" class="h-1.5 bg-[color:var(--nu-rule)] hover:bg-[color:var(--nu-brand)] cursor-row-resize flex-shrink-0 transition-colors hidden"></div>
+            <div id="terminalPane" class="hidden flex-shrink-0 bg-black" style="height: 260px; min-height: 80px;">
+                <div id="terminalHost" class="w-full h-full"></div>
+            </div>
         </div>
     </div>
 
-    <!-- Body: iframe row (resizable horizontally) above an optional terminal pane -->
-    <div id="workbenchBody" class="h-[90%] flex flex-col">
-        <div id="iframeContainer" class="flex-1 flex min-h-0">
-            <iframe id="leftFrame" class="h-full border-r border-[color:var(--nu-rule)]" style="width: 50%; min-width: 100px;"></iframe>
-            <div id="divider" class="w-1.5 bg-[color:var(--nu-rule)] hover:bg-[color:var(--nu-brand)] cursor-col-resize flex-shrink-0 transition-colors"></div>
-            <div id="rightPane" class="h-full flex-1 relative overflow-hidden" style="min-width: 100px;">
-                <div id="deviceStage" class="absolute inset-0">
-                    <iframe id="rightFrame" class="w-full h-full"></iframe>
+    <!-- Bottom strip: closes the frame, as high as the top strip. -->
+    <div id="bottomStrip" class="h-11 shrink-0 bg-white" aria-hidden="true"></div>
+    </div>
+
+        <!-- Right rail: navigation, changes and preview controls, from the top
+             of the window to the bottom. -->
+        <nav id="rightRail" class="nu-rail nu-rail-right" aria-label="Navigation and preview">
+            <button id="backBtn" type="button" onclick="goBack()" class="nu-rail-btn"
+                data-tip="Back" aria-label="Back to application list">
+                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+            </button>
+            <div class="nu-rail-group relative">
+                <button id="changesBtn" type="button" onclick="toggleChangesMenu()" class="nu-rail-btn"
+                    data-tip="No changes" aria-label="Changes: no changes" aria-haspopup="true">
+                    <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                    <span id="changesCount" class="nu-rail-badge bg-green-500" aria-hidden="true"></span>
+                </button>
+                <div id="changesMenu" class="nu-flyout hidden absolute top-0 right-full mr-2 nu-dropdown py-1 z-50 min-w-[170px]" role="menu">
+                    <button id="saveBtn" onclick="hideChangesMenu(); showSaveModal()" disabled
+                        title="Commit your changes to this app's repository"
+                        class="nu-menu-item">
+                        <svg class="w-4 h-4 text-[color:var(--nu-brand)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                        Commit
+                    </button>
+                    <button id="changesRevert" onclick="hideChangesMenu(); showRevertModal()" disabled
+                        class="nu-menu-item">
+                        <svg class="w-4 h-4 text-[color:var(--nu-signal)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a5 5 0 010 10H9M3 10l4-4m-4 4l4 4"/></svg>
+                        Revert
+                    </button>
                 </div>
             </div>
-        </div>
-        <div id="terminalDivider" class="h-1.5 bg-[color:var(--nu-rule)] hover:bg-[color:var(--nu-brand)] cursor-row-resize flex-shrink-0 transition-colors hidden"></div>
-        <div id="terminalPane" class="hidden flex-shrink-0 bg-black" style="height: 260px; min-height: 80px;">
-            <div id="terminalHost" class="w-full h-full"></div>
-        </div>
+            <div class="nu-rail-sep" aria-hidden="true"></div>
+            <div id="deviceToggle" class="flex flex-col items-center gap-1" role="group" aria-label="Preview device size">
+                <button id="devDesktop" type="button" onclick="setDevice('desktop')" class="nu-rail-btn"
+                    data-tip="Computer" aria-label="Desktop preview">
+                    <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+                </button>
+                <button id="devTablet" type="button" onclick="setDevice('tablet')" class="nu-rail-btn"
+                    data-tip="Tablet (820x1180)" aria-label="Tablet preview">
+                    <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path stroke-linecap="round" d="M11 18.5h2"/></svg>
+                </button>
+                <button id="devMobile" type="button" onclick="setDevice('mobile')" class="nu-rail-btn"
+                    data-tip="Phone (390x844)" aria-label="Mobile preview">
+                    <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path stroke-linecap="round" d="M11 18.5h2"/></svg>
+                </button>
+            </div>
+            <button id="routeBtn" type="button" onclick="showRouteModal()" class="nu-rail-btn"
+                data-tip="Route: /" aria-label="Change route (current: /)">
+                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
+            </button>
+            <button id="reloadBtn" type="button" onclick="reloadOrRedeploy(event)" class="nu-rail-btn"
+                data-tip="Reload (Shift: redeploy)" aria-label="Reload the preview (Shift+click to redeploy)">
+                <svg id="reloadBtnIcon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M19.418 9A7.999 7.999 0 006.01 5.99L4 8m0 8l2.01 2.01A7.999 7.999 0 0019.418 15"/></svg>
+            </button>
+        </nav>
     </div>
 
     <!-- Save Confirmation Modal -->
@@ -487,40 +568,6 @@
         </div>
     </div>
 
-    <!-- Files Modal (read-only workbench file viewer) -->
-    <div id="filesModal" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-50">
-        <div class="nu-modal w-full max-w-5xl mx-4 max-h-[80vh] flex flex-col">
-            <div class="flex items-center justify-between p-4 border-b border-[color:var(--nu-rule)]">
-                <h3 class="text-lg font-medium">Files — <span id="filesAppName"></span></h3>
-                <div class="flex items-center gap-2">
-                    <button onclick="loadFileTree()" class="nu-btn nu-btn-secondary nu-btn-compact">Refresh</button>
-                    <button onclick="hideFilesModal()" class="nu-close text-2xl leading-none">&times;</button>
-                </div>
-            </div>
-            <div id="filesLoading" class="p-8 text-center text-[color:var(--nu-muted)]">Loading...</div>
-            <div id="filesBody" class="hidden flex-1 flex min-h-0">
-                <div class="w-1/3 min-w-[200px] border-r border-[color:var(--nu-rule)] overflow-auto p-2">
-                    <div id="filesTruncated" class="hidden text-xs text-[color:var(--nu-signal)] px-2 py-1">
-                        Listing truncated at 5000 entries.
-                    </div>
-                    <div id="filesTree" class="text-sm"></div>
-                </div>
-                <div class="flex-1 flex flex-col min-w-0">
-                    <div class="flex items-center justify-between px-4 py-2 border-b border-[color:var(--nu-rule)] gap-2">
-                        <span id="filesCurrentPath" class="text-sm text-[color:var(--nu-muted)] truncate">Select a file</span>
-                        <button id="filesCopyBtn" onclick="copyFileContent()"
-                            class="nu-btn nu-btn-secondary nu-btn-compact hidden shrink-0">Copy</button>
-                    </div>
-                    <div id="filesContent" class="flex-1 overflow-auto p-4 text-sm nu-code" style="white-space: pre-wrap;"></div>
-                </div>
-            </div>
-            <div id="filesError" class="hidden p-4 text-left text-red-700 text-sm nu-code nu-output mx-4 mb-4 max-h-48 overflow-y-auto whitespace-pre-wrap"></div>
-            <div class="flex justify-end p-4 border-t border-[color:var(--nu-rule)]">
-                <button onclick="hideFilesModal()" class="nu-btn nu-btn-secondary">Close</button>
-            </div>
-        </div>
-    </div>
-
     <!-- Top-up Iframe Overlay (same pattern as the registration overlay) -->
     <div id="topupOverlay" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-50">
         <div class="nu-modal flex flex-col" style="width:80%;height:80%;">
@@ -548,30 +595,38 @@
             return null;
         }
 
-        // Config menu functions
-        function toggleConfigMenu() {
-            document.getElementById('configMenu').classList.toggle('hidden');
+        // Rail fly-out menus. `hidden` is the only state a menu has: the
+        // tutorial opens and closes them the same way (spec/16-tutorial.md),
+        // and the rail button's active look follows it through CSS :has().
+        // Opening one closes the others, so one fly-out is up at a time.
+        const RAIL_MENUS = [
+            ['panelsMenu', 'panelsBtn'],
+            ['configMenu', 'configBtn'],
+            ['utilsMenu', 'utilsBtn'],
+            ['tutorialMenu', 'tutorialBtn'],
+            ['changesMenu', 'changesBtn']
+        ];
+        function toggleRailMenu(menuId) {
+            const opening = document.getElementById(menuId).classList.contains('hidden');
+            for (const [id] of RAIL_MENUS) {
+                document.getElementById(id).classList.toggle('hidden', !(opening && id === menuId));
+            }
         }
-        function hideConfigMenu() {
-            document.getElementById('configMenu').classList.add('hidden');
+        function hideRailMenu(menuId) {
+            document.getElementById(menuId).classList.add('hidden');
         }
 
-        // Utils menu functions
-        function toggleUtilsMenu() {
-            document.getElementById('utilsMenu').classList.toggle('hidden');
-        }
-        function hideUtilsMenu() {
-            document.getElementById('utilsMenu').classList.add('hidden');
-        }
-
-        // Tutorial menu functions — the tutorials themselves live in
-        // js/tutorial.js (spec/16-tutorial.md).
-        function toggleTutorialMenu() {
-            document.getElementById('tutorialMenu').classList.toggle('hidden');
-        }
-        function hideTutorialMenu() {
-            document.getElementById('tutorialMenu').classList.add('hidden');
-        }
+        function togglePanelsMenu() { toggleRailMenu('panelsMenu'); }
+        function hidePanelsMenu() { hideRailMenu('panelsMenu'); }
+        function toggleConfigMenu() { toggleRailMenu('configMenu'); }
+        function hideConfigMenu() { hideRailMenu('configMenu'); }
+        function toggleUtilsMenu() { toggleRailMenu('utilsMenu'); }
+        function hideUtilsMenu() { hideRailMenu('utilsMenu'); }
+        function toggleChangesMenu() { toggleRailMenu('changesMenu'); }
+        function hideChangesMenu() { hideRailMenu('changesMenu'); }
+        // The tutorials themselves live in js/tutorial.js (spec/16-tutorial.md).
+        function toggleTutorialMenu() { toggleRailMenu('tutorialMenu'); }
+        function hideTutorialMenu() { hideRailMenu('tutorialMenu'); }
         function openDebugWindow() {
             if (!appName) {
                 alert('No application is open.');
@@ -583,20 +638,12 @@
 
         // Close pulldowns when clicking outside
         document.addEventListener('click', (e) => {
-            const configMenu = document.getElementById('configMenu');
-            const configBtn = document.getElementById('configBtn');
-            if (!configMenu.contains(e.target) && !configBtn.contains(e.target)) {
-                configMenu.classList.add('hidden');
-            }
-            const utilsMenu = document.getElementById('utilsMenu');
-            const utilsBtn = document.getElementById('utilsBtn');
-            if (!utilsMenu.contains(e.target) && !utilsBtn.contains(e.target)) {
-                utilsMenu.classList.add('hidden');
-            }
-            const tutorialMenu = document.getElementById('tutorialMenu');
-            const tutorialBtn = document.getElementById('tutorialBtn');
-            if (!tutorialMenu.contains(e.target) && !tutorialBtn.contains(e.target)) {
-                tutorialMenu.classList.add('hidden');
+            for (const [menuId, btnId] of RAIL_MENUS) {
+                const menu = document.getElementById(menuId);
+                const btn = document.getElementById(btnId);
+                if (!menu.contains(e.target) && !btn.contains(e.target)) {
+                    menu.classList.add('hidden');
+                }
             }
         });
 
@@ -609,14 +656,55 @@
         document.getElementById('appName').textContent = appName || 'Unknown App';
         document.title = `Trustant - ${appName || 'App'}`;
 
-        // Set route label
-        document.getElementById('routeLabel').textContent = currentRoute;
+        // The route has no visible label on the rail: it is the Route button's
+        // tooltip and accessible name.
+        function setRouteLabel(route) {
+            const btn = document.getElementById('routeBtn');
+            btn.dataset.tip = 'Route: ' + route;
+            btn.setAttribute('aria-label', 'Change route (current: ' + route + ')');
+        }
+        setRouteLabel(currentRoute);
+
+        // Workbench theme (spec/3-app.md "Theme"). The <head> script already
+        // set data-theme. The chat is another origin and themes itself: it
+        // gets ?theme= for its first paint and a trustant-theme message on
+        // load and on every toggle (trustant-acp web/theme-bridge.ts); the
+        // iframe's color-scheme makes its prefers-color-scheme agree too.
+        // The data browsers get it from the view host as hostContext.theme.
+        function currentTheme() {
+            return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+        }
+        function postChatTheme() {
+            const frame = document.getElementById('leftFrame');
+            if (!frame.getAttribute('src') || !frame.contentWindow) return;
+            let origin;
+            try { origin = new URL(frame.src).origin; } catch (e) { return; }
+            frame.contentWindow.postMessage({ type: 'trustant-theme', theme: currentTheme() }, origin);
+        }
+        function applyTheme(theme) {
+            const t = theme === 'dark' ? 'dark' : 'light';
+            document.documentElement.dataset.theme = t;
+            try { localStorage.setItem('trustant-theme', t); } catch (e) { /* storage off */ }
+            document.cookie = `trustant-theme=${t}; path=/; max-age=31536000; SameSite=Lax`;
+            const btn = document.getElementById('themeBtn');
+            btn.dataset.tip = t === 'dark' ? 'Light mode' : 'Dark mode';
+            btn.setAttribute('aria-label', btn.dataset.tip);
+            btn.setAttribute('aria-pressed', String(t === 'dark'));
+            document.getElementById('leftFrame').style.colorScheme = t;
+            postChatTheme();
+            if (window.TrustantViewHost) window.TrustantViewHost.setTheme(t);
+        }
+        function toggleTheme() {
+            applyTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+        }
+        applyTheme(currentTheme());
+        document.getElementById('leftFrame').addEventListener('load', postChatTheme);
 
         // TruACP owns its cwd and ACP sessions. The public hostname is
         // truacp.<domain>, but the iframe always loads the
         // runtime root instead of an OpenCode directory/session route.
         if (leftURL) {
-            document.getElementById('leftFrame').src = `${leftURL}/`;
+            document.getElementById('leftFrame').src = `${leftURL}/?theme=${currentTheme()}`;
         }
         if (rightURL) {
             const currentQuery = getCookie('QUERY') || '';
@@ -635,26 +723,35 @@
                 if (data.error) return;
 
                 gitStatusClean = data.clean;
-                const dot = document.getElementById('gitDot');
-                const text = document.getElementById('gitText');
+                // The Changes icon carries what the old status pill showed:
+                // green when clean, orange with the number of files otherwise;
+                // the breakdown is its tooltip.
+                const badge = document.getElementById('changesCount');
+                const btn = document.getElementById('changesBtn');
                 const saveBtn = document.getElementById('saveBtn');
-                const revertBtn = document.getElementById('utilsRevert');
+                const revertBtn = document.getElementById('changesRevert');
 
+                let summary;
                 if (data.clean) {
-                    dot.className = 'w-2.5 h-2.5 rounded-full bg-green-500 inline-block';
-                    text.textContent = 'No changes';
+                    badge.className = 'nu-rail-badge bg-green-500';
+                    badge.textContent = '';
+                    summary = 'No changes';
                     saveBtn.disabled = true;
                     revertBtn.disabled = true;
                 } else {
-                    dot.className = 'w-2.5 h-2.5 rounded-full bg-orange-500 inline-block';
+                    badge.className = 'nu-rail-badge bg-orange-500';
+                    const total = (data.changed || 0) + (data.added || 0) + (data.deleted || 0);
+                    badge.textContent = total > 99 ? '99+' : String(total);
                     const parts = [];
                     if (data.changed > 0) parts.push(data.changed + ' changed');
                     if (data.added > 0) parts.push(data.added + ' added');
                     if (data.deleted > 0) parts.push(data.deleted + ' deleted');
-                    text.textContent = parts.join(', ');
+                    summary = parts.join(', ');
                     saveBtn.disabled = false;
                     revertBtn.disabled = false;
                 }
+                btn.dataset.tip = summary;
+                btn.setAttribute('aria-label', 'Changes: ' + summary);
             } catch (e) {
                 console.error('Failed to fetch git status:', e);
             }
@@ -938,7 +1035,7 @@
         function confirmRoute() {
             const newRoute = document.getElementById('routeInput').value || '/';
             document.cookie = `ROUTE=${encodeURIComponent(newRoute)};path=/`;
-            document.getElementById('routeLabel').textContent = newRoute;
+            setRouteLabel(newRoute);
 
             const rows = document.getElementById('queryPairs').children;
             const params = new URLSearchParams();
@@ -995,14 +1092,12 @@
                     hideRevertModal();
                 }
                 hideUnsavedModal();
-                hideConfigMenu();
-                hideUtilsMenu();
+                for (const [menuId] of RAIL_MENUS) hideRailMenu(menuId);
                 hideEnvModal();
                 hideSkillsModal();
                 hideSkillsUpdateModal();
                 hideRouteModal();
                 hideMemoryModal();
-                hideFilesModal();
                 hideTopupModal();
             }
         });
@@ -1099,7 +1194,7 @@
             currentDevice = mode;
             document.cookie = `DEVICE=${mode};path=/`;
             for (const [id, m] of [['devDesktop', 'desktop'], ['devTablet', 'tablet'], ['devMobile', 'mobile']]) {
-                document.getElementById(id).classList.toggle('nu-segment-btn-active', m === mode);
+                document.getElementById(id).classList.toggle('is-active', m === mode);
             }
             applyDevice();
         }
@@ -1110,92 +1205,282 @@
 
         setDevice(getCookie('DEVICE') || 'desktop');
 
-        // Resizable divider between iframes
-        (function() {
-            const divider = document.getElementById('divider');
-            const container = document.getElementById('iframeContainer');
-            const leftFrame = document.getElementById('leftFrame');
-            const rightFrame = document.getElementById('rightFrame');
-            let isDragging = false;
-            // The chat header never wraps; the TruACP frame reports the width
-            // at which its dropdowns hit their minimum, and the panel stops
-            // there (#211). Set as min-width so the sidebar restore and the
-            // default 50% width are clamped too, not just the drag.
-            let chatMinWidth = 100;
-            window.addEventListener('message', (e) => {
-                if (e.source !== leftFrame.contentWindow) return;
-                const d = e.data;
-                if (!d || d.type !== 'trustant-chat-min-width' || !Number.isFinite(d.px)) return;
-                chatMinWidth = Math.max(100, Math.ceil(d.px));
-                leftFrame.style.minWidth = chatMinWidth + 'px';
+        // Panels (spec/3-app.md "Panels"). The workspace shows the panels the
+        // user turned on in the Panels menu, side by side in PANELS order,
+        // with a draggable divider between each visible pair.
+        //
+        // Chat and App hold the assistant session and the running preview,
+        // so they are only ever hidden: moving or removing an iframe reloads
+        // it. Order comes from CSS `order` for the same reason.
+        const PANELS = [
+            { id: 'chat', label: 'Chat' },
+            { id: 'app', label: 'App' }
+        ];
+        // The tabs of the Chat panel (spec/3-app.md "Chat tabs"): the chat
+        // itself and the data browsers (spec/23-browsers.md). A browser tab
+        // shows its view in place of the chat.
+        const CHAT_TABS = [
+            { id: 'chat', label: 'Chat' },
+            { id: 'postgres', label: 'PostgreSQL', browser: true },
+            { id: 'redis', label: 'Redis', browser: true },
+            { id: 'milvus', label: 'Milvus', browser: true },
+            { id: 'web', label: 'Web', browser: true },
+            { id: 'data', label: 'Data', browser: true }
+        ];
+        const PANELS_KEY = 'trustant.panels';
+        const PANEL_MIN_WIDTH = 160;
+        const CHECK_SVG = '<svg class="w-4 h-4 text-[color:var(--nu-brand)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>';
+
+        // The chat header never wraps; the TruACP frame reports the width at
+        // which its dropdowns hit their minimum, and the panel stops there
+        // (#211). It is the Chat panel's min-width, so every layout respects
+        // it, not just the drag.
+        let chatMinWidth = 100;
+        // /api/browse/status services, or null until it answers.
+        let browseStatus = null;
+
+        function loadPanelState() {
+            let state = null;
+            try { state = JSON.parse(localStorage.getItem(PANELS_KEY) || 'null'); } catch (e) { state = null; }
+            if (!state || typeof state !== 'object') {
+                state = { on: { chat: true, app: true }, size: {} };
+                // One-time migration of the pre-#286 chat toggle.
+                if (localStorage.getItem('trustant.sidebarHidden') === '1') state.on.chat = false;
+            }
+            localStorage.removeItem('trustant.sidebarHidden');
+            if (!state.on || typeof state.on !== 'object') state.on = {};
+            if (!state.size || typeof state.size !== 'object') state.size = {};
+            // Browsers were panels before they became Chat tabs: drop them.
+            for (const t of CHAT_TABS) {
+                if (t.browser) { delete state.on[t.id]; delete state.size[t.id]; }
+            }
+            if (!CHAT_TABS.some((t) => t.id === state.tab)) state.tab = 'chat';
+            return state;
+        }
+        const panelState = loadPanelState();
+
+        function savePanelState() {
+            try { localStorage.setItem(PANELS_KEY, JSON.stringify(panelState)); } catch (e) { /* storage off */ }
+        }
+
+        function panelEl(id) {
+            return document.getElementById(id === 'chat' ? 'chatPanel' : 'appPanel');
+        }
+
+        function panelWeight(id) {
+            const w = Number(panelState.size[id]);
+            return Number.isFinite(w) && w > 0 ? w : 1;
+        }
+
+        // Pointer events off on every workspace iframe while a divider is
+        // dragged, or the iframe under the cursor swallows the mousemove.
+        function setIframesInert(inert) {
+            for (const frame of document.querySelectorAll('#workspace iframe')) {
+                frame.style.pointerEvents = inert ? 'none' : '';
+            }
+        }
+
+        function layoutPanels() {
+            const workspace = document.getElementById('workspace');
+            for (const d of workspace.querySelectorAll('.wb-divider')) d.remove();
+
+            const visible = [];
+            PANELS.forEach((def, i) => {
+                const on = !!panelState.on[def.id];
+                const el = panelEl(def.id);
+                el.classList.toggle('hidden', !on);
+                if (!on) return;
+                const order = i * 2;
+                el.style.order = String(order);
+                el.style.flex = panelWeight(def.id) + ' 1 0px';
+                el.style.minWidth = (def.id === 'chat' ? chatMinWidth : PANEL_MIN_WIDTH) + 'px';
+                visible.push({ def, el, order });
             });
 
-            divider.addEventListener('mousedown', (e) => {
-                isDragging = true;
-                e.preventDefault();
-                // Disable pointer events on iframes while dragging
-                leftFrame.style.pointerEvents = 'none';
-                rightFrame.style.pointerEvents = 'none';
-                divider.classList.add('bg-[color:var(--nu-brand)]');
-            });
-
-            document.addEventListener('mousemove', (e) => {
-                if (!isDragging) return;
-                const rect = container.getBoundingClientRect();
-                const dividerWidth = divider.offsetWidth;
-                const offset = e.clientX - rect.left;
-                const maxWidth = rect.width - dividerWidth - 100;
-                const newWidth = Math.max(chatMinWidth, Math.min(offset, maxWidth));
-                leftFrame.style.width = newWidth + 'px';
-            });
-
-            document.addEventListener('mouseup', () => {
-                if (!isDragging) return;
-                isDragging = false;
-                leftFrame.style.pointerEvents = '';
-                rightFrame.style.pointerEvents = '';
-                divider.classList.remove('bg-[color:var(--nu-brand)]');
-            });
-        })();
-
-        // Sidebar toggle — hides the chat (opencode) iframe so the preview takes
-        // the full workbench width. The iframe is only hidden with CSS, never
-        // unloaded, so the chat session survives. #rightPane is flex-1, so no
-        // width math is needed; applyDevice() reruns via the ResizeObserver.
-        const SIDEBAR_HIDDEN_KEY = 'trustant.sidebarHidden';
-        let savedLeftWidth = '50%';
-
-        function setSidebarHidden(hidden) {
-            const leftFrame = document.getElementById('leftFrame');
-            const divider = document.getElementById('divider');
-            const btn = document.getElementById('sidebarToggleBtn');
-
-            if (hidden) {
-                if (!leftFrame.classList.contains('hidden')) {
-                    savedLeftWidth = leftFrame.style.width || '50%';
-                }
-                leftFrame.classList.add('hidden');
-                divider.classList.add('hidden');
-            } else {
-                leftFrame.style.width = savedLeftWidth || '50%';
-                leftFrame.classList.remove('hidden');
-                divider.classList.remove('hidden');
+            for (let k = 1; k < visible.length; k++) {
+                const left = visible[k - 1];
+                const right = visible[k];
+                const divider = document.createElement('div');
+                divider.className = 'wb-divider';
+                divider.style.order = String(right.order - 1);
+                divider.setAttribute('role', 'separator');
+                divider.setAttribute('aria-orientation', 'vertical');
+                divider.addEventListener('mousedown', (e) => startPanelDrag(e, divider, left, right));
+                workspace.appendChild(divider);
             }
 
-            btn.setAttribute('aria-pressed', hidden ? 'true' : 'false');
-            btn.title = hidden ? 'Show chat' : 'Hide chat';
-            btn.setAttribute('aria-label', btn.title);
-            btn.classList.toggle('nu-btn-primary', hidden);
-            btn.classList.toggle('nu-btn-secondary', !hidden);
+            const empty = document.getElementById('workspaceEmpty');
+            empty.classList.toggle('hidden', visible.length > 0);
+            empty.classList.toggle('flex', visible.length === 0);
+            updateAppControls();
+            renderPanelsMenu();
         }
 
-        function toggleSidebar() {
-            const hidden = !document.getElementById('leftFrame').classList.contains('hidden');
-            setSidebarHidden(hidden);
-            localStorage.setItem(SIDEBAR_HIDDEN_KEY, hidden ? '1' : '0');
+        // Dragging resizes only the two panels next to the divider. Sizes are
+        // flex-grow weights, so they survive a window resize and are saved.
+        function startPanelDrag(e, divider, left, right) {
+            e.preventDefault();
+            const leftRect = left.el.getBoundingClientRect();
+            const total = leftRect.width + right.el.getBoundingClientRect().width;
+            const sum = panelWeight(left.def.id) + panelWeight(right.def.id);
+            const minLeft = parseFloat(left.el.style.minWidth) || PANEL_MIN_WIDTH;
+            const minRight = parseFloat(right.el.style.minWidth) || PANEL_MIN_WIDTH;
+            setIframesInert(true);
+            divider.classList.add('is-dragging');
+
+            const move = (ev) => {
+                const px = Math.max(minLeft, Math.min(ev.clientX - leftRect.left, total - minRight));
+                const leftWeight = sum * px / total;
+                panelState.size[left.def.id] = leftWeight;
+                panelState.size[right.def.id] = sum - leftWeight;
+                left.el.style.flex = leftWeight + ' 1 0px';
+                right.el.style.flex = (sum - leftWeight) + ' 1 0px';
+            };
+            const up = () => {
+                document.removeEventListener('mousemove', move);
+                document.removeEventListener('mouseup', up);
+                setIframesInert(false);
+                divider.classList.remove('is-dragging');
+                savePanelState();
+            };
+            document.addEventListener('mousemove', move);
+            document.addEventListener('mouseup', up);
         }
 
-        setSidebarHidden(localStorage.getItem(SIDEBAR_HIDDEN_KEY) === '1');
+        function setPanel(id, on) {
+            panelState.on[id] = !!on;
+            savePanelState();
+            layoutPanels();
+            showChatTab();
+        }
+
+        // The tutorial turns the Chat panel on, on its Chat tab, through this
+        // when a step needs the assistant (spec/16-tutorial.md).
+        window.TrustantPanels = {
+            // Turning Chat on for the assistant means the chat itself, not a
+            // browser tab; the Panels menu keeps the tab the user was on.
+            set: (id, on) => {
+                if (id === 'chat' && on) panelState.tab = 'chat';
+                setPanel(id, on);
+            },
+            isOn: (id) => !!panelState.on[id]
+        };
+
+        // Chat tabs. The chat frame is only ever hidden. A browser view is
+        // mounted the first time its tab is picked and then kept, hidden, so
+        // going back to it finds the same query, key or folder.
+        function chatTabUnavailable(def) {
+            // Not known yet: a remembered browser tab waits for the status
+            // instead of mounting a view whose service may be gone.
+            if (def.browser && !browseStatus) return { configured: false, reason: 'Checking the service…' };
+            const status = def.browser ? browseStatus[def.id] : null;
+            return !!status && !status.configured ? status : null;
+        }
+
+        function selectChatTab(id) {
+            panelState.tab = id;
+            savePanelState();
+            showChatTab();
+        }
+
+        function showChatTab() {
+            let active = panelState.tab;
+            const def = CHAT_TABS.find((t) => t.id === active);
+            if (!def || chatTabUnavailable(def)) active = 'chat';
+            const body = document.getElementById('chatBody');
+            document.getElementById('leftFrame').classList.toggle('hidden', active !== 'chat');
+            for (const t of CHAT_TABS.filter((t) => t.browser)) {
+                let view = document.getElementById('browser-' + t.id);
+                if (t.id === active && !view) {
+                    view = document.createElement('div');
+                    view.id = 'browser-' + t.id;
+                    view.className = 'wb-tab-view';
+                    body.appendChild(view);
+                    if (window.TrustantViewHost) window.TrustantViewHost.mount(view, t.id, appName);
+                    else view.textContent = 'The browser host did not load.';
+                }
+                if (view) view.classList.toggle('hidden', t.id !== active);
+            }
+            renderChatTabs(active);
+        }
+
+        function renderChatTabs(active) {
+            const bar = document.getElementById('chatTabs');
+            bar.textContent = '';
+            for (const def of CHAT_TABS) {
+                const tab = document.createElement('button');
+                tab.type = 'button';
+                tab.id = 'chatTab-' + def.id;
+                tab.className = 'wb-tab' + (def.id === active ? ' is-active' : '');
+                tab.setAttribute('role', 'tab');
+                tab.setAttribute('aria-selected', def.id === active ? 'true' : 'false');
+                tab.textContent = def.label;
+                const unavailable = chatTabUnavailable(def);
+                if (unavailable) {
+                    tab.disabled = true;
+                    tab.title = unavailable.reason || (def.label + ' is not configured');
+                }
+                tab.onclick = () => selectChatTab(def.id);
+                bar.appendChild(tab);
+            }
+        }
+
+        function panelMenuItem(def) {
+            const on = !!panelState.on[def.id];
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.id = 'panelsItem-' + def.id;
+            item.className = 'nu-menu-item';
+            item.setAttribute('role', 'menuitemcheckbox');
+            item.setAttribute('aria-checked', on ? 'true' : 'false');
+            const mark = document.createElement('span');
+            mark.className = 'w-4 h-4 inline-flex shrink-0';
+            mark.innerHTML = on ? CHECK_SVG : '';
+            item.append(mark, document.createTextNode(def.label));
+            // stopPropagation: re-rendering detaches the clicked node, which
+            // the outside-click handler would otherwise read as a click away.
+            item.onclick = (e) => { e.stopPropagation(); setPanel(def.id, !on); };
+            return item;
+        }
+
+        function renderPanelsMenu() {
+            const menu = document.getElementById('panelsMenu');
+            menu.textContent = '';
+            for (const def of PANELS) menu.appendChild(panelMenuItem(def));
+        }
+
+        window.addEventListener('message', (e) => {
+            if (e.source !== document.getElementById('leftFrame').contentWindow) return;
+            const d = e.data;
+            if (!d || d.type !== 'trustant-chat-min-width' || !Number.isFinite(d.px)) return;
+            chatMinWidth = Math.max(100, Math.ceil(d.px));
+            document.getElementById('chatPanel').style.minWidth = chatMinWidth + 'px';
+        });
+
+        // Device, route and reload act on the App preview: they are off while
+        // the App panel is closed, and Reload also while a redeploy or clean
+        // is running.
+        let workbenchBusy = false;
+        function updateAppControls() {
+            const appOn = !!panelState.on.app;
+            for (const id of ['devDesktop', 'devTablet', 'devMobile', 'routeBtn']) {
+                document.getElementById(id).disabled = !appOn;
+            }
+            document.getElementById('reloadBtn').disabled = !appOn || workbenchBusy;
+        }
+
+        layoutPanels();
+        showChatTab();
+
+        // Which browsers have a configured service (spec/23-browsers.md).
+        fetch('/api/browse/status?app=' + encodeURIComponent(appName || ''))
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                // A failed check leaves the tabs usable, as before.
+                browseStatus = (data && data.services) || {};
+                showChatTab();
+            })
+            .catch(() => { browseStatus = {}; showChatTab(); });
 
         // Terminal pane — xterm.js over the /api/terminal/<name> WebSocket.
         // See spec/12-terminal.md. Height persists; visibility does not, because
@@ -1280,8 +1565,8 @@
                 const opening = pane.classList.contains('hidden');
                 pane.classList.toggle('hidden', !opening);
                 paneDivider.classList.toggle('hidden', !opening);
-                button.classList.toggle('nu-btn-primary', opening);
-                button.classList.toggle('nu-btn-secondary', !opening);
+                button.classList.toggle('is-active', opening);
+                button.setAttribute('aria-pressed', opening ? 'true' : 'false');
 
                 if (opening) {
                     openTerminal();
@@ -1295,13 +1580,12 @@
                 if (!pane.classList.contains('hidden')) sendResize();
             });
 
-            // Horizontal drag, mirroring the vertical divider above.
+            // Vertical drag; iframes go inert like for the panel dividers.
             let isDragging = false;
             paneDivider.addEventListener('mousedown', (e) => {
                 isDragging = true;
                 e.preventDefault();
-                document.getElementById('leftFrame').style.pointerEvents = 'none';
-                document.getElementById('rightFrame').style.pointerEvents = 'none';
+                setIframesInert(true);
                 paneDivider.classList.add('bg-[color:var(--nu-brand)]');
             });
 
@@ -1317,8 +1601,7 @@
             document.addEventListener('mouseup', () => {
                 if (!isDragging) return;
                 isDragging = false;
-                document.getElementById('leftFrame').style.pointerEvents = '';
-                document.getElementById('rightFrame').style.pointerEvents = '';
+                setIframesInert(false);
                 paneDivider.classList.remove('bg-[color:var(--nu-brand)]');
                 localStorage.setItem(TERMINAL_HEIGHT_KEY, parseInt(pane.style.height, 10) || 260);
                 sendResize();
@@ -1620,23 +1903,38 @@
         }
 
 
-        // Files viewer (read-only) functions
+        // Files side panel (read-only viewer, spec/11-files.md). It opens
+        // beside the left rail and closes only through its X or the Files
+        // icon: it is a panel, not a menu.
         let filesCurrentContent = '';
         let filesCollapsed = new Set();
         let filesEntries = [];
 
-        function showFilesModal() {
+        function openFilesPanel() {
+            const panel = document.getElementById('filesPanel');
             document.getElementById('filesAppName').textContent = appName;
-            document.getElementById('filesModal').classList.remove('hidden');
-            document.getElementById('filesModal').classList.add('flex');
+            panel.classList.remove('hidden');
+            panel.classList.add('flex');
+            const btn = document.getElementById('filesBtn');
+            btn.classList.add('is-active');
+            btn.setAttribute('aria-pressed', 'true');
             resetFileContentPane();
             loadFileTree();
         }
 
-        function hideFilesModal() {
-            document.getElementById('filesModal').classList.add('hidden');
-            document.getElementById('filesModal').classList.remove('flex');
+        function closeFilesPanel() {
+            const panel = document.getElementById('filesPanel');
+            panel.classList.add('hidden');
+            panel.classList.remove('flex');
+            const btn = document.getElementById('filesBtn');
+            btn.classList.remove('is-active');
+            btn.setAttribute('aria-pressed', 'false');
             filesCurrentContent = '';
+        }
+
+        function toggleFilesPanel() {
+            if (document.getElementById('filesPanel').classList.contains('hidden')) openFilesPanel();
+            else closeFilesPanel();
         }
 
         function resetFileContentPane() {
@@ -1754,10 +2052,6 @@
             setTimeout(() => { btn.textContent = original; }, 1200);
         }
 
-        document.getElementById('filesModal').addEventListener('click', (e) => {
-            if (e.target === document.getElementById('filesModal')) hideFilesModal();
-        });
-
         // Redeploy functions
         window.addEventListener('message', (e) => {
             if (e.data === 'redeploy-ok') reloadRightIframe();
@@ -1778,24 +2072,23 @@
             rf.src = rightURL + route + q + '#' + route;
         }
 
-        // Toolbar Reload button: plain click reloads the preview iframe only,
-        // Shift+click upgrades to a full redeploy. The Utils menu exposes both
-        // actions as separate entries so the modifier is never the only path.
+        // Rail Reload button: plain click reloads the preview iframe only,
+        // Shift+click upgrades to a full redeploy. Utils also has Redeploy, so
+        // the modifier is never the only path.
         function reloadOrRedeploy(e) {
             if (e && e.shiftKey) redeploy(); else reloadRightIframe();
         }
 
-        // While Shift is held, the toolbar button previews the action it will
-        // actually run. The min-width on the button keeps the toolbar stable
-        // across the label swap.
+        // While Shift is held, the rail button previews the action it will
+        // actually run: its icon and tooltip switch to Redeploy.
         const RELOAD_ICON = 'M4 4v5h5M20 20v-5h-5M19.418 9A7.999 7.999 0 006.01 5.99L4 8m0 8l2.01 2.01A7.999 7.999 0 0019.418 15';
         const REDEPLOY_ICON = 'M15.59 14.37a6 6 0 01-5.84 7.38v-4.8m5.84-2.58a14.98 14.98 0 006.16-12.12A14.98 14.98 0 009.631 8.41m5.96 5.96a14.926 14.926 0 01-5.841 2.58m-.119-8.54a6 6 0 00-7.381 5.84h4.8m2.581-5.84a14.927 14.927 0 00-2.58 5.84m2.699 2.7c-.103.021-.207.041-.311.06a15.09 15.09 0 01-2.448-2.448 14.9 14.9 0 01.06-.312m-2.24 2.39a4.493 4.493 0 00-6.463 0 4.493 4.493 0 006.463 0zm8.1-2.093a4.493 4.493 0 00-.052-6.32 4.493 4.493 0 00-6.32-.052';
 
         function setShiftPreview(down) {
-            const label = document.getElementById('reloadBtnLabel');
+            const btn = document.getElementById('reloadBtn');
             const icon = document.getElementById('reloadBtnIcon');
-            if (!label || !icon) return;
-            label.textContent = down ? 'Redeploy' : 'Reload';
+            if (!btn || !icon) return;
+            btn.dataset.tip = down ? 'Redeploy' : 'Reload (Shift: redeploy)';
             icon.firstElementChild.setAttribute('d', down ? REDEPLOY_ICON : RELOAD_ICON);
         }
 
@@ -1808,10 +2101,9 @@
         // Both entry points to a long-running workbench operation are disabled
         // together, so neither control can start a second run mid-flight.
         function setBusy(busy) {
-            for (const id of ['utilsBtn', 'reloadBtn']) {
-                const el = document.getElementById(id);
-                if (el) el.disabled = busy;
-            }
+            workbenchBusy = busy;
+            document.getElementById('utilsBtn').disabled = busy;
+            updateAppControls();
         }
 
         async function redeploy() {
