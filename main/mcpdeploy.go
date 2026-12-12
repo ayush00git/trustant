@@ -170,12 +170,12 @@ func currentOpsAuth() string {
 	return ""
 }
 
-// runOps runs ops in the current app's workbench with the app's service env, pinned
+// runOps runs ops in the current app's workbench, pinned
 // with AUTH_CHECK to the current app's own user so it never deploys into another one.
 func runOps(ctx context.Context, root, auth string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, mcpOpsCommand, args...)
 	cmd.Dir = root
-	cmd.Env = appServiceRuntimeEnv(os.Environ())
+	cmd.Env = os.Environ()
 	if auth != "" {
 		cmd.Env = append(cmd.Env, "AUTH_CHECK="+auth)
 	}

@@ -277,11 +277,98 @@ func TestStartScriptsKeepVMInDataAndSeedDist(t *testing.T) {
 		`https://pub.trustant.ai/truserverless/truserverless_${TsVersion}_${Arch}.deb`,
 		`https://github.com/ollama/ollama/releases/download/v${OLLAMA_VERSION}/ollama-linux-${ARCH}.tar.zst`,
 		`https://github.com/ollama/ollama/releases/download/v${OllamaVersion}/ollama-linux-${Arch}.tar.zst`,
-		`Trustant download is ready, please cd $DEST and type ./start.sh`,
-		`Trustant download is ready, please cd $Dest and type .\start.ps1`,
+		`* 1. BEFORE starting, close Claude Desktop or Codex.`,
+		`* 2. Open a terminal, cd $DEST and type ./start.sh`,
+		`* 2. Open PowerShell, cd $Dest and type .\start.ps1`,
+		`with "Select your AI provider" opens.`,
+		"* 8. You can uninstall everything with:\n*    cd $DEST ; ./uninstall.sh\n",
+		"* 8. You can uninstall everything with:\n*    cd $Dest ; .\\uninstall.ps1\n",
+		// an existing checkout is updated, then the message is shown again
+		`git pull origin "${TRUSTANT_REF:-main}" || ! git submodule update --init --recursive`,
+		`git pull origin $Ref`,
+		`if ($LASTEXITCODE -eq 0) { git submodule update --init --recursive }`,
+		"   next_steps\n   exit 0\n",
+		"        & $NextSteps\n        return\n",
 	} {
 		if !strings.Contains(inst, want) {
 			t.Errorf("install must contain %q", want)
 		}
+	}
+}
+
+// start.sh and start.ps1 open the browser once Trustant answers (issue #298),
+// stop the waiter when run.sh ends, and honour TRUSTANT_NO_BROWSER.
+func TestStartScriptsOpenBrowser(t *testing.T) {
+	for file, wants := range map[string][]string{
+		"../start.sh": {
+			"browser_up\n", "browser_down\n", `"$opener" "$url"`,
+			`TRUSTANT_NO_BROWSER`, `${DISPLAY:-}${WAYLAND_DISPLAY:-}`,
+			`trap 'restore_tty; browser_down; mcp_down; exit 130' INT TERM`,
+			// after the MCP installation, not next to it (issue #300)
+			`while kill -0 "$mcp_pid" 2>/dev/null; do sleep 1; done`,
+		},
+		"../start.ps1": {
+			`Start-Process $url`, `TRUSTANT_NO_BROWSER`, `Stop-Job $browserJob`,
+			`http://trustant.127.0.0.1.nip.io:8910/`,
+			`if ($upId) { Wait-Process -Id $upId -ErrorAction SilentlyContinue }`,
+		},
+	} {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(b), want) {
+				t.Errorf("%s must contain %q", file, want)
+			}
+		}
+	}
+}
+
+// uninstall.sh / uninstall.ps1 (issue #300): confirmation first, then the VM
+// (start -k), the MCP server (start -c), the trumcp binary, and the folder last
+// - and only when it is a Trustant checkout.
+func TestUninstallScripts(t *testing.T) {
+	for file, order := range map[string][]string{
+		"../uninstall.sh": {
+			`! -f "$HERE/start.sh" || ! -d "$HERE/main"`,
+			`read -r answer </dev/tty`,
+			`./start.sh -k ||`,
+			`./start.sh -c ||`,
+			`rm -f "$HOME/.local/bin/trumcp"`,
+			`rm -rf "$HERE"`,
+		},
+		"../uninstall.ps1": {
+			`(Join-Path $Here 'start.ps1')`,
+			`Read-Host 'Type yes to confirm'`,
+			`$env:TRUSTANT_ASSUME_YES = '1'`,
+			`-File $Start -k`,
+			`-File $Start -c`,
+			`-Filter 'trumcp.exe*'`,
+			`Remove-Item -Recurse -Force $Here`,
+		},
+	} {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, at := string(b), 0
+		for _, want := range order {
+			i := strings.Index(text[at:], want)
+			if i < 0 {
+				t.Fatalf("%s must contain %q after the previous step", file, want)
+			}
+			at += i
+		}
+		if !strings.Contains(text, "ALL YOUR APPS ARE DELETED") {
+			t.Errorf("%s must warn that the apps are deleted", file)
+		}
+	}
+	ps, err := os.ReadFile("../start.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(ps), `if ($env:TRUSTANT_ASSUME_YES -ne '1') {`) {
+		t.Error("start.ps1 -k must skip its question when TRUSTANT_ASSUME_YES=1")
 	}
 }

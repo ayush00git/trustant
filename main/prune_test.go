@@ -368,3 +368,25 @@ func TestConsumerOfAPrunedProducerRePends(t *testing.T) {
 		t.Fatalf("the import silently fell back to another producer")
 	}
 }
+
+// Deleting an app removes its data-browser service snapshot, so an app
+// recreated with the same name never connects with the old credentials.
+func TestDeleteRepoRemovesBrowseSnapshot(t *testing.T) {
+	isolateSharedWorkspace(t)
+	if err := os.MkdirAll(filepath.Join(WorkspaceDir, "workspace", "appsuite"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	saveWorkspaceConfig(&trustantConfig{Apps: map[string]*AppConfig{"appsuite": {Password: "p"}}})
+	if err := saveBrowseServices("appsuite", &opsConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	snap, _ := browseServicesPath("appsuite")
+	rec := httptest.NewRecorder()
+	handleDeleteRepo(rec, httptest.NewRequest("DELETE", "/api/repo", strings.NewReader(`{"name":"appsuite"}`)))
+	if rec.Code != 204 {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Dir(snap)); !os.IsNotExist(err) {
+		t.Fatalf("the services snapshot outlived the app: %v", err)
+	}
+}

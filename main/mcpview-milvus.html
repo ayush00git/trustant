@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Milvus</title>
+<!-- Trustant Milvus browser (spec/23-browsers.md). Same file in the /mcp server
+     (ui://trustant/milvus.html) and in the workbench panel. -->
+<style>
+  :root { --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; --soft:#f9fafb; --err:#b91c1c; --ok:#047857; --bg:#fff; --sel:#f3f3f3; --accent-ink:var(--accent); --on-accent:#fff; --confirm-bg:#fef2f2; --confirm-line:#fecaca; }
+  /* Host theme (bridge: hostContext.theme / ?theme=): azure (main), blue, yellow and orange; red for errors. */
+  html[data-theme="light"] { color-scheme:light; --bg:#fff; --fg:#191919; --muted:#555555; --line:#e5e5e5; --soft:#f5f5f5; --sel:#ededed; --accent:#0284c7; --accent-ink:#0369a1; --on-accent:#fff; --err:#d32f2f; --ok:#1d4ed8; --warn:#b88600; --confirm-bg:#fdecec; --confirm-line:#f5c2c2; }
+  html[data-theme="dark"] { color-scheme:dark; --bg:#1c1c1c; --fg:#fff; --muted:#b3b3b3; --line:#363636; --soft:#222222; --sel:#2a2a2a; --accent:#38bdf8; --accent-ink:#38bdf8; --on-accent:#191919; --err:#ff5c5c; --ok:#6b9bff; --warn:#ffc94d; --confirm-bg:#3a1a22; --confirm-line:#5c2630; }
+  /* Azure is the main colour: hovered and focused controls turn azure. */
+  html[data-theme] button:hover:not(:disabled):not(.primary):not(.danger) { border-color:var(--accent); color:var(--accent-ink); }
+  html[data-theme] input:focus, html[data-theme] textarea:focus, html[data-theme] select:focus { outline:2px solid var(--accent); outline-offset:-1px; border-color:var(--accent); }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; }
+  body { font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--fg); background:var(--bg); display:flex; flex-direction:column; min-height:480px; }
+  header { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line); flex-shrink:0; }
+  header h1 { font-size:14px; margin:0; font-weight:600; }
+  .muted { color:var(--muted); }
+  .grow { flex:1; min-width:0; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+  button { font:inherit; border:1px solid var(--line); background:var(--bg); color:inherit; border-radius:6px; padding:4px 10px; cursor:pointer; }
+  button:hover:not(:disabled):not(.primary):not(.danger) { background:var(--soft); }
+  button.primary:hover:not(:disabled), button.danger:hover:not(:disabled) { filter:brightness(1.1); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+  button.danger { background:var(--err); border-color:var(--err); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  input { font:inherit; border:1px solid var(--line); border-radius:6px; padding:5px 8px; background:var(--bg); color:var(--fg); }
+  main { flex:1; display:flex; min-height:0; }
+  nav { width:230px; flex-shrink:0; border-right:1px solid var(--line); overflow:auto; padding:6px 0; }
+  .coll { padding:5px 12px; cursor:pointer; }
+  .coll:hover { background:var(--soft); }
+  .coll.on { background:var(--sel); color:var(--accent-ink); }
+  .coll small { display:block; color:var(--muted); }
+  section { flex:1; min-width:0; display:flex; flex-direction:column; }
+  .tabs { display:flex; gap:2px; padding:6px 12px 0; border-bottom:1px solid var(--line); flex-shrink:0; }
+  .tabs button { border:0; border-bottom:2px solid transparent; border-radius:0; padding:6px 10px; }
+  .tabs button.on { border-bottom-color:var(--accent); color:var(--accent-ink); }
+  .bar { display:flex; align-items:center; gap:8px; padding:8px 12px; flex-wrap:wrap; flex-shrink:0; }
+  .pane { flex:1; min-height:0; display:flex; flex-direction:column; }
+  .scroll { flex:1; min-height:0; overflow:auto; border-top:1px solid var(--line); }
+  table { border-collapse:collapse; font-size:12px; }
+  th, td { border-bottom:1px solid var(--line); border-right:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; max-width:360px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  th { position:sticky; top:0; background:var(--soft); font-weight:600; }
+  pre { margin:12px; padding:8px; background:var(--soft); border:1px solid var(--line); border-radius:6px; white-space:pre-wrap; font-size:12px; }
+  h3 { font-size:12px; margin:12px 12px 6px; text-transform:uppercase; color:var(--muted); }
+  .msg { padding:6px 12px; font-size:12px; }
+  .err { color:var(--err); white-space:pre-wrap; }
+  .confirm { display:flex; align-items:center; gap:8px; padding:8px 12px; background:var(--confirm-bg); border-bottom:1px solid var(--confirm-line); }
+  .empty { padding:24px; color:var(--muted); text-align:center; }
+  .hidden { display:none !important; }
+  @media (max-width: 560px) {
+    main { flex-direction:column; }
+    nav { width:auto; max-height:35vh; border-right:0; border-bottom:1px solid var(--line); }
+  }
+</style>
+<!--TRUSTANT-BRIDGE-->
+</head>
+<body>
+  <header>
+    <h1>Milvus</h1>
+    <span class="muted grow" id="status">Loading…</span>
+    <button id="refreshBtn">Refresh</button>
+  </header>
+  <div class="confirm hidden" id="confirmBar"><span class="grow" id="confirmText"></span><button class="danger" id="confirmOk">Delete</button><button id="confirmCancel">Cancel</button></div>
+  <div class="msg err hidden" id="err"></div>
+  <main>
+    <nav id="list"></nav>
+    <section>
+      <div class="tabs">
+        <button id="tabData" class="on">Data</button>
+        <button id="tabSchema">Schema</button>
+      </div>
+      <div class="pane" id="paneData">
+        <div class="bar">
+          <input id="filter" class="mono grow" placeholder="filter, e.g. id > 0 (empty = all)" aria-label="Filter">
+          <input id="fields" class="mono" placeholder="fields (default *)" style="width:160px" aria-label="Output fields">
+          <button class="primary" id="queryBtn" disabled>Query</button>
+          <button id="deleteBtn" disabled title="Delete the entities matching the filter">Delete matching</button>
+        </div>
+        <div class="bar" style="padding-top:0">
+          <span class="muted grow" id="queryInfo">Select a collection.</span>
+          <button id="prevBtn" disabled>Prev</button>
+          <button id="nextBtn" disabled>Next</button>
+        </div>
+        <div class="scroll" id="rows"></div>
+      </div>
+      <div class="pane hidden" id="paneSchema"><div class="scroll" id="schema"></div></div>
+    </section>
+  </main>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const PAGE = 100;
+  let current = '', offset = 0;
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+  function showError(e) { $('err').textContent = (e && e.message) || String(e); $('err').classList.remove('hidden'); }
+  function clearError() { $('err').classList.add('hidden'); }
+  async function call(name, args) { clearError(); return TV.data(await TV.call(name, args || {})); }
+  function confirmAction(text, label) {
+    return new Promise((resolve) => {
+      $('confirmText').textContent = text;
+      $('confirmOk').textContent = label || 'Confirm';
+      $('confirmBar').classList.remove('hidden');
+      const done = (v) => { $('confirmBar').classList.add('hidden'); $('confirmOk').onclick = $('confirmCancel').onclick = null; resolve(v); };
+      $('confirmOk').onclick = () => done(true);
+      $('confirmCancel').onclick = () => done(false);
+    });
+  }
+  // Shortened vectors arrive as {vector:[...], dim}.
+  function cell(v) {
+    if (v === null || v === undefined) return '';
+    if (typeof v === 'object' && Array.isArray(v.vector) && v.dim) return '[' + v.vector.join(', ') + ', …] (' + v.dim + ')';
+    if (typeof v === 'object') return JSON.stringify(v);
+    return String(v);
+  }
+  function table(cols, rows) {
+    const t = el('table');
+    const tr = el('tr'); cols.forEach((c) => tr.appendChild(el('th', '', c)));
+    const thead = el('thead'); thead.appendChild(tr); t.appendChild(thead);
+    const tb = el('tbody');
+    rows.forEach((r) => { const row = el('tr'); r.forEach((c) => { const s = cell(c); const td = el('td', 'mono', s); td.title = s; row.appendChild(td); }); tb.appendChild(row); });
+    t.appendChild(tb);
+    return t;
+  }
+
+  async function loadList() {
+    $('status').textContent = 'Loading…';
+    try {
+      const res = await call('milvus_collections');
+      const list = $('list'); list.textContent = '';
+      res.collections.forEach((c) => {
+        const row = el('div', 'coll' + (c.name === current ? ' on' : ''), c.name);
+        row.dataset.name = c.name;
+        const meta = [];
+        if (c.rows !== undefined) meta.push(c.rows + ' rows');
+        if (c.load_state) meta.push(String(c.load_state).replace('LoadState', ''));
+        row.appendChild(el('small', '', meta.join(' · ')));
+        row.onclick = () => select(c.name);
+        list.appendChild(row);
+      });
+      if (!res.collections.length) list.appendChild(el('div', 'empty', 'No collections yet.'));
+      $('status').textContent = (res.database ? 'database ' + res.database + ' · ' : '') + res.collections.length + ' collections';
+    } catch (e) { $('status').textContent = ''; showError(e); }
+  }
+
+  function select(name) {
+    current = name; offset = 0;
+    for (const r of document.querySelectorAll('.coll')) r.classList.toggle('on', r.dataset.name === name);
+    $('queryBtn').disabled = $('deleteBtn').disabled = false;
+    query();
+    describe();
+  }
+
+  async function query() {
+    if (!current) return;
+    $('queryInfo').textContent = 'Querying…';
+    const fields = $('fields').value.split(',').map((s) => s.trim()).filter(Boolean);
+    try {
+      const res = await call('milvus_query', { collection: current, filter: $('filter').value.trim(), output_fields: fields, offset, limit: PAGE });
+      const rows = res.rows || [];
+      const cols = [];
+      rows.forEach((r) => Object.keys(r).forEach((k) => { if (!cols.includes(k)) cols.push(k); }));
+      const host = $('rows'); host.textContent = '';
+      if (rows.length) host.appendChild(table(cols, rows.map((r) => cols.map((c) => r[c]))));
+      else host.appendChild(el('div', 'empty', 'No entities match. A collection must be loaded to be queried.'));
+      $('queryInfo').textContent = rows.length ? 'rows ' + (offset + 1) + '–' + (offset + rows.length) : '';
+      $('prevBtn').disabled = offset === 0;
+      $('nextBtn').disabled = rows.length < PAGE;
+    } catch (e) { $('queryInfo').textContent = ''; showError(e); }
+  }
+
+  async function describe() {
+    const host = $('schema'); host.textContent = '';
+    try {
+      const res = await call('milvus_describe', { collection: current });
+      const d = res.describe || {};
+      if (Array.isArray(d.fields)) {
+        host.appendChild(el('h3', '', 'Fields'));
+        host.appendChild(table(['name', 'type', 'primary', 'params', 'description'], d.fields.map((f) => [
+          f.name, f.type, f.primaryKey ? 'yes' : '', f.params ? f.params.map((p) => p.key + '=' + p.value).join(' ') : '', f.description || ''])));
+      }
+      if (Array.isArray(d.indexes)) {
+        host.appendChild(el('h3', '', 'Indexes'));
+        host.appendChild(table(['field', 'index', 'metric'], d.indexes.map((i) => [i.fieldName, i.indexName, i.metricType])));
+      }
+      host.appendChild(el('h3', '', 'Raw'));
+      host.appendChild(el('pre', 'mono', JSON.stringify(d, null, 2)));
+    } catch (e) { showError(e); }
+  }
+
+  async function del() {
+    const filter = $('filter').value.trim();
+    if (!filter) return showError('Write a filter that selects the entities to delete.');
+    if (!(await confirmAction('Delete every entity of ' + current + ' matching: ' + filter + ' ?', 'Delete'))) return;
+    try { await call('milvus_delete', { collection: current, filter }); offset = 0; query(); loadList(); } catch (e) { showError(e); }
+  }
+
+  function tab(name) {
+    for (const [t, p] of [['tabData', 'paneData'], ['tabSchema', 'paneSchema']]) {
+      $(t).classList.toggle('on', t === name);
+      $(p).classList.toggle('hidden', t !== name);
+    }
+  }
+  $('tabData').onclick = () => tab('tabData');
+  $('tabSchema').onclick = () => tab('tabSchema');
+  $('queryBtn').onclick = () => { offset = 0; query(); };
+  $('deleteBtn').onclick = del;
+  $('prevBtn').onclick = () => { offset = Math.max(0, offset - PAGE); query(); };
+  $('nextBtn').onclick = () => { offset += PAGE; query(); };
+  $('filter').addEventListener('keydown', (e) => { if (e.key === 'Enter') { offset = 0; query(); } });
+  $('refreshBtn').onclick = () => { loadList(); if (current) { query(); describe(); } };
+  TV.ready.then(loadList, (e) => { $('status').textContent = ''; showError(e); });
+})();
+</script>
+</body>
+</html>

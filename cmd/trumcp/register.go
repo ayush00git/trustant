@@ -31,7 +31,14 @@ const (
 	codexEnd   = "# <<< trustant mcp <<<"
 )
 
-func done(format string, a ...any) { fmt.Printf("✓ "+format+"\n", a...) }
+// quiet silences done: --up prints its own lines.
+var quiet bool
+
+func done(format string, a ...any) {
+	if !quiet {
+		fmt.Printf("✓ "+format+"\n", a...)
+	}
+}
 func warn(format string, a ...any) { fmt.Fprintf(os.Stderr, "⚠ "+format+"\n", a...) }
 
 func register(o options) error {
@@ -45,7 +52,7 @@ func register(o options) error {
 			return err
 		}
 		if isGoRun(exe) {
-			return errors.New("cannot register a `go run` binary, its path is temporary: build trumcp first (util/mcptest.sh does)")
+			return errors.New("cannot register a `go run` binary, its path is temporary: build trumcp first (./start.sh does)")
 		}
 	}
 	return registerAs(o, exe)

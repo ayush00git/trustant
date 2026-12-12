@@ -27,6 +27,15 @@ github.com/creack/pty 1.1.24 (MIT)
 github.com/google/jsonschema-go 0.4.3 (MIT)
   Copyright (c) 2025 JSON Schema Go Project Authors
 
+github.com/jackc/pgpassfile 1.0.0 (MIT)
+  Copyright (c) 2019 Jack Christensen
+
+github.com/jackc/pgservicefile 0.0.0-20240606120523-5a60cdf6a761 (MIT)
+  Copyright (c) 2020 Jack Christensen
+
+github.com/jackc/pgx/v5 5.7.6 (MIT)
+  Copyright (c) 2013-2021 Jack Christensen
+
 github.com/modelcontextprotocol/go-sdk 1.8.0 (MIT)
   Copyright (c) 2024-2025 Model Context Protocol a Series of LF Projects, LLC.
   Copyright 2025 The Go MCP SDK Authors. All rights reserved.
@@ -43,6 +52,9 @@ github.com/yosida95/uritemplate/v3 3.0.2 (BSD-3-Clause)
 Go standard library and runtime 1.25.5 (BSD-3-Clause)
   Copyright 2009 The Go Authors.
 
+golang.org/x/crypto 0.37.0 (BSD-3-Clause)
+  Copyright 2009 The Go Authors.
+
 golang.org/x/oauth2 0.35.0 (BSD-3-Clause)
   Copyright 2009 The Go Authors.
 
@@ -50,6 +62,9 @@ golang.org/x/sync 0.20.0 (BSD-3-Clause)
   Copyright 2009 The Go Authors.
 
 golang.org/x/sys 0.41.0 (BSD-3-Clause)
+  Copyright 2009 The Go Authors.
+
+golang.org/x/text 0.24.0 (BSD-3-Clause)
   Copyright 2009 The Go Authors.
 
 golang.org/x/time 0.15.0 (BSD-3-Clause)
@@ -1029,8 +1044,8 @@ Node.js (NodeSource) 24.x (MIT)
   Copyright 1991 by the Massachusetts Institute of Technology
   Copyright (c) 1997-date Stuart Langridge
   Copyright (c) 2015-present libuv project contributors.
-  Copyright 2017 - 2025 R. Thomas
-  Copyright 2017 - 2025 Quarkslab
+  Copyright 2017 - 2026 R. Thomas
+  Copyright 2017 - 2026 Quarkslab
   Copyright Fedor Indutny, 2018.
   Copyright © Corepack contributors**
   Copyright (c) Matteo Collina and Undici contributors
@@ -1076,16 +1091,173 @@ ollama 0.32.14 (MIT)
   Copyright (c) Ollama
 
 ops (OpenServerless CLI) latest (Apache-2.0)
+  Copyright (c) 2015, Emir Pasic
+  Copyright (c) 2017 Benjamin Scher Purcell <benjapurcell@gmail.com>
+  Copyright © 2011 Russ Ross
+  Copyright © 2018 Krzysztof Kowalczyk
+  Copyright © 2018 Authors
+  Copyright (c) 2014, Dave Cheney <dave@cheney.net>
+  Copyright (c) 2015, Dave Cheney <dave@cheney.net>
+  Copyright (c) 2012-2014, Yann Collet
+  Copyright (c) 2019, Jeff Wendling
+  Copyright (c) 2016 Péter Surányi.
+  Copyright (c) 2013 Dario Castañé. All rights reserved.
+  Copyright (c) 2012 The Go Authors. All rights reserved.
+  Copyright (c) 2019 Cloudflare. All rights reserved.
+  Copyright (c) 2009 The Go Authors. All rights reserved.
+  Copyright (C) 2014-2015 Docker Inc & Go Authors. All rights reserved.
+  Copyright (C) 2017 SUSE LLC. All rights reserved.
+  Copyright (c) 2014 Sam Ghods
+  Copyright (c) 2012 Péter Surányi. Portions Copyright (c) 2009 The Go
+  Copyright (c) 2013 Google. All rights reserved.
+  Copyright (c) 2009,2014 Google Inc. All rights reserved.
+  Copyright (c) 2012 Jesse van den Kieboom. All rights reserved.
+  Copyright (c) 2016, Benjamin Radovsky.
+  Copyright (c) 2016, Daniel Martí. All rights reserved.
+  Copyright (c) 2012 Alex Ogier. All rights reserved.
+  Copyright 2009 The Go Authors.
+  Copyright (c) 2012-2016 Dave Collins <dave@davec.name>
+  Copyright (c) 2017 envsubst contributors
+  Copyright (C) 2017 Alec Thomas
+  Copyright (c) 2016 Alessio Treglia
+  Copyright (c) 2014 Cenk Altı
+  Copyright (c) Doug Clark
+  Copyright (c) 2013 Keith Batten
+  Copyright (c) 2016 David Irvine
+  Copyright (c) 2013 Fatih Arslan
+  Copyright (C) 2013-2020 Masterminds
+  Copyright (c) Tomas Aparicio
+  Copyright (c) 2018 Kazuhito Hokamura
+  Copyright (c) 2015 Huan Du
+  Copyright (c) 2019-2024 itchyny
+  Copyright (c) 2020-2022 itchyny
+  Copyright (c) 2015 Jay Taylor
+  Copyright (c) 2014 Juan Batiz-Benet
+  Copyright (c) 2013 John Barton
+  Copyright (c) 2017 Kevin Burke.
+  Copyright (c) 2013 - 2017 Thomas Pelletier, Eric Anderton
+  Copyright (C) 2014-2019, Matt Butcher and Matt Farina
+  Copyright (C) 2013 Masterminds
+  Copyright (c) 2016 Yasuhiro Matsumoto
+  Copyright (c) Yasuhiro MATSUMOTO <mattn.jp@gmail.com>
+  Copyright (c) 2017 Yasuhiro Matsumoto
+  Copyright (c) 2014 Mitchell Hashimoto
+  Copyright (c) 2013 Mitchell Hashimoto
+  Copyright (c) 2016 Mitchell Hashimoto
+  Copyright (c) 2014 Nick Snyder https://github.com/nicksnyder
+  Copyright (c) 2017 WebDevOps
+  Copyright (c) 2022 Ben Hoyt
+  Copyright (c) 2016 Tom Hudson
+  Copyright (c) 2016 Josh Baker
+  Copyright (c) 2016 Niels Widger
+  Copyright (C) 2014 by Oleku Konko
+  Copyright (c) 2018 Rémy Mathieu
+  Copyright (c) 2019 Oliver Kuederle
+  Copyright (c) 2014 Sajari Pty Ltd
+  Copyright (c) 2016 Andrey Nering
+  Copyright (c) 2012-2016 The go-diff Authors. All rights reserved.
+  Copyright (c) 2017 Asher
+  Copyright (c) 2017 Josh Baker
+  Copyright (c) 2016 Zalando SE
 
   NOTICE:
   | Apache OpenServerless (Incubating)
-  | Copyright 2024 The Apache Software Foundation
+  | Copyright 2024-2026 The Apache Software Foundation
+  |
+  | This product includes software developed at
+  | The Apache Software Foundation (https://www.apache.org/).
+  |
+  | This product contains parts that were originally based on software from
+  | Nuvolaris (https://github.com/nuvolaris).
+  | Copyright (C) 2022-2024 Nuvolaris S.r.l.
+  |
+  | ---------------
+  |
+  | This product bundles github.com/apache/openwhisk-client-go (v0.0.0-20210311185314-87edc2364717), which was released under an Apache 2.0 license.
+  |
+  | Apache OpenWhisk Client Go
+  | Copyright 2016-2021 The Apache Software Foundation
   |
   | This product includes software developed at
   | The Apache Software Foundation (http://www.apache.org/).
+  |
+  | ---------------
+  |
+  | This product bundles github.com/sciabarracom/openwhisk-cli (v1.2.1), which was released under an Apache 2.0 license.
+  |
+  | Apache OpenWhisk Command-line Interface (CLI)
+  | Copyright 2016-2021 The Apache Software Foundation
+  |
+  | This product includes software developed at
+  | The Apache Software Foundation (http://www.apache.org/).
+  |
+  | ---------------
+  |
+  | This product bundles github.com/sciabarracom/openwhisk-wskdeploy (v1.2.1), which was released under an Apache 2.0 license.
+  |
+  | Apache OpenWhisk Wskdeploy
+  | Copyright 2016-2021 The Apache Software Foundation
+  |
+  | This product includes software developed at
+  | The Apache Software Foundation (http://www.apache.org/).
+  |
+  | ---------------
+  |
+  | This product bundles github.com/skeema/knownhosts (v1.2.2), which was released under an Apache 2.0 license.
+  |
+  | Copyright 2024 Skeema LLC and the Skeema Knownhosts authors
+  |
+  | Licensed under the Apache License, Version 2.0 (the "License");
+  | you may not use this file except in compliance with the License.
+  | You may obtain a copy of the License at
+  |
+  |     http://www.apache.org/licenses/LICENSE-2.0
+  |
+  | Unless required by applicable law or agreed to in writing, software
+  | distributed under the License is distributed on an "AS IS" BASIS,
+  | WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  | See the License for the specific language governing permissions and
+  | limitations under the License.
+  |
+  | ---------------
+  |
+  | This product bundles gopkg.in/yaml.v2 (v2.4.0), which was released under an Apache 2.0 license.
+  |
+  | Copyright 2011-2016 Canonical Ltd.
+  |
+  | Licensed under the Apache License, Version 2.0 (the "License");
+  | you may not use this file except in compliance with the License.
+  | You may obtain a copy of the License at
+  |
+  |     http://www.apache.org/licenses/LICENSE-2.0
+  |
+  | Unless required by applicable law or agreed to in writing, software
+  | distributed under the License is distributed on an "AS IS" BASIS,
+  | WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  | See the License for the specific language governing permissions and
+  | limitations under the License.
+  |
+  | ---------------
+  |
+  | This product bundles gopkg.in/yaml.v3 (v3.0.1), which was released under an Apache 2.0 license.
+  |
+  | Copyright 2011-2016 Canonical Ltd.
+  |
+  | Licensed under the Apache License, Version 2.0 (the "License");
+  | you may not use this file except in compliance with the License.
+  | You may obtain a copy of the License at
+  |
+  |     http://www.apache.org/licenses/LICENSE-2.0
+  |
+  | Unless required by applicable law or agreed to in writing, software
+  | distributed under the License is distributed on an "AS IS" BASIS,
+  | WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  | See the License for the specific language governing permissions and
+  | limitations under the License.
 
 uv (/usr/bin/uv) latest (Apache-2.0 OR MIT)
-  Copyright (c) 2025 Astral Software Inc.
+  Copyright (c) 2025-2026 Astral Software Inc.
+  Copyright (c) 2026 OpenAI
 
 
 9. OPS PREREQUISITES (oplugins/prereq.yml)
@@ -1730,11 +1902,6 @@ cloudpickle 3.1.2 (BSD-3-Clause)
   Copyright (c) 2015, Cloudpickle contributors.
   Copyright (c) 2012, Regents of the University of California.
   Copyright (c) 2009 PiCloud, Inc. http://www.picloud.com.
-
-dnspython 2.8.0 (ISC)
-  Copyright (C) Dnspython Contributors
-  Copyright (C) 2001-2017 Nominum, Inc.
-  Copyright (C) Google Inc.
 
 feedparser 6.0.14 (BSD-2-Clause)
   Copyright (C) 2010-2025 Kurt McKee <contactme@kurtmckee.org>

@@ -136,7 +136,7 @@
                 <p class="text-[color:var(--nu-muted)] text-center py-4">Loading...</p>
             </div>
         </div>
-        <p class="text-sm text-slate-500 text-center mt-2">
+        <p class="text-sm text-neutral-500 text-center mt-2">
             <span id="buildText"></span>
             <span id="taskText"></span>
         </p>
@@ -171,20 +171,25 @@
     <div id="addModal" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-50">
         <div id="addModalPanel" class="nu-modal p-6 w-full max-w-2xl mx-4 max-h-[90vh] overflow-y-auto">
             <h3 id="addModalTitle" class="text-lg font-medium mb-4">New Application</h3>
-            <!-- New application (from a starter) vs. a copy of a ready-made application
-                 (from a template). Hidden when no applications are published: the
-                 modal is then just the starter form. -->
-            <div id="addAppModes" class="hidden mb-4">
-                <div class="grid grid-cols-2 gap-2">
+            <!-- New application (from a starter), import of a Lovable project, or a copy
+                 of a ready-made application (from a template). Only the template button
+                 is hidden when no applications are published. -->
+            <div id="addAppModes" class="mb-4">
+                <div id="addAppModeButtons" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button type="button" data-add-app-mode="new" onclick="selectAddAppMode('new')"
-                        class="nu-btn flex flex-col items-center py-2">
+                        class="nu-btn min-w-0 flex flex-col items-center py-2">
                         <span class="font-medium">New application</span>
-                        <span class="text-xs opacity-80">start from a starter skeleton</span>
+                        <span class="text-[10px] leading-tight normal-case whitespace-normal text-center opacity-80">start from a starter skeleton</span>
                     </button>
-                    <button type="button" data-add-app-mode="template" onclick="selectAddAppMode('template')"
-                        class="nu-btn flex flex-col items-center py-2">
+                    <button type="button" data-add-app-mode="lovable" onclick="selectAddAppMode('lovable')"
+                        class="nu-btn min-w-0 flex flex-col items-center py-2">
+                        <span class="font-medium">Import from Lovable</span>
+                        <span class="text-[10px] leading-tight normal-case whitespace-normal text-center opacity-80">clone and convert a Lovable app</span>
+                    </button>
+                    <button type="button" id="addAppTemplateButton" data-add-app-mode="template" onclick="selectAddAppMode('template')"
+                        class="hidden nu-btn min-w-0 flex flex-col items-center py-2">
                         <span class="font-medium">From a template</span>
-                        <span class="text-xs opacity-80">copy a ready-made application</span>
+                        <span class="text-[10px] leading-tight normal-case whitespace-normal text-center opacity-80">copy a ready-made application</span>
                     </button>
                 </div>
                 <p id="addAppModeHint" class="text-sm text-[color:var(--nu-muted)] mt-3"></p>
@@ -229,7 +234,7 @@
                 </form>
             </div>
             <form id="addAppForm" class="space-y-4" data-pane="starter">
-                <div>
+                <div id="starterChoiceBlock">
                     <p class="block text-sm font-medium text-[color:var(--nu-ink)] mb-2">Choose a starter</p>
                     <div id="starterList" class="space-y-2 max-h-56 overflow-y-auto pr-1">
                         <p id="starterLoading" class="text-xs text-[color:var(--nu-muted)]">Loading application starters...</p>
@@ -890,19 +895,23 @@
         // OWN_STARTER is the sentinel radio value for "My Application Starter".
         const OWN_STARTER = '__own__';
         const OWN_STARTER_DEFAULT_NAME = 'myapp';
-        // LOVABLE_STARTER clones a Lovable project and converts it to run in
+        // The Lovable mode clones a Lovable project and converts it to run in
         // Trustant (spec/21-lovable.md). It takes a repository like the own
         // starter, but also accepts a GitHub URL and an optional @branch.
-        const LOVABLE_STARTER = '__lovable__';
         const LOVABLE_DEFAULT_NAME = 'lovableapp';
         const REPO_PATTERN = '[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+';
         const LOVABLE_REPO_PATTERN = '\\s*((https?://)?(www\\.)?github\\.com/|git@github\\.com:)?[a-zA-Z0-9_.\\-]+/[a-zA-Z0-9_.\\-]+(/tree/[A-Za-z0-9._\\/\\-]+)?/?(@[A-Za-z0-9._\\/\\-]+)?\\s*';
         let starters = [];
         // The grouped application catalog from GET /api/starters, keyed by group.
         let applicationGroups = {};
-        // 'new' creates an application from a starter, 'template' copies a
-        // ready-made application from the catalog.
+        // 'new' creates an application from a starter, 'lovable' imports a
+        // Lovable project, 'template' copies a ready-made application.
         let addAppMode = 'new';
+        // The mode the shared form is filled for: 'new' or 'lovable'. Template
+        // mode does not use the form and leaves this alone.
+        let addAppFormMode = 'new';
+        // What the user typed in each form mode, kept across mode switches.
+        let addAppDrafts = {};
         // The catalog group shown in template mode.
         let activeAddAppGroup = '';
         // The tile the user clicked, shown by the inline name panel.
@@ -911,10 +920,10 @@
         let appNameTouched = false;
 
         function selectedStarter() {
+            if (addAppFormMode === 'lovable') return { own: true, lovable: true };
             const checked = document.querySelector('input[name="starterChoice"]:checked');
             if (!checked) return null;
             if (checked.value === OWN_STARTER) return { own: true };
-            if (checked.value === LOVABLE_STARTER) return { own: true, lovable: true };
             return starters.find(s => s.repo === checked.value) || null;
         }
 
@@ -936,12 +945,15 @@
                 ? 'Lovable repository: org/repo or GitHub URL, optional @branch. It is cloned and converted to run in Trustant.'
                 : 'Format: org/repo';
 
+            const wasLocked = repoField.readOnly;
             repoField.readOnly = !own;
             repoField.classList.toggle('opacity-60', !own);
             repoField.classList.toggle('cursor-not-allowed', !own);
             if (own) {
                 repoField.setAttribute('list', 'githubRepoOptions');
-                repoField.value = '';
+                // Drop a locked starter's repo, never one the user typed: this
+                // also runs after a GitHub connect or a late starter load.
+                if (wasLocked) repoField.value = '';
             } else {
                 repoField.removeAttribute('list');
                 repoField.value = choice.repo;
@@ -974,7 +986,7 @@
 
         function onStarterChoice(value) {
             applyStarterSelection();
-            if (value === OWN_STARTER || value === LOVABLE_STARTER) showOwnStarterModal(value === LOVABLE_STARTER);
+            if (value === OWN_STARTER) showOwnStarterModal(false);
         }
 
         // Connecting an account here is what grants access to the user's own
@@ -1053,25 +1065,6 @@
                 list.appendChild(row);
             }
 
-            // "Lovable project repo" sits right before "My Application Starter".
-            const lovableRow = document.createElement('label');
-            lovableRow.className = 'flex items-start gap-2 text-sm cursor-pointer';
-            const lovableInput = document.createElement('input');
-            lovableInput.type = 'radio';
-            lovableInput.name = 'starterChoice';
-            lovableInput.value = LOVABLE_STARTER;
-            lovableInput.className = 'mt-1';
-            lovableInput.addEventListener('change', () => onStarterChoice(LOVABLE_STARTER));
-            const lovableText = document.createElement('span');
-            const lovableLabel = document.createElement('span');
-            lovableLabel.className = 'font-medium';
-            lovableLabel.textContent = 'Lovable project repo';
-            lovableText.appendChild(lovableLabel);
-            lovableText.appendChild(document.createTextNode(' — clone a Lovable app and convert it to run in Trustant'));
-            lovableRow.appendChild(lovableInput);
-            lovableRow.appendChild(lovableText);
-            list.appendChild(lovableRow);
-
             const ownRow = document.createElement('label');
             ownRow.className = 'flex items-start gap-2 text-sm cursor-pointer';
             const ownInput = document.createElement('input');
@@ -1121,21 +1114,27 @@
                 title: 'New Application',
                 hint: 'Create a NEW application from a minimal starter. You build the features with the AI assistant.'
             },
+            lovable: {
+                title: 'Import from Lovable',
+                hint: 'Clone a Lovable app and convert it to run in Trustant.'
+            },
             template: {
                 title: 'Application from Template',
                 hint: 'Copy an EXISTING working application, then run and customize it as your own.'
             }
         };
 
-        // The mode switch exists only when there is a catalog to copy from;
-        // with nothing published the modal is just the starter form.
+        // The template button exists only when there is a catalog to copy from.
         function renderAddAppModes() {
             const groups = applicationGroupNames();
             if (groups.length === 0 && addAppMode === 'template') {
                 selectAddAppMode('new');
                 return;
             }
-            document.getElementById('addAppModes').classList.toggle('hidden', groups.length === 0);
+            document.getElementById('addAppTemplateButton').classList.toggle('hidden', groups.length === 0);
+            const modeButtons = document.getElementById('addAppModeButtons');
+            modeButtons.classList.toggle('sm:grid-cols-2', groups.length === 0);
+            modeButtons.classList.toggle('sm:grid-cols-3', groups.length > 0);
             document.querySelectorAll('[data-add-app-mode]').forEach(btn => {
                 const active = btn.dataset.addAppMode === addAppMode;
                 btn.classList.toggle('nu-btn-primary', active);
@@ -1167,10 +1166,31 @@
             }
         }
 
-        // Switching modes only swaps which pane is visible: the starter form
-        // keeps its radio selection and typed name.
+        // Refills the form shared by New application and Import from Lovable,
+        // keeping what the user typed in each.
+        function switchAddAppForm(mode) {
+            const nameField = document.getElementById('appName');
+            const repoField = document.getElementById('appRepo');
+            addAppDrafts[addAppFormMode] = {
+                name: nameField.value, touched: appNameTouched, repo: repoField.value
+            };
+            const draft = addAppDrafts[mode] || { name: '', touched: false, repo: '' };
+            addAppFormMode = mode;
+            appNameTouched = draft.touched;
+            nameField.value = draft.name;
+            // Unlock first, so applyStarterSelection keeps the restored repo.
+            repoField.readOnly = false;
+            repoField.value = draft.repo;
+            applyStarterSelection();
+        }
+
+        // Switching modes never loses the other modes' state: the starter form
+        // keeps its radio selection and the typed values.
         function selectAddAppMode(mode) {
+            const enteringLovable = mode === 'lovable' && addAppMode !== 'lovable';
             addAppMode = mode;
+            if (mode !== 'template' && mode !== addAppFormMode) switchAddAppForm(mode);
+            document.getElementById('starterChoiceBlock').classList.toggle('hidden', mode === 'lovable');
             const onTemplate = mode === 'template';
             document.getElementById('addAppForm').classList.toggle('hidden', onTemplate);
             document.getElementById('addAppApplicationPane').classList.toggle('hidden', !onTemplate);
@@ -1179,6 +1199,7 @@
             document.getElementById('addModalPanel').classList.toggle('nu-modal-browse', onTemplate);
             renderAddAppModes();
             selectAddAppGroup(activeAddAppGroup);
+            if (enteringLovable) showOwnStarterModal(true);
         }
 
         function selectAddAppGroup(group) {
@@ -1361,7 +1382,10 @@
             appNameTouched = false;
             hideAppNameError();
             // Always reopen on New application, the catalog back at its first group.
+            // renderStarters refills the form once the starters are loaded.
             activeAddAppGroup = '';
+            addAppFormMode = 'new';
+            addAppDrafts = {};
             selectAddAppMode('new');
             document.getElementById('starterList').innerHTML =
                 '<p class="text-xs text-[color:var(--nu-muted)]">Loading application starters...</p>';

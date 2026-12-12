@@ -1,11 +1,24 @@
 // Trustant view bridge (spec/22-mcpserver.md §3a, §7). Inlined into the apps
 // and publish views. It speaks the MCP Apps ui/* protocol over postMessage:
 // handshake, tool calls, messages to the agent, links and size reports.
-// window.TV = { ready, call, data, say, open }.
+// window.TV = { ready, call, data, say, open, unsupported, notice }.
 (function () {
   var PROTOCOL = "2026-01-26";
   var seq = 0, pending = {};
   var embedded = window.parent && window.parent !== window;
+
+  // Some hosts mount the view but refuse its tools/call: the Claude Desktop
+  // Code tab answers "IPC not available for MCP tool call" (-32603) before the
+  // request reaches the server (anthropics/claude-code#106708). Once seen, every
+  // call fails at once with this notice and the views show it alone.
+  var UNSUPPORTED = "Trustant's views do not work in the Claude Desktop Code tab: this host does not let a view call its MCP server. " +
+    "Open Trustant from a Chat or Cowork session of Claude Desktop, or use Claude Code in the terminal (the agent then works without these views).";
+  var UNSUPPORTED_URL = "https://github.com/anthropics/claude-code/issues/106708";
+  function unsupportedError() { var e = new Error(UNSUPPORTED); e.unsupportedHost = true; return e; }
+  function refused(method, err) {
+    if (method !== "tools/call") return false;
+    return /IPC not available/i.test(err.message || "") || err.code === -32601;
+  }
 
   function send(msg) { window.parent.postMessage(msg, "*"); }
   function notify(method, params) { send({ jsonrpc: "2.0", method: method, params: params || {} }); }
@@ -13,10 +26,20 @@
     if (!embedded) return Promise.reject(new Error("open this page through the Trustant MCP server"));
     return new Promise(function (resolve, reject) {
       var id = "trustant-view-" + (++seq);
-      pending[id] = { resolve: resolve, reject: reject };
+      pending[id] = { resolve: resolve, reject: reject, method: method };
       send({ jsonrpc: "2.0", id: id, method: method, params: params || {} });
     });
   }
+
+  // Host theme (MCP Apps hostContext.theme): "light" or "dark" becomes
+  // data-theme on <html>, which the views map to their palette. The Trustant
+  // workbench also passes ?theme= in the view URL so the first paint matches;
+  // other hosts (Claude Desktop…) send it in ui/initialize and on changes.
+  function applyHostContext(ctx) {
+    var t = ctx && ctx.theme;
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+  }
+  try { applyHostContext({ theme: new URLSearchParams(location.search).get("theme") }); } catch (e) { /* no URL API */ }
 
   window.addEventListener("message", function (ev) {
     if (ev.source !== window.parent) return;
@@ -26,8 +49,13 @@
       var p = pending[m.id];
       if (!p) return;
       delete pending[m.id];
-      if (m.error) p.reject(new Error(m.error.message || "MCP host error"));
+      if (m.error && refused(p.method, m.error)) { TV.unsupported = true; p.reject(unsupportedError()); }
+      else if (m.error) p.reject(new Error(m.error.message || "MCP host error"));
       else p.resolve(m.result);
+      return;
+    }
+    if (m.method === "ui/notifications/host-context-changed") {
+      applyHostContext(m.params);
       return;
     }
     if (m.method && m.id !== undefined && m.id !== null) {
@@ -40,6 +68,7 @@
     appInfo: { name: "trustant-view", version: "1" },
     appCapabilities: { availableDisplayModes: ["inline"] }
   }).then(function (r) {
+    applyHostContext(r && r.hostContext);
     notify("ui/notifications/initialized", {});
     return r;
   });
@@ -50,11 +79,28 @@
   }
   function call(name, args) {
     return ready.then(function () {
+      if (TV.unsupported) throw unsupportedError();
       return request("tools/call", { name: name, arguments: args || {} });
     }).then(function (r) {
       if (r && r.isError) throw new Error(text(r) || name + " failed");
       return r;
     });
+  }
+  // notice hides the view and shows the unsupported-host text alone, with a
+  // link to the upstream issue. Views call it when an error has unsupportedHost.
+  function notice() {
+    Array.prototype.forEach.call(document.body.children, function (c) { c.classList.add("hidden"); });
+    var d = document.createElement("div");
+    d.className = "msg err";
+    d.id = "unsupportedHost";
+    d.textContent = UNSUPPORTED + " ";
+    var a = document.createElement("a");
+    a.href = UNSUPPORTED_URL;
+    a.textContent = "Details";
+    a.onclick = function (e) { e.preventDefault(); open(UNSUPPORTED_URL); };
+    d.appendChild(a);
+    document.body.appendChild(d);
+    return d;
   }
   function data(r) {
     if (r && r.structuredContent) return r.structuredContent;
@@ -82,5 +128,5 @@
     }
   }, 300);
 
-  window.TV = { ready: ready, call: call, data: data, say: say, open: open };
+  var TV = window.TV = { ready: ready, call: call, data: data, say: say, open: open, unsupported: false, notice: notice };
 })();

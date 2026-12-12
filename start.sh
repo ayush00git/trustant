@@ -83,6 +83,46 @@ case "$(uname -s)" in
   *) fail "start.sh supports macOS (Lima VM) and Ubuntu Linux, not $(uname -s)" ;;
 esac
 
+usage() {
+  cat <<USAGE
+Usage: ./start.sh [-h | -n | -v | -s | -k | -c]
+
+  (none)  provision (or start) the dev environment, run ./run.sh, then check the
+          MCP server and register it in the agents found; Ctrl-C stops the dev
+          server and removes the MCP server from the agents
+  -n      provision and register the MCP server (kept until -c), but finish
+          without ./run.sh and without VS Code
+  -v      same, but open VS Code on the VM over Remote-SSH instead of ./run.sh
+          (macOS; on Linux it means the same as -n)
+  -s      stop the VM, keeping it; ./start.sh restarts it (macOS only)
+  -k      stop and DELETE the VM (macOS only)
+  -c      remove every MCP installation: unregister trumcp from Claude Code,
+          Claude Desktop and Codex, and delete ~/.local/bin/trumcp
+  -h      this help
+
+The VM lives in ./data/lima, downloads are cached in ./dist.
+On Windows use .\\start.ps1 (.\\start.ps1 -h).
+USAGE
+}
+
+case "${1:-}" in
+  ''|-n|-v|-s|-k) ;;
+  -h|--help) usage; exit 0 ;;
+  # Clean the MCP installations: touches no VM, so it runs before any check.
+  -c)
+    TRUMCP="$HOME/.local/bin/trumcp"
+    if [[ ! -x "$TRUMCP" ]]; then
+      warn "$TRUMCP not found: no MCP installation to clean"
+      exit 0
+    fi
+    "$TRUMCP" --clean || warn "trumcp --clean reported errors"
+    rm -f "$TRUMCP"
+    ok "MCP server removed from Claude Code, Claude Desktop and Codex, and $TRUMCP deleted"
+    echo "  restart the agents to drop it; ./start.sh registers it again"
+    exit 0 ;;
+  *) usage >&2; fail "unknown option: $1" ;;
+esac
+
 VM_NAME="trudev"
 # The macOS app's support dir is a fixed Apple location; on Linux there is no
 # such app, so the same two files (current.ip, apihost) live under XDG config.
@@ -256,7 +296,38 @@ start_vm_abort() {
   if [[ "$1" == delete ]]; then
     limactl delete -f "$VM_NAME" >/dev/null 2>&1 || true
   fi
+  kill_stale_vms
   exit 130
+}
+
+# Issue #290: a hostagent that outlives its instance (a stop or delete that did
+# not reach it) keeps its VM running, and every `trudev` VM gets the same MAC
+# and so the same IP: the host then reaches a VM without the dev server part of
+# the time, and :8910 flaps. Kill every hostagent of this instance dir except
+# the one in ha.pid; the VM is an XPC service of the hostagent and ends with it.
+# Never fatal, silent when there is none.
+kill_stale_vms() {
+  local pidfile="$LIMA_HOME/$VM_NAME/ha.pid" keep pids n
+  keep="$(tr -d '[:space:]' <"$pidfile" 2>/dev/null || true)"
+  stale_vm_pids() {
+    ps -axwwo pid=,command= 2>/dev/null | awk -v f="--pidfile $pidfile " -v keep="$keep" \
+      'index($0, "limactl hostagent") && index($0, f) && $1 != keep {print $1}' || true
+  }
+  pids="$(stale_vm_pids)"
+  [[ -n "$pids" ]] || return 0
+  warn "stopping leftover '$VM_NAME' VMs that Lima no longer tracks (hostagent pid: $(echo $pids))"
+  # shellcheck disable=SC2086
+  kill $pids 2>/dev/null || true
+  for n in 1 2 3 4 5 6 7 8 9 10; do
+    pids="$(stale_vm_pids)"
+    [[ -n "$pids" ]] || break
+    sleep 1
+  done
+  if [[ -n "$pids" ]]; then
+    # shellcheck disable=SC2086
+    kill -9 $pids 2>/dev/null || true
+  fi
+  ok "leftover VMs stopped"
 }
 
 run_guest() {
@@ -498,7 +569,10 @@ ensure_ollama() {
     OLLAMA_TARBALL="${OLLAMA_TARBALL:+$MOUNT_DIR/$OLLAMA_TARBALL}" \
     <<'GUEST'
 have="$(command -v ollama >/dev/null 2>&1 && ollama --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
-if [ -n "$have" ] && { [ -z "$OLLAMA_VERSION" ] || [ "$have" = "$OLLAMA_VERSION" ]; }; then
+# "Installed" means the whole install, not just a bin/ollama that reports its
+# version: the unit is the last file written, by this script and by upstream's
+# install.sh alike, so without it a previous install did not finish (issue #285).
+if [ -n "$have" ] && [ -f /etc/systemd/system/ollama.service ] && { [ -z "$OLLAMA_VERSION" ] || [ "$have" = "$OLLAMA_VERSION" ]; }; then
   echo "ollama already installed (${have})"
 elif [ -n "$OLLAMA_TARBALL" ] && [ -s "$OLLAMA_TARBALL" ]; then
   echo "installing ollama ${OLLAMA_VERSION} from the host cache"
@@ -506,12 +580,34 @@ elif [ -n "$OLLAMA_TARBALL" ] && [ -s "$OLLAMA_TARBALL" ]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq && apt-get install -y -qq zstd
   }
+  # Extract into a staging dir on the same filesystem and move into place only
+  # once the whole archive is out. Reading the tarball off the mount fails
+  # transiently on WSL (drvfs: "zstd: error 37 : Read error"), and extracting
+  # straight into /usr/local then left a bin/ollama without its lib/ollama,
+  # which the version check above accepted on the next start. So: retried, and
+  # a failed attempt leaves /usr/local exactly as it was.
+  attempt=1
+  while :; do
+    staging="$(mktemp -d /usr/local/.ollama-XXXXXX)"
+    if zstd -d -c "$OLLAMA_TARBALL" | tar -xf - -C "$staging" && [ -x "$staging/bin/ollama" ]; then
+      break
+    fi
+    rm -rf "$staging"
+    if [ "$attempt" -ge 3 ]; then
+      echo "could not extract $OLLAMA_TARBALL after $attempt attempts" >&2
+      exit 1
+    fi
+    echo "extracting the ollama tarball failed (attempt $attempt of 3), retrying in 5s" >&2
+    attempt=$((attempt + 1))
+    sleep 5
+  done
   # Same layout upstream installs: bin/ollama + lib/ollama/* under /usr/local,
   # with the stale lib/ollama removed first so an upgrade cannot mix versions.
+  install -o0 -g0 -m755 -d /usr/local/bin /usr/local/lib
   rm -rf /usr/local/lib/ollama
-  install -o0 -g0 -m755 -d /usr/local/bin /usr/local/lib/ollama
-  zstd -d -c "$OLLAMA_TARBALL" | tar -xf - -C /usr/local
-  [ -x /usr/local/bin/ollama ] || { echo "ollama tarball did not contain bin/ollama" >&2; exit 1; }
+  if [ -d "$staging/lib/ollama" ]; then mv "$staging/lib/ollama" /usr/local/lib/ollama; fi
+  mv -f "$staging/bin/ollama" /usr/local/bin/ollama
+  rm -rf "$staging"
 
   # The service account and unit upstream's install.sh would have created.
   id ollama >/dev/null 2>&1 || useradd -r -s /bin/false -U -m -d /usr/share/ollama ollama
@@ -781,9 +877,48 @@ wait_for_openwhisk() {
 TRIES=150      # x4s = 10 minutes per stage
 DELAY=4
 
+# Stale CNI host-port rules (issue #294). The package's preloaded cluster was
+# built with another node IP: k3s's first start brings up the svclb pods
+# (hostPorts 80/443 for traefik, 8080 for apihost-proxy) and the CNI portmap
+# plugin writes their CNI-HOSTPORT-DNAT rules; then k3s notices the node IP
+# changed and exits on purpose so systemd restarts it, skipping the CNI
+# teardown. The restarted k3s appends the new pods' rules BEHIND the stale
+# ones, and iptables takes the first match: :80 goes to a dead pod IP for good
+# and stage 1 below never passes. Drop every rule whose sandbox (the id in the
+# portmap comment) is gone — never by IP, a live pod may reuse an old one.
+# Idempotent and never fatal: the probes still say what is wrong.
+prune_stale_hostports() {
+  local live rules line id chain ports target
+  live="$(sudo -n k3s crictl pods -q 2>/dev/null || true)"
+  [ -n "$live" ] || return 0
+  rules="$(sudo -n iptables -t nat -S CNI-HOSTPORT-DNAT 2>/dev/null | grep '^-A' || true)"
+  [ -n "$rules" ] || return 0
+  while IFS= read -r line; do
+    id="$(printf '%s\n' "$line" | sed -n 's/.*id: \\"\([0-9a-f]*\)\\".*/\1/p')"
+    chain="${line##* }"
+    [ -n "$id" ] && [ -n "$chain" ] || continue
+    grep -qx "$id" <<<"$live" && continue
+    ports="$(printf '%s\n' "$line" | grep -o 'dports [0-9,]*' || true)"
+    target="$(sudo -n iptables -t nat -S "$chain" 2>/dev/null | grep -o 'to-destination [0-9.:]*' | head -1 || true)"
+    # The rule spec is re-parsed by the shell to undo the quoting of -S.
+    if eval "sudo -n iptables -t nat -D CNI-HOSTPORT-DNAT ${line#-A CNI-HOSTPORT-DNAT }" 2>/dev/null; then
+      sudo -n iptables -t nat -F "$chain" 2>/dev/null || true
+      sudo -n iptables -t nat -X "$chain" 2>/dev/null || true
+      echo "stale host-port rule for ${ports#dports } -> ${target#to-destination } removed (sandbox ${id:0:12} is gone)"
+    else
+      echo "could not remove stale host-port rule in $chain: $line" >&2
+    fi
+  done <<<"$rules"
+}
+
 up=0
+failed=0
+prune_stale_hostports
 for _ in $(seq 1 $TRIES); do
   if curl -fsS -m 5 -o /dev/null http://miniops.me; then up=1; break; fi
+  # k3s may still have been in its node-IP restart when we pruned: look again.
+  failed=$((failed + 1))
+  [ $((failed % 10)) -ne 0 ] || prune_stale_hostports
   sleep $DELAY
 done
 [ "$up" = 1 ] || { echo "http://miniops.me never answered" >&2; exit 1; }
@@ -1087,6 +1222,7 @@ finish() {
   echo "  stop:         ./start.sh -s   (keep the VM; restart with ./start.sh)"
   echo "  destroy:      ./start.sh -k"
 
+  ensure_mcp
   if [[ "$OPEN_VSCODE" == 1 ]]; then wait_for_ssh_ready; open_vscode; fi
   if [[ "$RUN_APP" == 1 ]]; then run_in_vm; fi
 }
@@ -1159,11 +1295,18 @@ finish_native() {
   # run_in_vm — setup.sh has just run above, so the toolchain is in place. This
   # stays in the foreground: run.sh owns kubefwd and `air`, so Ctrl-C here is how
   # you stop the dev server. `./start.sh -n` (or -v) stops before this point.
+  ensure_mcp
   if [[ "$RUN_APP" == 1 ]]; then
     restore_tty
     echo "--- Running ./run.sh as $(id -un) ---"
     echo "Press Control-C to stop. Use ./start.sh to start again."
-    bash ./run.sh
+    local rc=0
+    mcp_up
+    browser_up
+    TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh || rc=$?
+    browser_down
+    mcp_down
+    return "$rc"
   else
     echo "  next:         ./run.sh"
   fi
@@ -1642,6 +1785,7 @@ if [[ "${1:-}" == "-s" ]]; then
   else
     warn "VM '$VM_NAME' does not exist — nothing to do"
   fi
+  kill_stale_vms
   exit 0
 fi
 
@@ -1684,6 +1828,77 @@ open_vscode() {
   ok "VS Code opening — first connect installs the remote server, give it a moment"
 }
 
+# Build trumcp and register it in every agent found on this host (Claude Code,
+# Claude Desktop, Codex), pointing at the dev server (:8910). trumcp runs on the
+# host, next to the agents, but is always COMPILED in the VM (util/trumcp-build.sh)
+# so the host needs no Go; native Linux has no VM and builds here. Idempotent, so
+# it runs on every start. Never fatal: a failure is a warning. start.ps1 sets
+# TRUSTANT_SKIP_MCP=1 because on Windows the agents live on the Windows side and
+# it registers them itself. See spec/22-mcpserver.md.
+#
+# When run.sh follows (RUN_APP=1, issue #281) this only builds and installs:
+# the registration waits for the server (mcp_up, next to run.sh) and is removed
+# when run.sh ends (mcp_down). With -n/-v nothing owns that lifetime, so the
+# registration is done here and stays until ./start.sh -c.
+MCP_BIN=""
+MCP_FLAGS=()
+MCP_NAMES=""
+MCP_UP_PID=""
+BROWSER_UP_PID=""
+MCP_FROM_START=0
+ensure_mcp() {
+  [[ "${TRUSTANT_SKIP_MCP:-}" == 1 ]] && return 0
+  local flags=() names=() desktop_dir
+  if $NATIVE_LINUX; then desktop_dir="${XDG_CONFIG_HOME:-$HOME/.config}/Claude"
+  else desktop_dir="$HOME/Library/Application Support/Claude"; fi
+  if command -v claude >/dev/null 2>&1; then flags+=(-c); names+=("Claude Code"); fi
+  if [[ -d "$desktop_dir" || -d /Applications/Claude.app ]]; then flags+=(-d); names+=("Claude Desktop"); fi
+  if command -v codex >/dev/null 2>&1 || [[ -d "${CODEX_HOME:-$HOME/.codex}" ]]; then flags+=(-x); names+=("Codex"); fi
+  if [[ ${#flags[@]} -eq 0 ]]; then
+    warn "no agent found (Claude Code, Claude Desktop, Codex): MCP server not registered"
+    return 0
+  fi
+
+  local goos=linux goarch out bin="$HOME/.local/bin/trumcp"
+  $NATIVE_LINUX || goos=darwin
+  case "$(uname -m)" in
+    arm64|aarch64) goarch=arm64 ;;
+    *) goarch=amd64 ;;
+  esac
+  echo "--- Building trumcp ($goos/$goarch) in the VM ---"
+  if $NATIVE_LINUX; then
+    out="$(bash ./util/trumcp-build.sh "$goos" "$goarch")" || { warn "trumcp build failed: MCP server not registered"; return 0; }
+  else
+    out="$(limactl shell --workdir "$MOUNT_DIR" "$VM_NAME" bash ./util/trumcp-build.sh "$goos" "$goarch")" \
+      || { restore_tty; warn "trumcp build failed in the VM: MCP server not registered"; return 0; }
+    restore_tty
+  fi
+  out="$(echo "$out" | tail -n1 | tr -d '\r')"
+  mkdir -p "$(dirname "$bin")"
+  cp "$out" "$bin.tmp" && chmod +x "$bin.tmp" && mv -f "$bin.tmp" "$bin" \
+    || { warn "could not install $bin: MCP server not registered"; return 0; }
+
+  if [[ "$RUN_APP" == 1 ]]; then
+    MCP_BIN="$bin"
+    MCP_FLAGS=("${flags[@]}")
+    MCP_NAMES="$(printf '%s, ' "${names[@]}")"; MCP_NAMES="${MCP_NAMES%, }"
+    return 0
+  fi
+
+  local i done_names=()
+  for i in "${!flags[@]}"; do
+    if "$bin" "${flags[$i]}" --port 8910; then done_names+=("${names[$i]}")
+    else warn "${names[$i]}: MCP server registration failed"; fi
+  done
+  if [[ ${#done_names[@]} -gt 0 ]]; then
+    local list
+    list="$(printf '%s, ' "${done_names[@]}")"; list="${list%, }"
+    ok "MCP server \"trustant\" registered in: $list"
+    echo "  restart ${list//, / \/ } to see it, then start by asking to list the MCP apps"
+    echo "  (to remove it: ./start.sh -c)"
+  fi
+}
+
 # Runs ./run.sh inside the VM, in the mounted repo dir, as the mirrored user.
 # This is the default finish and it stays in the foreground: run.sh owns kubefwd
 # and `air`, so Ctrl-C here is how you stop the dev server.
@@ -1692,9 +1907,86 @@ run_in_vm() {
   echo "--- Running ./run.sh in the VM as $HOST_USER ---"
   echo "Press Control-C to stop. Use ./start.sh to start again."
   local rc=0
-  limactl shell --workdir "$MOUNT_DIR" "$VM_NAME" bash ./run.sh || rc=$?
+  mcp_up
+  browser_up
+  limactl shell --workdir "$MOUNT_DIR" "$VM_NAME" \
+    env TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh || rc=$?
   restore_tty
+  browser_down
+  mcp_down
   return "$rc"
+}
+
+# Starts `trumcp --up` in the background, on the host, right before run.sh takes
+# the foreground: it waits for the server, checks the MCP entry point and the
+# current app, registers the agents and prints the closing lines — which is why
+# run.sh is then told (TRUSTANT_FROM_START=1) to print the URL only.
+mcp_up() {
+  [[ -n "$MCP_BIN" ]] || return 0
+  "$MCP_BIN" --up "${MCP_FLAGS[@]}" --port 8910 &
+  MCP_UP_PID=$!
+  MCP_FROM_START=1
+  # A Ctrl-C that reaches this shell (native Linux) must deregister too.
+  trap 'restore_tty; mcp_down; exit 130' INT TERM
+}
+
+# Opens the browser on Trustant once it answers on :8910 (issue #298) AND the
+# MCP installation is over (issue #300): a background waiter on the host, next
+# to run.sh, first waits for `trumcp --up` (mcp_up, called just before) to end
+# - it has then initialized the current app and registered the agents - and
+# then polls the URL run.sh prints (current.ip, else 127.0.0.1). Without
+# trumcp it only polls. macOS uses `open`; Linux uses `xdg-open` only
+# when there is a display, so a headless server is left alone.
+# TRUSTANT_NO_BROWSER=1 skips it.
+browser_up() {
+  [[ "${TRUSTANT_NO_BROWSER:-}" != 1 ]] || return 0
+  local opener="" ip url
+  if [[ "$(uname -s)" == Darwin ]]; then
+    opener=open
+  elif command -v xdg-open >/dev/null 2>&1 && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+    opener=xdg-open
+  fi
+  [[ -n "$opener" ]] || return 0
+  ip="$(tr -d '[:space:]' <"$SUPPORT_DIR/current.ip" 2>/dev/null || true)"
+  url="http://trustant.${ip:-127.0.0.1}.nip.io:8910/"
+  local mcp_pid="$MCP_UP_PID"
+  (
+    # Not `wait`: trumcp --up is a sibling of this subshell, not its child.
+    if [[ -n "$mcp_pid" ]]; then
+      while kill -0 "$mcp_pid" 2>/dev/null; do sleep 1; done
+    fi
+    for _ in $(seq 1 300); do
+      if curl -s -o /dev/null -m 3 "$url"; then
+        "$opener" "$url" >/dev/null 2>&1 || true
+        exit 0
+      fi
+      sleep 2
+    done
+  ) </dev/null &
+  BROWSER_UP_PID=$!
+  # A Ctrl-C that reaches this shell (native Linux) must stop the waiter too.
+  trap 'restore_tty; browser_down; mcp_down; exit 130' INT TERM
+}
+
+# run.sh is over (Ctrl-C included): stop a waiter that never saw the server.
+browser_down() {
+  [[ -n "$BROWSER_UP_PID" ]] || return 0
+  kill "$BROWSER_UP_PID" 2>/dev/null || true
+  wait "$BROWSER_UP_PID" 2>/dev/null || true
+  BROWSER_UP_PID=""
+}
+
+# The other half: run.sh is over (Ctrl-C included), so the server the agents
+# were pointed at is gone. Stops a `trumcp --up` still waiting and deregisters.
+# The removal is announced only when --up had registered (it exited 0).
+mcp_down() {
+  [[ -n "$MCP_UP_PID" ]] || return 0
+  local pid="$MCP_UP_PID" rc=0
+  MCP_UP_PID=""
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || rc=$?
+  "$MCP_BIN" --clean "${MCP_FLAGS[@]}" >/dev/null 2>&1 || true
+  if [[ "$rc" == 0 ]]; then ok "MCP server removed from $MCP_NAMES"; fi
 }
 
 # --- teardown: ./start.sh -k -----------------------------------------------
@@ -1707,6 +1999,7 @@ if [[ "${1:-}" == "-k" ]]; then
   else
     warn "VM '$VM_NAME' does not exist — nothing to do"
   fi
+  kill_stale_vms
   exit 0
 fi
 
@@ -1737,6 +2030,7 @@ if $NATIVE_LINUX; then
 fi
 
 ensure_source_submodules
+kill_stale_vms
 
 # If the VM already exists, don't re-provision. Start it when needed, refresh
 # support files, wait for SSH readiness, then open VS Code. Use ./start.sh -k
@@ -1752,6 +2046,7 @@ if limactl list --quiet 2>/dev/null | grep -qx "$VM_NAME"; then
   refresh_support_files
   wait_for_ssh_ready
   # Existing VM flow intentionally skips setup/provisioning.
+  ensure_mcp
   if [[ "$OPEN_VSCODE" == 1 ]]; then open_vscode; fi
   if [[ "$RUN_APP" == 1 ]]; then run_in_vm; fi
   exit 0

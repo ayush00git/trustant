@@ -39,8 +39,10 @@ func TestSetupInstallsCheckedOutOpenServerlessMCP(t *testing.T) {
 	if !strings.Contains(setup, `secret-unbind`) {
 		t.Fatal("setup.sh must verify a Trustant-only MCP registration")
 	}
-	if !strings.Contains(setup, `mongodb-mcp-server@1.9.0`) {
-		t.Fatal("setup.sh must install the MongoDB MCP version compatible with the pinned parser")
+	// Issue #230: Trustant never uses MongoDB; setup only uninstalls leftovers.
+	if strings.Contains(setup, `mongodb-mcp-server@`) ||
+		strings.Contains(setup, `"$OPENSERVERLESS_MCP_PACKAGE" mongodb-mcp-server`) {
+		t.Fatal("setup.sh must not install the MongoDB MCP server")
 	}
 	// WHY: the browser MCP and its Playwright/Chromium runtime were removed.
 	// The e2e harness keeps its own @playwright/test dependency, which lives in
@@ -392,6 +394,34 @@ func TestStartInitializesRuntimeSourcesOnHost(t *testing.T) {
 	}
 }
 
+// Issue #285: a transient read error off the mount (drvfs on WSL) aborted the
+// ollama extraction half-way, leaving a bin/ollama that reported its version
+// without lib/ollama or the unit, and the next start accepted it as installed.
+// The extraction must be staged and retried, and "installed" must mean the unit
+// exists too.
+func TestStartStagesAndRetriesOllamaExtraction(t *testing.T) {
+	content, err := os.ReadFile("../start.sh")
+	if err != nil {
+		t.Fatalf("read start.sh: %s", err)
+	}
+	start := string(content)
+	for _, required := range []string{
+		`staging="$(mktemp -d /usr/local/.ollama-XXXXXX)"`,
+		`tar -xf - -C "$staging"`,
+		`[ -x "$staging/bin/ollama" ]`,
+		`mv -f "$staging/bin/ollama" /usr/local/bin/ollama`,
+		`[ -f /etc/systemd/system/ollama.service ] &&`,
+		`attempt=$((attempt + 1))`,
+	} {
+		if !strings.Contains(start, required) {
+			t.Fatalf("start.sh is missing ollama staging fragment %q", required)
+		}
+	}
+	if strings.Contains(start, `tar -xf - -C /usr/local`) {
+		t.Fatal("start.sh must not extract the ollama tarball straight into /usr/local")
+	}
+}
+
 // WHY: ssh.sh is the user-facing wrapper — it takes no command and always ends
 // in `exec bash`. start.sh once probed reachability with `./util/ssh.sh true`, whose
 // argument was ignored, so the probe opened an interactive shell and blocked the
@@ -571,7 +601,10 @@ func TestRunOwnsOneNamespaceWideKubefwd(t *testing.T) {
 		`KUBEFWD_PID_FILE=`,
 		`printf "%s\n" "$$"`,
 		`exec "$@"`,
-		`sudo -n kill -INT "$KUBEFWD_PID"`,
+		`kill_kubefwd "$KUBEFWD_PID"`,
+		`printf '%s\n' "$KUBEFWD_PID" >"$KUBEFWD_SAVED_PID"`,
+		`cp /etc/hosts "$KUBEFWD_SAVED_HOSTS"`,
+		`trap 'exit 130' INT TERM HUP`,
 		`wait "$KUBEFWD_SUDO_PID"`,
 		`tail -n 80 "$KUBEFWD_LOG"`,
 	} {
@@ -599,14 +632,20 @@ func TestRunOwnsOneNamespaceWideKubefwd(t *testing.T) {
 	} else if spawn := strings.Index(run, "kubefwd svc"); call > spawn {
 		t.Fatal("run.sh must reap leftover kubefwd processes before starting its own")
 	}
-	// SIGKILL skips kubefwd's /etc/hosts restoration, leaving stale entries that
-	// break name resolution for every later run.
-	reaper := run[strings.Index(run, "reap_stale_kubefwd() {"):]
-	reaper = reaper[:strings.Index(reaper, "\n}\n")]
-	for _, forbidden := range []string{"kill -9", "SIGKILL", "-KILL"} {
-		if strings.Contains(reaper, forbidden) {
-			t.Fatalf("reap_stale_kubefwd must not use %s; SIGINT is what lets kubefwd restore /etc/hosts", forbidden)
-		}
+	// SIGKILL skips kubefwd's /etc/hosts restoration, so it is the last resort:
+	// only kill_kubefwd may send it, after SIGINT, and whoever calls it must
+	// restore /etc/hosts when it had to (issue #281).
+	killer := run[strings.Index(run, "kill_kubefwd() {"):]
+	killer = killer[:strings.Index(killer, "\n}\n")]
+	sigint, sigkill := strings.Index(killer, `kill -INT "$pid"`), strings.Index(killer, `kill -KILL "$pid"`)
+	if sigint < 0 || sigkill < sigint || !strings.Contains(killer, "KUBEFWD_KILLED=1") {
+		t.Fatal("kill_kubefwd must send SIGINT, then SIGKILL, and record the forced kill")
+	}
+	if strings.Count(run, "kill -KILL") != 1 || strings.Contains(run, "kill -9 \"") {
+		t.Fatal("only kill_kubefwd may SIGKILL kubefwd")
+	}
+	if strings.Count(run, `KUBEFWD_KILLED" == 1 ]]; then restore_hosts; fi`) != 2 {
+		t.Fatal("the cleanup trap and reap_stale_kubefwd must both restore /etc/hosts after a forced kill")
 	}
 }
 
@@ -619,7 +658,7 @@ func TestRunOwnsOneNamespaceWideKubefwd(t *testing.T) {
 func TestDocumentedEntrypointsAreExecutableInGit(t *testing.T) {
 	for _, name := range []string{
 		"run.sh", "util/screenshot.sh", "start.sh", "setup.sh",
-		"util/build.sh", "util/hotfix.sh", "util/publish.sh", "util/ssh.sh", "util/mcptest.sh",
+		"util/build.sh", "util/hotfix.sh", "util/publish.sh", "util/ssh.sh", "util/mcptest.sh", "util/trumcp-build.sh",
 	} {
 		out, err := exec.Command("git", "ls-files", "-s", "--", "../"+name).Output()
 		if err != nil {

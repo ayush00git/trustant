@@ -2,7 +2,7 @@
 
 An external agent (Claude Code, Claude Desktop, Codex) builds **one OpenServerless app at a time, the current app**, through an MCP server in Trustant. The user chooses it, or creates it from a starter or a template, in an MCP App view (§3a), and publishes it from another view (§7a). The agent is the coding assistant, so Trustant starts **no TruACP, no Pi and no Vite dev server** for it. It writes files. Every function it writes is deployed on its own. The frontend is bundled into one HTML page and shown inside the agent as an **MCP App**, with `fetch` turned into tool calls.
 
-Issues #266 and #268. Code: `main/mcpapps.go` (current app, app list view), `main/mcppublish.go` (publish view), `main/mcpview-*.html` + `mcpview-bridge.js`, `main/mcpserver.go` (endpoint, token, file and lifecycle tools, resources), `main/mcpinit.go`, `main/mcpdeploy.go`, `main/mcpapp.go` (+ `mcpapp-shim.js`, `mcpapp-vite.config.mjs`), `main/mcpproxy*.go`, `cmd/trumcp/`, `util/mcptest.sh`.
+Issues #266, #268 and #283. Code: `main/mcpapps.go` (current app, app list view), `main/mcppush.go` (delete and Git Push from that view), `main/mcppublish.go` (publish view), `main/mcpview-*.html` + `mcpview-bridge.js`, `main/mcpserver.go` (endpoint, token, file and lifecycle tools, resources), `main/mcpinit.go`, `main/mcpdeploy.go`, `main/mcpapp.go` (+ `mcpapp-shim.js`, `mcpapp-vite.config.mjs`), `main/mcpproxy*.go`, `cmd/trumcp/`, `util/trumcp-build.sh`, `start.sh` (`ensure_mcp`), `start.ps1` (`Register-Mcp`), `util/mcptest.sh`. Issue #277 replaced `mcp.sh` with the start-time registration.
 
 ## 1. Transport and token
 
@@ -20,12 +20,12 @@ Issues #266 and #268. Code: `main/mcpapps.go` (current app, app list view), `mai
 
 The agents launch it over stdio on the host. It is pure Go (darwin, linux, windows), and its only direct dependency is `go-sdk`, at the version pinned in `main/go.mod` (a test checks this).
 
-`trumcp [--port N] [-c|--claude-code] [-d|--claude-desktop] [-x|--codex] [--all] [--clean]`
+`trumcp [--port N] [-c|--claude-code] [-d|--claude-desktop] [-x|--codex] [--all] [--clean] [--up]`
 
 - **Port and logging.** `--port` defaults to 80 (production); development uses 8910. stdout carries the protocol only; logs go to stderr. Started from a terminal, it prints its usage.
 - **Finding Trustant.**
   - Support directory: `~/Library/Application Support/Trustant` (macOS), `${XDG_CONFIG_HOME:-~/.config}/trustant` (Linux/WSL), `%APPDATA%\Trustant` (Windows).
-  - `current.ip` is re-read on every connection. On Windows a missing file means `127.0.0.1`.
+  - `current.ip` is re-read on every connection. On Windows a missing file means `localhost` (the name, not `127.0.0.1`: the dev server inside WSL listens on the IPv6 wildcard, so `wslrelay.exe` exposes it on Windows at `[::1]:8910` only, and dialing the name tries both `::1` and `127.0.0.1`).
   - `trumcp` dials `<ip>:<port>` with `Host: trustant.miniops.me`.
   - Each failure gives its own error, saying what to do: no IP file, VM unreachable, nothing listening on the port (suggests the other port), not the Trustant MCP API, token refused.
 - **Token.**
@@ -44,13 +44,29 @@ The agents launch it over stdio on the host. It is pure Go (darwin, linux, windo
 - **`trustant_status`**: a local tool reporting availability, the error if any, the VM address, the URL and the init state.
 - **Registration** works without a running VM. It stores the absolute path of the binary, plus `--port` when it is not 80.
   - Claude Code: `claude mcp add --scope user`.
-  - Claude Desktop: `mcpServers.trustant` in its config, with a `.bak` backup; invalid JSON is left untouched.
+  - Claude Desktop: `mcpServers.trustant` in its config, with a `.bak` backup; invalid JSON is left untouched. The config is `claude_desktop_config.json` in `~/Library/Application Support/Claude` (macOS), `$XDG_CONFIG_HOME/Claude` (Linux) or, on Windows, `%APPDATA%\Claude` for the classic installer and `%LOCALAPPDATA%\Claude-Data\<package family name, lower case>` for the **Microsoft Store (MSIX) build**, whose package is `%LOCALAPPDATA%\Packages\Claude_<id>` (issue #292): the classic file wins when it exists, otherwise an installed Store package (or its `Claude-Data` folder) names the file, created on registration and merged into (its preferences are kept).
   - Codex: a marked block in `config.toml`, with a `.bak` backup.
   - `--clean` removes the entry.
+- **`--up`** (issue #281, `up.go`), run by `start.sh` / `start.ps1` in the background next to `run.sh`. With the agent flags it:
+  1. waits up to 5 minutes for Trustant to answer and hold the token; silent for 90 seconds, then it says once what it is waiting for;
+  2. prints `Checking the MCP server...`, sends `POST /api/v1/init` and polls it until `ready` (10 minutes), printing each new state; so the current app is the last one used, or `mcpapp`, created and selected when missing (§3);
+  3. connects to `/mcp`, waits up to 60 s for every proxied MCP server in `app_status` to be `ok`, and checks that the core tools (`app_status`, `app_save`, `files_list`, `files_read`, `files_write`) are listed; prints `✓ MCP server ready: app "<name>", <N> tools, MCP servers: …`;
+  4. for each agent prints `<Agent> found - adding MCP server` and registers it (a failure is a warning);
+  5. prints `Please ask your agent to list Trustant apps`, `MCP server for <agents> are available`, `Interrupt with ^C`, `Restart with ./start.sh` (`.\start.ps1` on Windows).
+  - Once Trustant has answered, a connection error is not final (issue #290): the init poll is repeated every second until the errors have lasted 30 s, and step 3 is run again on a transport error (connect, `app_status`, tool list) within 30 s. A bad HTTP status, a failed init, MCP servers not `ok` and missing tools still fail at once.
+  - A failed check prints `✗ MCP server check failed: <why>` and `MCP server not registered`, then the last two lines, and registers nothing. Exit code 0 only when at least one agent was registered; 130 when interrupted.
+  - Lines end in `\r\n`: on macOS the terminal is in raw mode while `limactl shell` runs `run.sh`.
+- **Installed by `start.sh` / `start.ps1`** (issues #277 and #281; there is no `mcp.sh`). Just before the final step (`run.sh`, VS Code, or none with `-n`), on every start:
+  - **Detect** the agents on the host, where they run: Claude Code (`claude` on PATH), Claude Desktop (macOS `/Applications/Claude.app` or `~/Library/Application Support/Claude`; Linux `$XDG_CONFIG_HOME/Claude`; Windows `%APPDATA%\Claude` or `%LOCALAPPDATA%\AnthropicClaude`, or the Store build's `%LOCALAPPDATA%\Packages\Claude_*` or `%LOCALAPPDATA%\Claude-Data\claude_*`), Codex (`codex` on PATH or `$CODEX_HOME`/`~/.codex`). None found: a warning, nothing registered.
+  - **Build in the VM, never with a host Go.** `util/trumcp-build.sh GOOS GOARCH` runs inside the Lima VM (`GOOS=darwin`) or the WSL distro (`GOOS=windows`), loads the toolchain `setup.sh` installed, and writes `dist/trumcp-<goos>-<goarch>[.exe]` on the shared mount (`CGO_ENABLED=0`). Native Linux has no VM and runs it directly. The host copies it to `~/.local/bin/trumcp` (Windows: `%USERPROFILE%\.local\bin\trumcp.exe`) over the running one: `cp .tmp && mv -f` on Unix; on Windows, where a running exe can be renamed but not overwritten, the current binary is renamed to `trumcp.exe.old` first and the `.old*` copies are swept on the next start (issue #296, [start.md](start.md)).
+  - **Default start (run.sh follows): register after the server is up, remove at shutdown.** Nothing is registered yet. `trumcp --up <flags> --port 8910` is started in the background on the host (`mcp_up`; `Start-Process` in `start.ps1`) and `run.sh` in the foreground with `TRUSTANT_FROM_START=1`, so `run.sh` prints the URL and `--up` the rest. When `run.sh` ends, Ctrl-C included (`mcp_down`, also on the `INT`/`TERM` trap; `finally` in `start.ps1`), a `--up` still running is killed, `trumcp --clean <flags>` deregisters, and `MCP server removed from <agents>` is printed when `--up` had registered (exit 0). A killed terminal leaves the registration; the next start registers again.
+  - **`-n` / `-v` (no run.sh): register at once and keep.** `trumcp -c|-d|-x --port 8910` for each detected agent, with no reachability check; then `MCP server "trustant" registered in: <agents>`, `restart <agents> to see it`, and how to remove it.
+  - **Remove**: `./start.sh -c` (`.\start.ps1 -c`) runs `trumcp --clean` (all agents) and deletes the binary.
+  - Every failure is a warning; start goes on.
+  - On Windows `start.ps1` runs `start.sh -n` with `TRUSTANT_SKIP_MCP=1` (the WSL agents are not the user's) and registers the Windows agents itself. trumcp there reaches the dev server on `localhost:8910` through WSL localhost forwarding (its default when `current.ip` is absent; the relay listens on `[::1]` only, so it must be the name).
 - **`util/mcptest.sh`** (host, `--port 8910`):
   - With no arguments it runs the pinned MCP Inspector on `go run .`.
-  - `-c`/`-d`/`-x` build `~/.local/bin/trumcp` and register it.
-  - `-u` unregisters it and `-k` stops a running test.
+  - `-k` stops a running test.
   - The pid is kept in `tmp/mcptest.pid`, and Ctrl-C stops the whole process tree.
 
 ## 3. Startup: `/api/v1/init` (`mcpinit.go`)
@@ -91,8 +107,8 @@ The UI lists the app like any other, and launching it there does the normal full
 |---|---|---|
 | `apps_list` | model, app | `_meta.ui.resourceUri = ui://trustant/apps.html`. `{apps: [{name, repo, current, production_url, invalid?}], current, note?}` from `GET /api/repo`; `invalid` marks a name `namePattern` rejects (an older version created `myapp`): the view disables its Use button and `app_select` refuses it with that reason |
 | `app_select {name}` | model, app | makes an existing app current; `{current, init}` (does not wait for init) |
-| `app_create {name, starter?, template?}` | model, app | validates the name (`^[a-zA-Z][a-zA-Z0-9]{5,19}$`, not taken), resolves `starter` (name or repo) to `{name, repo, templates}` or `template` (name, title or repo of a catalog application) to `{name, repo}` from the starter index, as the Add App dialog sends them; neither means `trustable-ai/trureact` with its templates; both is an error. `POST /api/repo` in process, then selects it. Returns `{created, repo, current, warning?, missing_env?, note?}` |
-| `apps_catalog` | app | `{starters, templates: [{group, applications}], ui_url, warning?}` from `/api/starters` |
+| `app_create {name, starter?, template?, repo?}` | model, app | validates the name (`^[a-zA-Z][a-zA-Z0-9]{5,19}$`, not taken), resolves `starter` (name or repo) to `{name, repo, templates}` or `template` (name, title or repo of a catalog application) to `{name, repo}` from the starter index, as the Add App dialog sends them; neither means `trustable-ai/trureact` with its templates; both is an error. `repo` (`org/repo`, exclusive with the other two) loads an application the user pushed to GitHub: `{name, repo}` with no templates, cloned as it is. `POST /api/repo` in process, then selects it. Returns `{created, repo, current, warning?, missing_env?, note?}` |
+| `apps_catalog` | app | `{starters, templates: [{group, applications}], ui_url, warning?}` from `/api/starters`. `trustable-ai/trureact` is **always the first starter**, so the form preselects it: moved to the front, or added when the index does not list it or cannot be loaded. `trustable-ai/truchat` is **not offered for now** (`mcpHiddenStarters`), and `app_create` refuses it: it streams its answers, which the MCP app view cannot show yet. The Trustant UI still offers it |
 | `ui://trustant/apps.html` | — | the view, with the bridge inlined and the same CSP `_meta` as the app view |
 
 The view (plain HTML/JS; `mcpview-bridge.js` does the `ui/*` handshake in inline mode, tool calls, `ui/message`, `ui/open-link` and size reports):
@@ -102,6 +118,36 @@ The view (plain HTML/JS; `mcpview-bridge.js` does the `ui/*` handshake in inline
 - the form follows `applist.html` ([1-applist.md](1-applist.md) "Adding an application"): the **New application** / **From a template** switch (hidden when the index has no applications), the starter radio list, the group tabs and application cards, the name with the same rule and messages, prefilled from the chosen starter or template and made unique;
 - "Lovable project repo" and "My Application Starter" are not offered: a link opens the Trustant UI for them;
 - after a create or a switch it sends `ui/message` to the agent ("I chose / created <name> … Continue working on it."). `missing_env` is shown and passed on: init fails naming the variables until they are set in the UI.
+
+**Hosts that cannot proxy view tool calls (issue #292).** The Claude Desktop **Code tab** mounts the views but refuses their `tools/call` before it reaches the server, with `-32603 IPC not available for MCP tool call` (anthropics/claude-code#106708: the server comes from Claude Code's config, which is how `trumcp -c` registers; the Chat and Cowork sessions, Codex and terminal Claude Code proxy the calls). The bridge recognizes that refusal (message matching `IPC not available`, or `-32601` on a `tools/call`), sets `TV.unsupported`, and rejects with an error carrying `unsupportedHost` and this text: *"Trustant's views do not work in the Claude Desktop Code tab: this host does not let a view call its MCP server. Open Trustant from a Chat or Cowork session of Claude Desktop, or use Claude Code in the terminal (the agent then works without these views)."* Further calls fail at once without asking the host. When the first call of a view (`apps_list`, `publish_state`) fails that way, `TV.notice()` hides everything else and shows the text alone with a **Details** link (`ui/open-link`) to the upstream issue. No `ui/message` is sent: that host likely refuses it too, and the view is what the user is looking at. The app view does the same with its banner (§6.4).
+
+## 3b. Delete and Git Push from the apps view (`mcppush.go`, issue #283)
+
+Every usable row of the apps view also has **Git Push** and **Delete**. All these tools are app-only: a delete is confirmed by the user in the view, and the GitHub token is typed there and never reaches the model.
+
+| Tool | Visible to | Does |
+|---|---|---|
+| `app_delete {name, next?}` | app | deletes the app **locally** (`DELETE /api/repo` in process: OpenWhisk user, bare repo, checkout, configuration); its GitHub repository and the published app are not touched. Returns `{deleted, current}` |
+| `push_state {name}` | app | `{name, repo, github: {available, authenticated, login}, job}`: `repo` is `apps.<name>.production.OPS_REPO` |
+| `github_token_set {token}` | app | `POST /api/github/token` ([github.md](github.md)); `{authenticated, login}`, or the sanitized error |
+| `app_push {name, repo, message?, create?}` | app | starts the `push` job (the publish job of §7a, polled with `publish_progress`): `POST /api/git/save {name, message}` when the app has a checkout (default message `Saved from MCP`; "nothing to save" is fine; a failure stops the job); with `create`, `POST /api/github/repos {repo}`, which creates the repository when it does not exist, **always private** ([github.md](github.md)); then `POST /api/publish/push {name, repo}`, which stores the repo; after a successful push the repository gets the topic `trustant` (a failure is a `warning:` line in the job output, the push stays done). An app never checked out is pushed as it is. No force push |
+
+| `github_repos` | app | `{available, authenticated, login, topic, repositories: [{name, visibility, default_branch}], warning?}`: of the 200 most recently updated repositories the connected account can see, **only those with the topic `trustant`**, i.e. the applications pushed with Trustant. To list a repository pushed before the topic existed, push it again or add the topic on GitHub |
+| `app_env_state {name}` | app | the variables the app declares in `.env.dist` and how each resolves (`GET /api/imports/<app>`, [19-import.md](19-import.md)): `{name, pending, variables: [{name, pattern, matches, source, suggested, pending, has_value}]}`. **No value is returned** |
+| `app_env_set {name, choices?, values?}` | app | `POST /api/imports/<app> {choices, values}`, as the launch popup does; for the current app init is then reset and started again. Returns the new state |
+
+**New application form.** Three modes: *New application* (starters, trureact first and preselected), *From a template* (when the catalog has any), and *My application*: load an application pushed to GitHub. That pane shows the GitHub account (or the token field of the Git Push panel, to log in), the account's Trustant applications to pick from (or a note on how a repository gets listed when there is none), and a free `org/repo` field for any other repository (a public one needs no login); Create calls `app_create {name, repo}`.
+
+**Required variables form.** When the app misses variables it cannot initialize (init fails naming them, §3). The view calls `app_env_state` for the current app when it loads, after **Use** and after a create, and when some are pending it shows them in a form: a pull-down of the matching shared variables (the suggested one preselected) for an import that matches the pool, a password field otherwise. *Save and initialize* calls `app_env_set`, which runs init again; *Later* closes the form, which comes back at the next load. The values are typed in the view only.
+
+**Delete: there is always an app.**
+
+- `app_delete` refuses when no other usable app (valid name) would remain; the view disables the button with "At least one application is required".
+- Deleting the **current** app needs `next`, another usable app: it is selected first (as `app_select`, so the old app's init, deploy login and MCP servers leave the checkout), then the delete runs. The view shows a required "use next" choice and keeps Delete disabled until one is picked.
+- It is refused while a publish or push job runs.
+- A delete from the web UI still falls back to `mcpapp` (§3).
+
+**Git Push panel.** Repository (`org/repo`, prefilled, required), with an unticked "Create the repository on GitHub if it does not exist. It is always created private." checkbox; the GitHub account ("Connected to GitHub as <login>"), or, when not logged in, a password field for a personal access token with the scopes it needs and a link to create one; Push logs in first when a token was typed, then starts the job and shows its message, output and error. After a delete or a push the view sends `ui/message` to the agent.
 
 ## 4. File tools
 
@@ -200,6 +246,7 @@ The shim is a classic script and does nothing outside an iframe.
 - **Live reload.** Every 2 s the shim calls `app_version`. On a new version it calls `app_bundle` and replaces the page with `document.open/write/close`.
   - `document.open` removes the page's listeners, so the new shim attaches them again (`__trustant.attach`).
   - If the reload fails, a banner tells the user to ask the agent to run `app_show`.
+  - A host that refuses `tools/call` (the Claude Desktop Code tab, `IPC not available for MCP tool call`, §3a) gets the banner *"This host cannot reach Trustant from the app view: open Trustant from a Chat or Cowork session of Claude Desktop, not the Code tab."* on the first refused `app_fetch` or `app_version`; the poll stops and every later call, `fetch` included, fails with that text.
 - **`app_fetch {method, path, headers, body}`** replaces the app's Vite proxy, with no Vite running.
   - `/api/my/...` goes to `OPS_HOST`, or `OPSDEV_HOST` when that is unset, both read from the workbench `.env`. Neither is normally there (`ops ide devel` exports them to Vite), so the default is what `ops ide login` computes for `OPSDEV_HOST`: `<scheme>://<OPS_USER or the app name>.<host of OPS_APIHOST>`, e.g. `http://mcpapp.miniops.me`. It does not depend on the global `~/.ops` state. The `Host` header is set to the target's own host (Vite's `changeOrigin`).
   - Any other path → 404 `not an API path`. The path must start with a single `/`. The path is cleaned first, so `/api/my/../x` is a 404 too.
@@ -209,7 +256,7 @@ The shim is a classic script and does nothing outside an iframe.
 
 ### 6.5 The app's own MCP servers (`mcpproxy*.go`)
 
-The servers listed in the private launch config (`~/.config/trustant/runtime/<app>/mcp.json`) are re-exposed: postgres, redis, milvus, mongodb, s3, openserverless and others.
+The servers listed in the private launch config (`~/.config/trustant/runtime/<app>/mcp.json`) are re-exposed: postgres, redis, milvus, s3, openserverless and others (never MongoDB, issue #230).
 
 - **Starting.** Trustant starts each one as an MCP client: over stdio in the workbench with the app's env, or over Streamable HTTP.
   - Each runs in its own process group, killed as a group; on Linux also with `Pdeathsig`.
@@ -252,8 +299,12 @@ The servers listed in the private launch config (`~/.config/trustant/runtime/<ap
 **The view** walks the gates of [6-publish.md](6-publish.md):
 
 1. **License.** Valid: shows subject, expiry and hosts. Missing or invalid: shows the reason and a field for `lic_…` → `license_set`.
-2. **Production target** (once the license is valid). Configured: shows apihost, user and URL, with **Change**. Otherwise, with a `license_host`: **Create App on <host>** → `publish_provision`. With no stored token, or on `needs_token`, it shows the applist token text ("Please add your provisioning Token for <host>. …") and a field, then retries with the token; `token_invalid` adds "The token was rejected by <host>." `exists` shows "The user <user> already exists on <host>. Publishing will override the existing app." Always available: apihost / user / password fields (the `needs_config` form).
+2. **Production target** (once the license is valid). Configured: shows apihost, user and URL, with **Change**, which opens the apihost / user / password fields and, with a `license_host`, also offers **Create App on <host>**. Not configured, with a `license_host`: **Create App on <host>** → `publish_provision`. With no stored token, or on `needs_token`, it shows the applist token text ("Please add your provisioning Token for <host>. …") and a field, then retries with the token; `token_invalid` adds "The token was rejected by <host>." `exists` shows "The user <user> already exists on <host>. Publishing will override the existing app." Always available: apihost / user / password fields (the `needs_config` form).
 3. **Publish** → `publish_run` (with the typed fields, if any): progress bar, stage message, output, then the message and production URL, and `ui/message` to the agent ("I published <app> to <url>"). A license error goes back to step 1; `needs_config` opens the fields; `pending_imports` says to publish once from the Trustant UI, which has the import popup.
+
+## 7b. Data browsers (`browse*.go`, `mcpview-{postgres,redis,milvus,bucket}.html`)
+
+Issue #286. Five model-visible view tools — `db_postgres`, `db_redis`, `db_milvus`, `bucket_web`, `bucket_data` — open `ui://trustant/{postgres,redis,milvus,web,data}.html`, browsers of the current app's services. Their data tools (`pg_*`, `redis_*`, `milvus_*`, `s3_*`) are app-only. The views reuse `mcpview-bridge.js` unchanged, and the same HTML is also a tab of the workbench Chat panel, where `app.html` is the MCP Apps host. Credentials come from the app's service snapshot, never from the model. See [23-browsers.md](23-browsers.md).
 
 ## 8. Instructions and resources
 
@@ -263,7 +314,8 @@ The servers listed in the private launch config (`~/.config/trustant/runtime/<ap
   - `packages/` holds the functions and `src/` the frontend;
   - writing a function deploys it, at its URL;
   - call `app_show` after frontend changes;
-  - `app_fetch` is the browser path and `action_invoke` the test path.
+  - `app_fetch` is the browser path and `action_invoke` the test path;
+  - `db_postgres`, `db_redis`, `db_milvus`, `bucket_web`, `bucket_data` show the app's data to the user.
 - **Resources:**
   - `trustant://instructions/openserverless`;
   - `trustant://instructions/contract`;

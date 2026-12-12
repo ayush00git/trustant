@@ -72,22 +72,24 @@ Linux server development uses local access to the Trustant k3s cluster with Dock
 
 Windows development is the Linux flow inside WSL2: `start.ps1` (PowerShell, at the repo root) creates a `trudev` distribution (from the `Ubuntu-24.04` image, via `wsl --install --name`, mirroring Lima's `VM_NAME`) with systemd, mirrors the Windows user into it with passwordless sudo, and runs `./start.sh` there over the `/mnt/<drive>` mount — the worktree stays on Windows, only the environment lives in WSL. `start.sh` stays Windows-unaware; it just takes its native-Linux path. This is why the repo ships a `.gitattributes` forcing `eol=lf`: bash cannot run a CRLF script. See [spec/start.md](spec/start.md).
 
-`start.sh` provisions a local dev VM (Lima, named `trudev`), mirrors the host user into it, and installs a **CPU-only ollama** plus a pinned `kubefwd` host binary in the VM. `setup.sh` then runs **inside that VM** (via `./util/ssh.sh ./setup.sh` or a login shell) as the mirrored guest user: it recreates the `image/Dockerfile` environment for the local user — ops, go (via `g`), air, uv, Node, TruACP/Pi/Codex (**never Claude Code**: it is proprietary, so TruACP installs it on demand into `$WORKSPACE_DIR/.trustant/agents/claude` after the user accepts Anthropic's terms — issue #12), and the MCP servers (openserverless, postgres, redis, milvus, mongodb, s3) into `~/.local/bin` — creates a proper in-VM `.env` if absent, extracts the kubeconfig from the **local** k3s (`sudo cat /etc/rancher/k3s/k3s.yaml`, no IP rewrite — `127.0.0.1` is correct in-VM), and checks `ops admin listuser` works against the apihost. `run.sh` is then run inside the VM and owns one namespace-wide `kubefwd` process excluding `trustant-svc`, so host-namespace CLIs and MCP servers can resolve the Service names written by `ops ide login`.
+`start.sh` provisions a local dev VM (Lima, named `trudev`), mirrors the host user into it, and installs a **CPU-only ollama** plus a pinned `kubefwd` host binary in the VM. `setup.sh` then runs **inside that VM** (via `./util/ssh.sh ./setup.sh` or a login shell) as the mirrored guest user: it recreates the `image/Dockerfile` environment for the local user — ops, go (via `g`), air, uv, Node, TruACP/Pi/Codex (**never Claude Code**: it is proprietary, so TruACP installs it on demand into `$WORKSPACE_DIR/.trustant/agents/claude` after the user accepts Anthropic's terms — issue #12), and the MCP servers (openserverless, postgres, redis, milvus, s3 — never MongoDB, issue #230) into `~/.local/bin` — creates a proper in-VM `.env` if absent, extracts the kubeconfig from the **local** k3s (`sudo cat /etc/rancher/k3s/k3s.yaml`, no IP rewrite — `127.0.0.1` is correct in-VM), and checks `ops admin listuser` works against the apihost. `run.sh` is then run inside the VM and owns one namespace-wide `kubefwd` process excluding `trustant-svc`, so host-namespace CLIs and MCP servers can resolve the Service names written by `ops ide login`.
 
 ## Common commands
 
 ```bash
-./install        # Polyglot bash/PowerShell installer (curl ... | bash, irm ... | iex): installs lima/git (mac, brew), git (apt), git (winget), asks for the full path of an existing target folder (default: cwd; refuses relative paths, a missing folder or an existing <target>/trustant), checks requirements (8 GB RAM, 4 CPUs, 50 GB free, miniops.me -> 127.0.0.1, free :80/:443 on Linux), clones with --recurse-submodules into <target>/trustant, copies a preloaded <target>/dist into trustant/dist, downloads the missing truserverless .deb (main/truserverless.txt) + ollama tarball (image/Dockerfile) there, then stops and tells the user to cd and run start.sh/start.ps1 — spec/install.md
+./install        # Polyglot bash/PowerShell installer (curl ... | bash, irm ... | iex): installs lima/git (mac, brew), git (apt), git (winget), asks for the full path of an existing target folder (default: cwd; refuses relative paths or a missing folder; an existing <target>/trustant is updated with git pull + submodule update and the closing message shown again), checks requirements (8 GB RAM, 4 CPUs, 50 GB free, miniops.me -> 127.0.0.1, free :80/:443 on Linux), clones with --recurse-submodules into <target>/trustant, copies a preloaded <target>/dist into trustant/dist, downloads the missing truserverless .deb (main/truserverless.txt) + ollama tarball (image/Dockerfile) there, then stops and tells the user to cd and run start.sh/start.ps1 — spec/install.md
+./uninstall.sh   # (Windows: .\uninstall.ps1) asks to type yes (-y skips), then start -k (VM; skipped on native Linux), start -c (MCP server), deletes trumcp and finally this whole folder, workspace/ and workbench/ included — spec/uninstall.md
 .\start.ps1      # WINDOWS ONLY (PowerShell): creates the WSL2 `trudev` distro (Ubuntu-24.04 image), mirrors the user with sudo, runs ./start.sh inside it over the /mnt mount, then ./run.sh; -v opens VS Code on the mount instead, -n neither; -Stop / -Destroy
-./start.sh       # Provision the dev VM (Lima `trudev`, kept in ./data/lima; the WSL distro is in .\data\wsl); downloads are cached in ./dist; -s stops it, -k destroys it (macOS host)
+./start.sh       # Provision the dev VM (Lima `trudev`, kept in ./data/lima; the WSL distro is in .\data\wsl); downloads are cached in ./dist; -s stops it, -k destroys it (macOS host), -c unregisters the MCP server from all agents and deletes trumcp, -h lists the options
 ./setup.sh       # Run INSIDE the VM: recreates the image env (ops/go/air/uv/node/TruACP/Pi + MCP), creates .env, wires local k3s kubeconfig
+# MCP (host): start.sh/start.ps1 build trumcp IN THE VM (util/trumcp-build.sh); once run.sh is up `trumcp --up` checks /mcp + the current app and registers it (--port 8910) in Claude Code/Desktop/Codex when found, and ^C removes it again (-n/-v: registered at once, kept) — spec/22-mcpserver.md
 ./run.sh         # Run INSIDE the VM ONLY (refuses to start unless /etc/os-release says ubuntu or debian 12+; from a Mac host use ./util/ssh.sh ./run.sh): kills ports 8910/5173/4096, checks local k3s, starts one bounded kubefwd, runs `air`, prints the Trustant URL
 ./util/screenshot.sh  # Run INSIDE the VM: interactive recorder — click the ● at the top right of the launched app to capture, then ENTER here to collect; SPACE refreshes, DEL removes the last frame, q quits; stages (never commits) <app>/screenshot.png (APNG, 1s/frame) so it ships with your own push, and copies it to ./screenshot.png to preview in the editor
 ./util/build.sh       # No args: help. --build [--no-deploy] full image + deploy, --buildx CI multiarch push, --tag tag only
 ./util/hotfix.sh      # Same modes; layers a rebuilt binary + start.sh/env/trustant.json on the existing image (minutes, not ~20 min)
 ./legal/deps.sh        # Regenerate DEPS, LICENSE, NOTICE from legal/deps.manual.txt + go.mod/lockfiles/pi.version/requirements.txt/prereq.yml; rerun on any dependency change
 ./util/publish.sh     # Pushes the latest git tag, watches CI, then may push oplugins-truinst only with explicit user authorization
-cd main && go test ./...    # Unit tests (after ./util/build.sh or ./run.sh has staged LICENSE/NOTICE into main/) (currently only configure_test.go)
+cd main && go test ./...    # Unit tests (after ./util/build.sh or ./run.sh has staged LICENSE/NOTICE into main/)
 cd main && go test -run TestGenerateProjectAssetsForTruACP  # Single test
 ```
 
@@ -115,7 +117,7 @@ cd main && go test -run TestGenerateProjectAssetsForTruACP  # Single test
 
 ## Repository layout
 
-The Go server and everything it builds from live under [main/](main/): every `*.go` file and test, `go.mod`, `web/`, the embedded files (`_build.txt`, `DEPS`, `master_key_pub`, the embedded `*.md`/`*.sh`/`*.tmpl`), `trustant.json`, `version.txt`, `.air.toml`, `.env`/`.env.dist`, `react-mcp/` and all the submodules. The repo root keeps the scripts (`install`, `start.sh`, `setup.sh`, `run.sh`, …), `util/` (developer helpers: `ssh.sh`, `screenshot.sh`, `vscode.sh`, `update-tree.sh`, `sync-branch.sh`, `switch.sh`, `proxy.sh`, `prep.sh`, `publish.sh`, `hotfix.sh`, `build.sh`, `mcptest.sh` (host: MCP Inspector on `trumcp --port 8910`, or build and register it with `-c`/`-d`/`-x`), `ghlogin.sh` (local, gitignored), `hotfix.sh` — each `cd`s to the repo root first, so they run the same from any directory), `image/`, `legal/` (incl. `deps.sh`), `spec/`, `tests/`, and `README.md`, `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `LICENSE`, `NOTICE`.
+The Go server and everything it builds from live under [main/](main/): every `*.go` file and test, `go.mod`, `web/`, the embedded files (`_build.txt`, `DEPS`, `master_key_pub`, the embedded `*.md`/`*.sh`/`*.tmpl`), `trustant.json`, `version.txt`, `.air.toml`, `.env`/`.env.dist`, `react-mcp/` and all the submodules. The repo root keeps the scripts (`install`, `uninstall.sh`, `uninstall.ps1`, `start.sh`, `setup.sh`, `run.sh`, …), `util/` (developer helpers: `ssh.sh`, `screenshot.sh`, `vscode.sh`, `update-tree.sh`, `sync-branch.sh`, `switch.sh`, `proxy.sh`, `prep.sh`, `publish.sh`, `hotfix.sh`, `build.sh`, `mcptest.sh` (host: MCP Inspector on `trumcp --port 8910`), `trumcp-build.sh` (in the VM: cross-compile `trumcp` for the host into `dist/`, called by `start.sh`/`start.ps1`), `ghlogin.sh` (local, gitignored), `hotfix.sh` — each `cd`s to the repo root first, so they run the same from any directory), `image/`, `legal/` (incl. `deps.sh`), `spec/`, `tests/`, and `README.md`, `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `LICENSE`, `NOTICE`.
 
 `LICENSE` and `NOTICE` are committed **only at the root**, but `main/legal.go` embeds them and `go:embed` cannot reach `../`. So `build.sh`, `hotfix.sh` and `run.sh` copy them into `main/` before compiling (`main/LICENSE`, `main/NOTICE` are gitignored). A bare `go test` in a fresh clone fails to embed until one of those has run once, or `cp LICENSE NOTICE main/`. Go tests run with `main/` as cwd, so tests that read root scripts use `../`.
 
@@ -125,7 +127,7 @@ The Go server and everything it builds from live under [main/](main/): every `*.
 
 Everything is `package main`. Each `*.go` file owns a feature surface that maps 1:1 with a spec doc under [spec/](spec/):
 
-`go.mod` is no longer dependency-free: the terminal adds `github.com/creack/pty` and `github.com/coder/websocket`, and the MCP entry point adds `github.com/modelcontextprotocol/go-sdk` (with its small pure-Go deps). All are pure Go, so `build.sh --buildx` keeps cross-compiling `linux/amd64` and `linux/arm64` with `CGO_ENABLED=0` (`--build` compiles the host arch only).
+`go.mod` is no longer dependency-free: the terminal adds `github.com/creack/pty` and `github.com/coder/websocket`, and the MCP entry point adds `github.com/modelcontextprotocol/go-sdk` (with its small pure-Go deps), and the PostgreSQL browser adds `github.com/jackc/pgx/v5`. All are pure Go, so `build.sh --buildx` keeps cross-compiling `linux/amd64` and `linux/arm64` with `CGO_ENABLED=0` (`--build` compiles the host arch only).
 
 | File | Spec | Responsibility |
 |---|---|---|
@@ -148,7 +150,8 @@ Everything is `package main`. Each `*.go` file owns a feature surface that maps 
 | [bind.go](main/bind.go) | [19-import.md](spec/19-import.md) | `/api/imports/` — `.env.dist` as the import declaration: wildcard matching against the shared pool, and the launch-time resolution popup |
 | [gitignore.go](main/gitignore.go) | [13-gitignore.md](spec/13-gitignore.md) | Managed workbench `.gitignore`, untracking of pre-migration generated files, and the `CLAUDE.md`→`AGENTS.md` / `.claude`→`.agents` links |
 | [lovable.go](main/lovable.go) | [21-lovable.md](spec/21-lovable.md) | "Lovable project repo" Add App source: parses the repo/branch, detects and converts a Lovable (TanStack Start) project deterministically, commits it into the bare repo with `template.md` (embedded `lovable-conversion.md`), which TruACP auto-runs once on first launch |
-| [mcpserver.go](main/mcpserver.go), [mcpinit.go](main/mcpinit.go), [mcpapps.go](main/mcpapps.go), [mcppublish.go](main/mcppublish.go), [mcpdeploy.go](main/mcpdeploy.go), [mcpapp.go](main/mcpapp.go), [mcpproxy.go](main/mcpproxy.go) | [22-mcpserver.md](spec/22-mcpserver.md) | `/mcp` MCP entry point (bearer token, `/api/v1/token`, `/api/v1/init`) working on the current app (`mcp.current_app`, chosen or created in the `apps_list` view; published from the `app_publish` view, secrets typed only there): init without TruACP/Pi/Vite, contained file tools, per-action deploy on write, `app_show` (frontend bundled into one page as an MCP App, `fetch` routed to the functions by `app_fetch`), the app's own MCP servers proxied as `<server>__<tool>` |
+| [mcpserver.go](main/mcpserver.go), [mcpinit.go](main/mcpinit.go), [mcpapps.go](main/mcpapps.go), [mcppublish.go](main/mcppublish.go), [mcpdeploy.go](main/mcpdeploy.go), [mcppush.go](main/mcppush.go), [mcpapp.go](main/mcpapp.go), [mcpproxy.go](main/mcpproxy.go) | [22-mcpserver.md](spec/22-mcpserver.md) | `/mcp` MCP entry point (bearer token, `/api/v1/token`, `/api/v1/init`) working on the current app (`mcp.current_app`, chosen, created, deleted locally or Git-pushed to GitHub in the `apps_list` view; published from the `app_publish` view, secrets typed only there): init without TruACP/Pi/Vite, contained file tools, per-action deploy on write, `app_show` (frontend bundled into one page as an MCP App, `fetch` routed to the functions by `app_fetch`), the app's own MCP servers proxied as `<server>__<tool>` |
+| [browse.go](main/browse.go), [browse_s3.go](main/browse_s3.go), [browse_redis.go](main/browse_redis.go), [browse_milvus.go](main/browse_milvus.go), [browse_postgres.go](main/browse_postgres.go) | [23-browsers.md](spec/23-browsers.md) | Data browsers (PostgreSQL, Redis, Milvus, Web/Data S3 buckets): one `mcpview-*.html` each, served as an MCP App (`db_*`/`bucket_*` view tools, app-only data tools) and as a tab of the workbench Chat panel via `/api/browse/{status,view,call}` and [web/js/viewhost.js](main/web/js/viewhost.js); credentials from the per-app `services.json` snapshot saved at launch |
 | [shared.go](main/shared.go) | [18-shared.md](spec/18-shared.md) | `.env.shared` — apps publish service secrets as pointers into `~/.ops/config.json`; resolved into the workspace pool at launch, and per apihost at publish; pruned from the pool when the producing app is deleted |
 
 The one feature that is a shell script rather than a Go file is the screenshot
@@ -180,7 +183,7 @@ When a spec doc and a `.go` file disagree, **the spec is the source of truth** �
 [middleware.go](main/middleware.go) inspects the request hostname and routes by the first label:
 
 - `trustant.<domain>` → serves static `web/` + Go APIs (`http.DefaultServeMux`)
-- `opencode.<domain>` → reverse-proxies to `localhost:4096` (the AI coding assistant)
+- `truacp.<domain>` → reverse-proxies to `localhost:4096` (TruACP, the AI coding assistant; formerly the `opencode` label)
 - `vite.<domain>` → reverse-proxies to `localhost:5173` (the running user app)
 - Any other prefix → 400 with the corrected URL
 
@@ -208,7 +211,7 @@ Plain HTML + Tailwind (via [web/tailwind.js](main/web/tailwind.js)) — **no bui
 Pages talk to the backend only through `/api/*` JSON endpoints.
 
 [web/js/tutorial.js](main/web/js/tutorial.js) ([spec/16-tutorial.md](spec/16-tutorial.md)) adds the
-spotlight tutorials started from the Tutorial pulldown in `app.html`; `applist.html` loads it too
+spotlight tutorials started from the Tutorial menu on the left rail of `app.html`; `applist.html` loads it too
 because the Commit and Push tutorial resumes there. Steps that point inside the TruACP iframe are
 served by the tour bridge in the `acp` submodule ([acp/web/tour-bridge.ts](main/acp/web/tour-bridge.ts)), which reports
 `data-tour` rects and notebook state across the origin boundary.
@@ -241,26 +244,24 @@ Licenses are issued by the `trulicense` CLI, which lives in the **trustant-insta
 
 ## Submodules
 
-Six git submodules in [.gitmodules](.gitmodules), all checked out under `main/`. The rebrand to Trustant is **partial at the org level** — check `.gitmodules` rather than assuming an org from a repo name:
+Five git submodules in [.gitmodules](.gitmodules), all checked out under `main/`. The rebrand to Trustant is **partial at the org level** — check `.gitmodules` rather than assuming an org from a repo name:
 
 | Submodule | Upstream | Org |
 |---|---|---|
 | `oplugins-truinst` | `trustant/oplugins-truinst` | migrated |
 | `acp` | `trustant/trustant-acp` | migrated |
-| `packages` | `trustant/openserverless-packages` | migrated |
 | `oplugins` | `trustable-ai/openserverless-task` (branch `0.9.0`) | **still `trustable-ai`** |
 | `skills` | `trustable-ai/skills` | **still `trustable-ai`** |
 | `mcp` (submodule name `openserverless-mcp`) | `trustant/openserverless-mcp` | migrated (fork of `apache/openserverless-mcp`) |
 
-`acp` holds the TruACP/Pi runtime sources, checked out at path `main/acp`; it was formerly at path `trustant-acp`, a name much of the repo still uses — see below. The build flow writes the new image tag into `main/oplugins-truinst/opsroot.json`.
+`acp` holds the TruACP/Pi runtime sources, checked out at path `main/acp` (formerly `trustable-acp`; that rename is complete throughout the repo). The build flow writes the new image tag into `main/oplugins-truinst/opsroot.json`.
 Never push to any plugin repository without explicit user authorization, including `oplugins`, `oplugins-truinst`, local plugin copies, submodules, and scripts that would push those repos.
-
-The `acp` submodule is checked out at path `main/acp` (it was formerly `trustable-acp`; that rename is now complete throughout the repo).
 
 ## Tests
 
 - `cd cmd/trumcp && go test ./...` tests `trumcp` (add `-race` where cgo is available).
-- `cd main && go test ./...` runs Go unit tests (`*_test.go`) — coverage is minimal; mostly `configure_test.go`.
+- `cd main && go test ./...` runs the Go unit tests (`main/*_test.go`, one or more per feature file).
+- `.github/workflows/testsuite.yml` (manual `workflow_dispatch`, input `branch`) brings Trustant up on a GitHub runner via `start.sh -n` (which runs `setup.sh`) → `run.sh &` and runs the `default` project of [trustant/trustant-testsuite](https://github.com/trustant/trustant-testsuite) — see [spec/testsuite-ci.md](spec/testsuite-ci.md).
 - [tests/](tests/) holds **manual end-to-end test scenarios** (spec markdown + a runnable script per scenario, e.g. `1-reset.sh` wipes miniops users and workspace, then runs `air`). These are not part of `go test`.
 - Some `*_test.go` files assert on the *content* of shell scripts rather than on Go behaviour — `setup_test.go` guards `setup.sh`, and `screenshot_script_test.go` guards `screenshot.sh` (including the Vite plugin it injects). They exist to stop invariants that are easy to regress and hard to notice (browser runtimes creeping into `setup.sh`, ImageMagick replacing the direct ffmpeg call, an unscoped `git commit` sweeping the user's workbench, a frame size that varies with the user's window).
 

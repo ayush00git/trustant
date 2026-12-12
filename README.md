@@ -1,323 +1,284 @@
-# Trustant TL;DR
+# Trustant
+
+Trustant is a full-stack AI application builder. Think of Lovable.dev, but private and local: both the AI and the cloud run on your machine.
+
+It is built on [Apache OpenServerless](https://openserverless.apache.org), which provides a private serverless cloud running locally, with functions, SQL and vector databases, S3-compatible object storage and a cache. Everything autoscales by design, and Trustant ships the skills and tools an agent needs to use them all.
+
+You can use Trustant in two ways:
+
+ **As an MCP server**, straight from Claude Desktop, Claude Code or Codex: build apps on your machine and publish them wherever you want.
+
+![Trustant as an MCP server](./mcp.jpg)
+
+[Click here to watch a demo](https://www.youtube.com/watch?v=mZOd5bcVi7o).
+
+
+**Through its own web interface**, a completely private AI development environment. Here it is running on a Mac, connected to an Inkling-Mini-2 model running on a DGX Spark:
+
+
+![Trustant web interface](./screenshot.jpg)
+
+[Click here to watch a demo](https://www.youtube.com/watch?v=ruSW9B_19eQ).
+
+
+## Installation from sources
+
+Convenience scripts that set up Trustant from sources and register its MCP server are available for:
+
+- [Windows](https://trustant.ai?download=win)
+- [macOS](https://trustant.ai?download=mac)
+- [Linux](https://trustant.ai?download=lin)
+
+After installing, remember to restart Claude Code, Claude Desktop or Codex so they pick up the MCP server.
+
+In Claude Desktop use a Chat or Cowork session: its Code tab cannot show the Trustant views (an [upstream bug](https://github.com/anthropics/claude-code/issues/106708), the views say so).
+
+To check that the MCP server is registered, ask the AI to `list trustant apps`, then `show trustant app` to see the default app you can modify.
+
+More user-friendly one-click installers are available from [Trustant.ai](https://trustant.ai)
+
+## Introduction
+
 
 [![Watch a demo](main/web/splash.png)](https://trustant.ai/#video?v=demo)
 
-[Click here to watch a demo](https://trustant.ai/#video?v=demo)
+[Click here to watch an introduction](https://trustant.ai/#video?v=demo).
 
-For convenience scripts to install from sources:
-- [Cick here for Windows](https://trustant.ai?download=win)
-- [Click here for MacOS](https://trustant.ai?download=mac)
-- [Click here for Linux](https://trustant.ai?download=lin).
 
-If you want to know the entire story, go on.
+# Run Trustant from sources
 
-# How to run Trustant from sources
+`main/.env` needs no attention: it is created for you on the first run.
 
-Welcome to Trustant source code
+## macOS
 
-How to run it from sources:
+You need a Mac (Apple Silicon or Intel) with at least 16 GB of memory and 60 GB of free disk.
 
-## Before you start (every system)
+Install [Lima](https://lima-vm.io/) with `brew install lima`, then:
 
-`main/.env` needs no attention: it is seeded from `main/.env.dist` for you.
-
-## Mac
-
-You need a Mac (Apple Silicon or Intel) with at least 16GB of memory and 60GB disk space
-
-- install [Lima](https://lima-vm.io/) with `brew install lima`
-- clone sources and start the vm
-
-```
+```bash
 git clone https://github.com/trustant/trustant --recurse-submodules
 cd trustant
 ./start.sh
 ```
 
-`./start.sh` provisions the VM and then starts the dev loop, which prints the URL to open.
+`./start.sh` provisions the `trudev` VM, installs the toolchain inside it, registers the MCP server (see [MCP server](#mcp-server)) and starts the dev loop, which prints the URL to open. Press **^C** to stop it.
 
-You can also
-
-- open vscode on the folder in the vm with `./start.sh -v`
-- stop the vm with `./start.sh -s`
-- kill and remove the vm with `./start.sh -k`
+- `./start.sh -n` does everything except starting the dev loop
+- `./start.sh -v` opens VS Code on the folder in the VM
+- `./start.sh -s` stops the VM
+- `./start.sh -k` destroys the VM
+- `./start.sh -c` removes the MCP server from Claude Code, Claude Desktop and Codex (each start registers it again)
+- `./start.sh -h` lists all the options
+- `./util/ssh.sh ./run.sh` restarts just the dev loop in a running VM
 
 ## Windows
 
-You need a Windows machine (Intel or ARM) with at least 16GB of memory and 60GB disk space
+You need a Windows machine (Intel or ARM) with at least 16 GB of memory and 60 GB of free disk, and WSL 2: `wsl --version` must answer. If it does not, run `wsl --update` from an Administrator terminal. The Ubuntu distribution itself is created for you.
 
-You need WSL 2: `wsl --version` must answer. If it does not, run `wsl --update` from an
-Administrator terminal. The Ubuntu distribution itself is created for you.
+Clone the repository (with `--recurse-submodules`) and run from PowerShell:
 
-- execute from PowerShell `.\start.ps1`
+```powershell
+.\start.ps1
+```
 
-It creates the distribution, runs the same provisioning as Linux inside it, and then
-starts the dev loop, which prints the URL to open.
+It creates the `trudev` WSL distribution, runs the Linux provisioning inside it, registers the MCP server in the Windows agents (see [MCP server](#mcp-server)) and starts the dev loop, which prints the URL to open.
 
-You can also
-
-- open vscode on the folder in the distro with `.\start.ps1 -v`
-- stop the distro with `.\start.ps1 -s`
-- kill and remove the distro with `.\start.ps1 -k`
+- `.\start.ps1 -n` does everything except starting the dev loop
+- `.\start.ps1 -v` opens VS Code on the folder in the distribution
+- `.\start.ps1 -s` stops the distribution
+- `.\start.ps1 -k` destroys the distribution
+- `.\start.ps1 -c` removes the MCP server from Claude Code, Claude Desktop and Codex
+- `.\start.ps1 -h` lists all the options
 
 ## Linux
 
-You need Ubuntu 24.04 (Intel or ARM) with at least 16GB of memory — **Ubuntu
-specifically**: `run.sh` checks `/etc/os-release` and refuses on any other
-distribution, because the toolchain, apt packages and local k3s all assume it.
+You need Ubuntu 24.04 (Intel or ARM) with at least 16 GB of memory. `run.sh` checks `/etc/os-release` and refuses anything that is not Ubuntu or Debian 12+ (or a derivative). Use a user with passwordless sudo:
 
-Create a user with passwordless sudo rights and execute:
-
-```
-git clone https://github.com/trustant/trustant
+```bash
+git clone https://github.com/trustant/trustant --recurse-submodules
 cd trustant
 ./start.sh
 ```
 
-There is no VM here — `./start.sh` prepares this host directly, runs `./setup.sh`
-to install the toolchain, and then starts the dev loop with `./run.sh`, which
-prints the URL to open. Press **^C** to stop it.
+There is no VM: `./start.sh` prepares this host, runs `./setup.sh` to install the toolchain, registers the MCP server (see [MCP server](#mcp-server)) and starts the dev loop with `./run.sh`, which prints the URL to open. Press **^C** to stop it.
 
-You can also
-
-- prepare the host without starting the dev loop with `./start.sh -n`
-- re-run just the dev loop afterwards with `./run.sh`
+- `./start.sh -n` prepares the host without starting the dev loop
+- `./start.sh -c` removes the MCP server from Claude Code, Claude Desktop and Codex
+- `./start.sh -h` lists all the options
+- `./run.sh` restarts just the dev loop
 
 `-s` and `-k` are VM operations and are refused here.
 
+## MCP server
+
+Every start builds the `trumcp` MCP server for Claude Code, Claude Desktop and Codex, if they are installed. Once the dev server is up, start checks that the MCP server works on a ready app (the last one used, or `mcpapp`), registers it in those agents, and removes it again when you stop with **^C**. With `-n` or `-v` it is registered at once and kept. `trumcp` is compiled inside the VM (WSL on Windows), so your machine does not need Go. It is installed as `~/.local/bin/trumcp` (`%USERPROFILE%\.local\bin\trumcp.exe` on Windows) and talks to the dev server on port 8910.
+
+Start prints which agents got it: **restart them** to see the `trustant` MCP server, then ask to `list trustant apps`. `./start.sh -c` (`.\start.ps1 -c`) removes it from all of them and deletes `trumcp`; the next start registers it again.
+
 ## Update sources
 
-It is recommended your first enter in the development enviroment with:
+Enter the development environment with `./start.sh -v` (or `.\start.ps1 -v`), then:
 
-`./start.sh -v` or `./start.ps1 -v`
-
-then switch to main and execute
-
-```
-git swith main
+```bash
+git switch main
 git pull origin main --recurse-submodules
 ./setup.sh
+./run.sh
 ```
 
-then you can execute `./run.sh` (inside the VM — from a Mac host use `./util/ssh.sh ./run.sh`)
+# Architecture
 
-# Trustant Introduction
+## What the server does
 
-## What it does
+The Go server on `:8910` lets a user **create, edit, run and publish** web applications on OpenServerless, with TruACP and Pi wired into each app. It:
 
-`trustable-app` lets a user **create, edit, run, and publish** web applications backed by OpenServerless, with TruACP and Pi wired into each app. The single `:8910` server:
+- **serves the local UI** (`main/web/`): splash, app list, per-app editor and config pages
+- **reverse-proxies** the user's running app (Vite, `:5173`) and the TruACP/Pi assistant (`:4096`)
+- **manages per-app state** as bare git repos (workspaces) and active checkouts (workbenches)
+- **drives `ops` subprocesses** to log in, deploy and tear down each app on k3s
+- **handles configuration, credits and license-gated publishing**
+- **exposes the MCP entry point** for external agents
 
-- **Serves the local UI** (`web/`) — splash, app list, per-app editor, and config pages
-- **Reverse-proxies** the user's running app (Vite on `:5173`) and the TruACP/Pi assistant (`:4096`), so all three surfaces share one origin
-- **Manages per-app state** as **bare git repos** (durable workspaces) and **active checkouts** (working workbenches)
-- **Drives `ops` CLI subprocesses** for login, deploy, and teardown of each app on the k3s VM
-- **Handles configuration and billing** — provider/model selection, credits/top-up, and signature-gated publishing
+The production binary embeds `web/`, `_build.txt` and `openserverless-instructions.md`, so a release is a single self-contained executable.
 
-The production binary embeds `web/`, `_build.txt`, and `openserverless-instructions.md`, so a shipped release is a **single self-contained executable** with no external asset dependencies at runtime.
+## One Go package, file-per-feature
 
-## Architecture at a glance
-
-### One Go package, file-per-feature
-
-Everything lives in `package main`. Rather than splitting into many packages, the codebase uses **one file per feature surface**, and each `*.go` file maps 1:1 to a spec doc under [spec/](spec/). The spec describes intended behavior; the Go file implements it. **When a spec and a `.go` file disagree, the spec is the source of truth** — specs are written and iterated on *first*, then the code follows.
+Everything lives in `package main` under [main/](main/). Each feature file maps to a spec under [spec/](spec/). **When a spec and a `.go` file disagree, the spec is the source of truth**: specs are written first, then the code follows.
 
 | File | Spec | Responsibility |
 |---|---|---|
 | [main.go](main/main.go) | — | Embeds assets, registers `/api/*` routes, starts `:8910` behind `hostnameMiddleware` |
-| [preflight.go](main/preflight.go) | [0-preflight.md](spec/0-preflight.md) | Loads `.env`, frees ports 8910/5173/4096, checks the ssh key, runs the workspace config migration |
-| [middleware.go](main/middleware.go) | [0-preflight.md](spec/0-preflight.md) | Host-based routing — one port serves three apps by hostname prefix |
-| [repo.go](main/repo.go) | [2-repo.md](spec/2-repo.md) | `/api/repo`, `/api/upload`, `/api/git*` — per-app bare repos |
+| [preflight.go](main/preflight.go) | [0-preflight.md](spec/0-preflight.md) | Loads `.env`, frees ports 8910/5173/4096, checks the ssh key, migrates workspace config |
+| [middleware.go](main/middleware.go) | [0-preflight.md](spec/0-preflight.md) | Host-based routing |
+| [repo.go](main/repo.go) | [2-repo.md](spec/2-repo.md) | `/api/repo`, `/api/upload`, `/api/git*`: per-app bare repos |
 | [configure.go](main/configure.go) | [2a-config.md](spec/2a-config.md) | Two-layer config, `/api/configuration`, `/api/configure`, `/api/testmodel`, `/api/appconfig/` |
-| [launch.go](main/launch.go) | [4-launch.md](spec/4-launch.md) | `/api/launch/<name>` — clone → checkout, `ops ide` lifecycle, pgid teardown |
-| [git.go](main/git.go) | [5-git.md](spec/5-git.md) | Git save / status APIs |
-| [publish.go](main/publish.go) | [6-publish.md](spec/6-publish.md) | `/api/publish/{push,force-push,remote}` — every endpoint gated by `requireValidLicense` |
-| [license.go](main/license.go) | [14-license.md](spec/14-license.md) | Offline Ed25519 license verification and the publishing gates |
-| [skills.go](main/skills.go) | [7-skills.md](spec/7-skills.md) | `/api/skills/<name>` — clones skills into the app's `.agents/skills/` |
-| [credits.go](main/credits.go) | [credit_check.md](spec/credit_check.md) | `/api/credits`, `/api/topup` — proxy to ai-proxy |
-| [status.go](main/status.go) | [status_check.md](spec/status_check.md) | `/api/status` — provider model catalog |
+| [launch.go](main/launch.go) | [4-launch.md](spec/4-launch.md) | `/api/launch/<name>`: clone → checkout, `ops ide` lifecycle, pgid teardown |
+| [git.go](main/git.go) | [5-git.md](spec/5-git.md) | Git save / status / pull |
+| [publish.go](main/publish.go) | [6-publish.md](spec/6-publish.md) | `/api/publish/{push,force-push,remote,provision}` |
+| [license.go](main/license.go) | [14-license.md](spec/14-license.md) | Offline Ed25519 license and the publishing gates |
+| [legal.go](main/legal.go) | [20-legal.md](spec/20-legal.md) | `/api/legal/{deps,notice,license}` |
+| [skills.go](main/skills.go) | [7-skills.md](spec/7-skills.md) | `/api/skills/<name>`: clones skills into the app's `.agents/skills/` |
+| [starters.go](main/starters.go) | [15-starters.md](spec/15-starters.md) | `/api/starters`: starter catalog |
+| [lovable.go](main/lovable.go) | [21-lovable.md](spec/21-lovable.md) | Imports and converts a Lovable project repo |
+| [bind.go](main/bind.go) | [19-import.md](spec/19-import.md) | `/api/imports/`: `.env.dist` imports from the shared pool |
+| [shared.go](main/shared.go) | [18-shared.md](spec/18-shared.md) | `.env.shared`: service secrets published by apps |
+| [credits.go](main/credits.go) | [credit_check.md](spec/credit_check.md) | `/api/credits`, `/api/topup`: proxy to ai-proxy |
+| [status.go](main/status.go) | [status_check.md](spec/status_check.md) | `/api/status`: provider model catalog and operator message |
 | [memory.go](main/memory.go) | — | `/api/memory/` |
-| [files.go](main/files.go) | [11-files.md](spec/11-files.md) | `/api/files/` — read-only workbench file viewer, path-containment checked |
-| [terminal.go](main/terminal.go) | [12-terminal.md](spec/12-terminal.md) | `/api/terminal/<name>` — PTY-backed shell over a WebSocket |
+| [files.go](main/files.go) | [11-files.md](spec/11-files.md) | `/api/files/`: read-only workbench file viewer |
+| [terminal.go](main/terminal.go) | [12-terminal.md](spec/12-terminal.md) | `/api/terminal/<name>`: PTY shell over a WebSocket |
 | [gitignore.go](main/gitignore.go) | [13-gitignore.md](spec/13-gitignore.md) | Managed workbench `.gitignore` and the `CLAUDE.md`→`AGENTS.md` / `.claude`→`.agents` links |
-| [auth.go](main/auth.go) | [authentication.md](spec/authentication.md) | Optional local auth — login, sessions, CSRF, rate limiting |
-| [github.go](main/github.go) | [github.md](spec/github.md) | `/api/github/*` — GitHub login, logout, and repo listing |
-| [starters.go](main/starters.go) | [15-starters.md](spec/15-starters.md) | `/api/starters` — starter application catalog |
-| [support/index.py](support/index.py) | [15a-index.md](spec/15a-index.md) | Maintainer script that generates the published `index.json` |
+| [auth.go](main/auth.go) | [authentication.md](spec/authentication.md) | Optional local auth: login, sessions, CSRF, rate limiting |
+| [github.go](main/github.go) | [github.md](spec/github.md) | `/api/github/*`: GitHub login, logout, repo listing |
+| `mcp*.go` | [22-mcpserver.md](spec/22-mcpserver.md) | `/mcp` entry point, init, current app, deploy on write, `app_show`, publish view, MCP proxy |
 
-### Host-based routing
+## Host-based routing
 
-The non-obvious core of the design: **a single listener on `:8910` serves three different surfaces**, distinguished entirely by the first label of the request hostname. [middleware.go](main/middleware.go) inspects the host and dispatches:
+A single listener on `:8910` serves several surfaces, chosen by the first label of the hostname ([middleware.go](main/middleware.go)):
 
-- `trustant.<domain>` → static `web/` assets **+** the Go `/api/*` handlers
-- `opencode.<domain>` → reverse-proxy to `localhost:4096` (the opencode AI coding assistant)
-- `vite.<domain>` → reverse-proxy to `localhost:5173` (the user's running app under Vite)
-- Any other prefix → `400`, with a response pointing at the corrected URL
+- `trustant.<domain>` → static `web/` + the `/api/*` handlers
+- `truacp.<domain>` → `localhost:4096` (TruACP)
+- `vite.<domain>` → `localhost:5173` (the user's app under Vite)
+- any other prefix → `400` with the corrected URL
 
-Bare `localhost` or raw-IP requests are **`307`-redirected** to `trustant.<ip>.nip.io:<port>`, so the fully-qualified form is always used in practice. This matters for testing: **every test must target an FQDN** — hitting plain `localhost:8910` only gets the redirect, never the app.
+Bare `localhost` or IP requests are `307`-redirected to `trustant.<ip>.nip.io:<port>`. **Test against an FQDN**: plain `localhost:8910` only gets the redirect.
 
-### Workspace vs. workbench
+## Workspace vs. workbench
 
-The app keeps two distinct on-disk representations of each project:
+- **Workspace**: `$WORKSPACE_DIR/workspace/<name>/` is the app's **bare git repo**, the durable state that gets published.
+- **Workbench**: `$WORKBENCH_DIR/<name>/` is the **active checkout** of the app being edited, holding `.env` / `.env.production`, `node_modules` and `.agents/skills/`.
 
-- **Workspace** — `$WORKSPACE_DIR/workspace/<name>/` is the **bare git repo** for an app. This is the durable source of truth and the thing that gets published.
-- **Workbench** — `$WORKBENCH_DIR/<name>/` is the **active checkout** of whichever app is currently being edited. It is regenerated on launch and holds the volatile working state: `.env` / `.env.production`, `node_modules`, and `.agents/skills/`.
+Launching clones workspace → workbench when missing and regenerates the env files every time. A `pgid` file in the workbench records the running `ops` process group for clean teardown.
 
-Launching an app **clones workspace → workbench** when the workbench is missing, and **regenerates the env files every time** so that configuration edits always propagate into the running app. A `pgid` file written into the workbench records the running `ops` process group, which is how teardown later finds and cleanly stops it.
+## Configuration layering
 
-### Configuration layering
+Configuration merges two `trustant.json` files ([spec/2a-config.md](spec/2a-config.md)):
 
-Configuration is the result of **merging two `trustant.json` files** (see [spec/2a-config.md](spec/2a-config.md)):
+1. **Base**: `main/trustant.json`, defaults shipped with the binary
+2. **Workspace**: `$WORKSPACE_DIR/trustant.json`, user overrides plus `apps` and `provider`
 
-1. **Base** — `./trustant.json`, the immutable defaults shipped with the binary.
-2. **Workspace** — `$WORKSPACE_DIR/trustant.json`, holding user overrides plus the `apps` and `provider` data.
+Maps merge key by key. Per-app environment variables live under `apps.<name>.development` and `apps.<name>.production`.
 
-Maps are merged **key-by-key** (not wholesale-replaced), so the workspace layer only needs to carry deltas. `provider`, `apps`, and the chosen models live **only** in the workspace layer. Per-app environment variables live under `apps.<name>.development` and `apps.<name>.production`.
+## Frontend
 
-### Frontend (`web/`)
-
-The UI is **plain HTML + Tailwind** (loaded via [web/tailwind.js](main/web/tailwind.js)) — **no build step and no React**. Each page maps to a spec doc and communicates with the backend **only** through `/api/*` JSON endpoints; there is no shared client framework or bundler.
+Plain HTML + Tailwind ([tailwind.js](main/web/tailwind.js)): **no build step, no React**. Pages talk to the backend only through `/api/*`.
 
 | Page | Spec | Purpose |
 |---|---|---|
-| [web/index.html](main/web/index.html) | [1-index.md](spec/1-index.md) | Splash screen + provider choice |
-| [web/applist.html](main/web/applist.html) | [1-applist.md](spec/1-applist.md) | App list |
-| [web/app.html](main/web/app.html) | [3-app.md](spec/3-app.md) | Per-app workbench / editor |
-| [web/appconfig.html](main/web/appconfig.html) | — | Per-app env editor |
-| [web/configure.html](main/web/configure.html) | [2a-config.md](spec/2a-config.md) | Provider / model config |
+| [index.html](main/web/index.html) | [1-index.md](spec/1-index.md) | Splash + provider choice |
+| [applist.html](main/web/applist.html) | [1-applist.md](spec/1-applist.md) | App list |
+| [app.html](main/web/app.html) | [3-app.md](spec/3-app.md) | Per-app workbench / editor |
+| [appconfig.html](main/web/appconfig.html) | — | Per-app env editor |
+| [configure.html](main/web/configure.html) | [2a-config.md](spec/2a-config.md) | Provider / model config |
 
-## Prerequisites
+## Publishing authorization
 
-- For macOS development, a **running Trustant VM** on the local machine — the macOS app from [trustant.ai](https://trustant.ai) provisions a k3s VM and writes `id_ed25519`, `current.ip`, and `apihost` into `~/Library/Application Support/Trustant/`. `setup.sh` reads these to extract the VM's kubeconfig so `ops` can talk to k3s directly.
-- For Linux server development, local access to the Trustant k3s cluster with Docker or nerdctl and passwordless `sudo -n k3s`. `build.sh` detects this host automatically. Windows development is this same flow inside WSL2 — see [spec/start.md](spec/start.md).
-- **Go** (managed via [`g`](https://github.com/stefanmaric/g)), plus `ops`, `air`, `bun`, `uv`, Node, and the TruACP/Pi versions pinned by `trustant-acp/pi.version` — all installed and verified by `setup.sh`.
-- A populated **`main/.env`** (see below). Startup fails preflight if it is missing; `start.sh` seeds it from `.env.dist` on the first run.
+Publishing is authorized on the server only, by an offline Ed25519-signed **license** (`lic_<payload>.<sig>`) verified against the embedded `master_key_pub`. Two gates in [license.go](main/license.go) answer **HTTP 402**:
 
-## Getting started
+1. `requireValidLicense`, called by `/api/publish/remote` and `/api/publish/provision`: signature and expiry. Error: `License required: <reason>`.
+2. `requireLicensedHost`, called by `remote` only, before `ops ide login`: `OPS_APIHOST` must be in the license `hosts`. Error: `Host not licensed: <apihost> is not covered by your license`.
 
-See the TL;DR at the top for the per-system commands. In short:
+Git push is not license-gated, and neither is `/api/git/deploy`. Local apihosts (`miniops.me`, `localhost`, `127.0.0.1`, `::1`) skip only the host gate. The frontend keys off the `License required` and `Host not licensed` prefixes: **keep them intact**.
 
-- **macOS** — `./start.sh`. It provisions/boots the `trudev` VM, runs `setup.sh` inside
-  it, and finishes by running `./run.sh` **in the VM** (free ports 8910/5173/4096, `air`
-  hot reload, print the UI URL). Press **^C** to stop the dev loop. `run.sh` refuses to
-  run on the Mac host itself — to restart just the dev loop in an already-booted VM, use
-  `./util/ssh.sh ./run.sh`.
-- **Windows** — `.\start.ps1`, which creates the WSL2 distribution and then runs the same
-  Linux flow inside it, finishing with `./run.sh`.
-- **Linux (Ubuntu 24.04 only)** — `./start.sh`. It prepares the host, runs `./setup.sh`,
-  and finishes by running `./run.sh` in the foreground. `./start.sh -n` prepares without
-  starting the dev loop.
+Licenses are issued by `trulicense` in the **trustant-installer** repo; this repo only verifies them. See [spec/14-license.md](spec/14-license.md).
 
-`run.sh` is the dev loop and runs **on Ubuntu only**. It refuses to start anywhere else:
-on another Linux distribution it reports that the distribution is unsupported, and on
-macOS or Windows it points you at `./start.sh` / `.\start.ps1`, which provide the Ubuntu
-VM or WSL2 distribution it needs.
-
-Ollama sign-in happens inside Trustant. `start.sh`/`setup.sh` are invoked for you; run
-them directly only for a manual step (`./start.sh -k` to destroy the VM, `./setup.sh`
-inside the VM to re-verify the toolchain).
-
-`air` (configured in [.air.toml](main/.air.toml)) rebuilds `tmp/main` on **every `.go` change** and restarts the server on `:8910` — edit a Go file, save, and the running server reloads.
-
-### Connect an agent (MCP)
-
-Trustant is also an MCP server at `/mcp`: Claude Code, Claude Desktop or Codex build your Trustant apps, one at a time: the `apps_list` tool shows a view where you choose the app or create a new one from a starter or a template, and `app_publish` shows a view where you install the license, create the app on your licensed host (or enter an apihost) and publish it — the license, token and password are typed there, never in the conversation. No TruACP, Pi or Vite runs for it: the agent edits the files, every function it writes is deployed at once (`ops ide deploy packages/<pkg>/<name>`), and the `app_show` tool shows the frontend inside the agent as an MCP App (one bundled page, full screen), whose calls to `/api/my/...` reach the deployed functions through Trustant. The app's own MCP servers (`postgres__*`, `s3__*`, ...) are available too. Agents launch `trumcp` ([cmd/trumcp](cmd/trumcp/)) on your machine, outside the VM:
-
-```bash
-trumcp --all            # register in Claude Code, Claude Desktop and Codex (or pick: -c, -d, -x)
-trumcp --clean          # deregister (all, or only the ones given)
-./util/mcptest.sh       # development (port 8910): open the MCP Inspector
-./util/mcptest.sh -c    # development: build trumcp, register it with --port 8910 (-c, -d, -x)
-./util/mcptest.sh -u    # deregister (all, or with -c, -d, -x)
-```
-
-`trumcp` finds the VM from `current.ip`, connects to port 80 (`--port 8910` in development), manages the bearer token (`token.mcp` next to `current.ip`; no agent config holds it), and reports clearly when the VM is not available. On its first connection Trustant prepares the current app (an existing `mcpapp` is current until you choose another). See [spec/22-mcpserver.md](spec/22-mcpserver.md).
+# Development
 
 ## Environment (`main/.env`)
 
-`main/.env` is **mandatory** — preflight aborts startup if it is absent. Copy [.env.dist](main/.env.dist) and set every variable:
+`main/.env` is **mandatory**: preflight aborts without it. `setup.sh` creates it in the VM; otherwise copy [.env.dist](main/.env.dist).
 
-| Variable | Required | Description |
-|---|---|---|
-| `WORKSPACE_DIR` | ✅ | Must already exist (created by `ops setup mini`). Per-app bare repos live under `$WORKSPACE_DIR/workspace/<name>` |
-| `WORKBENCH_DIR` | ✅ | Checkout area for the currently-launched app |
-| `OPENAI_BASE_URL` | ✅ | Provider base URL (overwritten when the user picks a provider in the UI) |
-| `OPENAI_API_KEY` | ✅ | Provider API key |
-| `OLLAMA_ENDPOINT` | ✅ | Local Ollama endpoint for the Ollama provider |
-| `AIP_REGISTER_URL` | ✅ | ai-proxy registration UI base. The splash loads this in an iframe for Trustant Cloud sign-up; the top-up form lives at `<this>/top-up`. Dev: `http://localhost:8080/_register`; Prod: `https://api.nuvolaris.io/_register` |
-| `AIP_BASE_URL` | ✅ | ai-proxy JSON API base. `/api/credits` and `/api/topup` proxy directly under this URL (`/api/status` reads `https://trustant.ai/status.json`). Dev: `http://localhost:8080/api/v2/`; Prod: `https://api.nuvolaris.io/api/v2/` |
-| `GIT_USER` | ✅ | Author name for commits made on behalf of the user |
-| `GIT_EMAIL` | ✅ | Author email for commits made on behalf of the user |
+| Variable | Description |
+|---|---|
+| `WORKSPACE_DIR` | Must exist. Per-app bare repos live under `$WORKSPACE_DIR/workspace/<name>` |
+| `WORKBENCH_DIR` | Checkout area for the launched app |
+| `OPENAI_BASE_URL`, `OPENAI_API_KEY` | Provider credentials (overwritten when the user picks a provider) |
+| `OLLAMA_ENDPOINT` | Local Ollama endpoint |
+| `AIP_REGISTER_URL` | ai-proxy registration UI (splash sign-up, `<this>/top-up`). Dev `http://localhost:8080/_register`, prod `https://api.nuvolaris.io/_register` |
+| `AIP_BASE_URL` | ai-proxy JSON API for `/api/credits` and `/api/topup`. Dev `http://localhost:8080/api/v2/`, prod `https://api.nuvolaris.io/api/v2/` |
+| `GIT_USER`, `GIT_EMAIL` | Author of commits made on behalf of the user |
 
 ## Common commands
 
 ```bash
-./start.sh       # Entrypoint. macOS: boot the trudev VM, run setup.sh + run.sh in it (-v vscode, -s stop, -k destroy)
-                 # Linux: prepare this host, run setup.sh, then run.sh (-n to stop before the dev loop)
-./run.sh         # Dev loop, Ubuntu ONLY (VM, WSL2 distro or Ubuntu host); from a Mac host use ./util/ssh.sh ./run.sh
-.\start.ps1      # WINDOWS ONLY (PowerShell): create the WSL2 distro, run start.sh in it, then run.sh
-./setup.sh       # Run INSIDE the VM: install/verify the toolchain (ops/go/air/uv/node/TruACP+Pi + MCP)
-./util/build.sh       # No args: help. --build [--no-deploy] full image + deploy, --buildx CI multiarch push, --tag tag only
-./util/hotfix.sh      # Same modes; layers a rebuilt binary + start.sh/env/trustant.json on the existing image (minutes, not ~20 min)
-./util/publish.sh     # Push the latest git tag and watch CI; pushes oplugins-truinst only with explicit authorization (never for a hotfix)
-./util/ssh.sh         # SSH into the running Trustant VM; no args prints help, -d development (your files), -p production (trustant user), -i inside the container
-cd main && go test ./...    # Unit tests (after ./util/build.sh or ./run.sh has staged LICENSE/NOTICE into main/)
-cd main && go test -run TestGenerateProjectAssetsForTruACP   # Run a single test
+./install             # installer: checks requirements, clones into <target>/trustant, preloads downloads (spec/install.md)
+./start.sh            # macOS: provision the VM and run setup.sh + run.sh in it (-n, -v, -s, -k, -c, -h); Linux: prepare the host; both register the MCP server
+.\start.ps1           # Windows: create the WSL2 distro and run start.sh in it (-v, -n, -s, -k, -c, -h)
+./setup.sh            # inside the VM: install/verify the toolchain
+./run.sh              # dev loop, inside the VM or on the Linux host; air rebuilds on every .go change
+./start.sh -c         # unregister the MCP server that start.sh/start.ps1 registered, delete trumcp
+./util/ssh.sh         # SSH into the VM (no args: help)
+./util/build.sh       # no args: help; --build [--no-deploy], --buildx, --tag
+./util/hotfix.sh      # layers a rebuilt binary on the deployed image (minutes, not ~20)
+./util/publish.sh     # push the latest tag and watch CI
+./legal/deps.sh       # regenerate DEPS, LICENSE, NOTICE after a dependency change
+cd main && go test ./...                                   # unit tests
+cd main && go test -run TestGenerateProjectAssetsForTruACP # one test
 ```
 
-### Versioning & build
+`go test` embeds `main/LICENSE` and `main/NOTICE`, which `build.sh`, `hotfix.sh` and `run.sh` copy from the root: in a fresh clone run `cp LICENSE NOTICE main/` first.
 
-`_build.txt` is generated by [util/build.sh](util/build.sh) from `version.txt`. It holds the multi-line `Version:` / `Build:` / `Branch:` / `Stream:` block that `parseVersion` reads at startup. In local Air development, missing branch metadata falls back to the current mounted Git branch so the app-list badge identifies the code being served.
+## Versioning and build
 
-`build.sh --build` and `build.sh --tag` **always** write the new image tag into `oplugins-truinst/opsroot.json` via `jq`, on every host; it is `publish.sh` pushing the submodule that actually ships the new version to the deployment plugin. Deployment is always `ops truinst trustant redeploy`, which reads the tag from that file, so the cluster and the plugin never disagree.
+`_build.txt` is generated by [util/build.sh](util/build.sh) from `version.txt`; `parseVersion` reads it at startup.
 
-[util/hotfix.sh](util/hotfix.sh) is the exception: it **never** writes `opsroot.json` and never commits, so it patches the running StatefulSet directly (`kubectl set image` + `rollout status`) rather than going through the plugin, which would resolve the base image and roll out the wrong thing. That patch is **not durable** — the next `ops truinst trustant redeploy` reverts it. A hotfix is a live patch, not a release; promoting one means a normal `./util/build.sh --build` plus an authorized `oplugins-truinst` push. Its tag is `<base>-<n>`, counted from the remote because `build.sh` deletes every local tag on each build.
+`build.sh --build` writes the new image tag into `main/oplugins-truinst/opsroot.json`; deployment is always `ops truinst trustant redeploy`, which reads that file. Pushing `oplugins-truinst` is what ships a version, and requires explicit authorization.
 
-Both scripts take an optional `--no-deploy` after `--build` to stop once the image is built.
-
-## API surface
-
-All endpoints are JSON under `/api/*`, registered in [main.go](main/main.go):
-
-| Endpoint | Handler file | Purpose |
-|---|---|---|
-| `GET /api/version` | main.go | Build / version info |
-| `GET /api/status` | status.go | Provider model catalog (powers the splash screen) |
-| `/api/repo`, `/api/upload` | repo.go | Per-app repo management & uploads |
-| `/api/git`, `/api/git/status/`, `/api/git/save`, `/api/git/pull`, `/api/git/deploy` | git.go / repo.go | Git status, save, pull, and the ungated development deploy |
-| `/api/launch`, `/api/launch/<name>`, `/api/clean`, `/api/undeploy` | launch.go | Clone → checkout, `ops ide` lifecycle, teardown |
-| `/api/configuration`, `/api/configure`, `/api/testmodel`, `/api/appconfig/` | configure.go | Config & model testing |
-| `/api/ollama-connect`, `/api/discover-models` | configure.go | Ollama discovery |
-| `/api/publish/{push,force-push,remote}` | publish.go | Publishing (license-gated) |
-| `/api/license` | license.go | License install & status |
-| `/api/skills/<name>` | skills.go | Install skills into an app |
-| `/api/starters` | starters.go | Starter application catalog |
-| `/api/files/` | files.go | Read-only workbench file viewer |
-| `/api/terminal/<name>` | terminal.go | PTY shell over a WebSocket |
-| `/api/github/{status,login,login/cancel,logout,repos}` | github.go | GitHub login and repo listing |
-| `/api/memory/` | memory.go | App memory |
-| `/api/credits`, `/api/topup` | credits.go | Credits & top-up (ai-proxy) |
-| `/api/sshkey` | — | SSH key handling |
-| `/api/redeploy`, `/api/activations/poll` | — | Deploy & activation polling |
-| `/mcp`, `GET/PUT /api/v1/token`, `GET/POST /api/v1/init` | mcpserver.go, mcpinit.go | MCP entry point for external agents (bearer token), working on the current app (`mcp.current_app`) |
-
-### Publishing authorization
-
-There is **no client-side gate** on publishing. The frontend always renders the Git Push / Publish controls and always calls the backend — the authorization decision lives entirely on the server. It is an offline, Ed25519-signed **license** (`lic_<payload>.<sig>`) held in the workspace config and verified against `master_key_pub`, which is committed and embedded in the binary, so no network access is involved. Two gates live in [license.go](main/license.go), both answering **HTTP 402**:
-
-1. `requireValidLicense` — called by **all three** `/api/publish/*` handlers. It checks the signature and the expiry only; the license's `hosts` list is not consulted. On failure: `{"error": "License required: <reason>"}`.
-2. `requireLicensedHost` — called by `handlePublishRemote` alone, after the production config is resolved and before `ops ide login` runs, so nothing touches an unlicensed cluster. It matches `OPS_APIHOST` against the license `hosts` exactly — no wildcards. On mismatch: `{"error": "Host not licensed: <apihost> is not covered by your license"}`.
-
-An expired license is invalid outright, so git push stops too. The local apihosts (`miniops.me`, `localhost`, `127.0.0.1`, `::1`) skip **only** the host gate — a valid license is still required to publish to them. `/api/git/deploy` (development launch) is not gated at all.
-
-The frontend keys off the exact `"License required"` and `"Host not licensed"` prefixes to show a license modal instead of a raw error. **When changing this wording, keep the prefixes intact** — otherwise the frontend gate breaks.
-
-Licenses are issued with the `trulicense` CLI, which lives in the **trustant-installer** repo (run `./trulicense.sh` there). It keeps the Ed25519 signing key in 1Password (vault `TrustantLicenses`, item `MasterKey Trustant`) rather than on disk, and archives every issued license in the same vault. This repo only *verifies* licenses. See [spec/14-license.md](spec/14-license.md).
+[util/hotfix.sh](util/hotfix.sh) is the exception: it never writes `opsroot.json` and patches the StatefulSet directly. The patch is **not durable**: the next redeploy reverts it. See [spec/build.md](spec/build.md).
 
 ## Submodules
 
-Five git submodules are declared in [.gitmodules](.gitmodules) — `mcp`, `trustant-acp`, `oplugins`, `oplugins-truinst`, and `skills`. The `mcp` submodule points to the Apache `openserverless-mcp` project and is used by the image build to install the `openserverless-mcp` command; `trustant-acp` carries the TruACP/Pi runtime sources and the `pi.version` pins; `oplugins` is the OpenServerless task plugin set and `oplugins-truinst` the Trustant installer plugin. As noted above, the build flow writes the new image tag into `oplugins-truinst/opsroot.json`; pushing **that** submodule is the step that actually ships a new version to the deployment plugin, and it requires explicit authorization.
+Five submodules under `main/`, declared in [.gitmodules](.gitmodules):
 
-`start.sh` initializes `mcp` and `trustant-acp` by itself on every host, so a plain clone is enough to start. To initialize all of them:
+| Path | Upstream | Purpose |
+|---|---|---|
+| `main/acp` | `trustant/trustant-acp` | TruACP/Pi runtime sources and the `pi.version` pins |
+| `main/mcp` | `trustant/openserverless-mcp` | `openserverless-mcp` command (fork of Apache's) |
+| `main/oplugins` | `trustable-ai/openserverless-task` | OpenServerless task plugins |
+| `main/oplugins-truinst` | `trustant/oplugins-truinst` | Trustant deployment plugin (`opsroot.json`) |
+| `main/skills` | `trustable-ai/skills` | Agent skills installed into apps |
+
+`start.sh` initializes `mcp` and `acp` on its own. To initialize all of them:
 
 ```bash
 git submodule update --init --recursive
@@ -325,14 +286,14 @@ git submodule update --init --recursive
 
 ## Testing
 
-- **Unit and component tests:** `cd main && go test ./...` runs the Go test suite. `npm --prefix tests run test:e2e-providers` covers the legacy provider runner. Pi has no OpenCode guardrail-plugin test suite.
-- **End-to-end scenarios:** [tests/](tests/) contains runnable cluster tests for issue 98, action workflows, compaction recovery, generated authentication, and the Private AI, Ollama Cloud, and Regolo providers. They are intentionally separate from `go test` because they launch applications and may invoke a model. See [tests/issue98-e2e.md](tests/issue98-e2e.md) and [spec/8-e2e.md](spec/8-e2e.md).
+- **Unit tests**: `cd main && go test ./...`, and `cd cmd/trumcp && go test ./...` for `trumcp`.
+- **End-to-end scenarios**: [tests/](tests/) holds runnable cluster tests (action workflows, compaction recovery, generated auth, and the Private AI, Ollama Cloud and Regolo providers). They are separate from `go test` because they launch apps and may call a model. See [tests/issue98-e2e.md](tests/issue98-e2e.md) and [spec/8-e2e.md](spec/8-e2e.md).
 
 ## Conventions
 
-- **Adding a new API:** register the route in [main.go](main/main.go), add the handler in the matching feature file, and update the spec doc under [spec/](spec/) — the spec is iterated on first, then the code follows.
-- **`openserverless-instructions.md` is not repo guidance.** The `main/openserverless-instructions.md` file is **embedded into the binary** and shown to the AI assistant running inside *user-created* apps. It is **not** instructions for editing this repository — that role belongs to `CLAUDE.md`. Don't confuse the two.
-- **Process groups for cleanup.** Long-running subprocesses (`ops ide deploy`, `npm install`, `git push`) are spawned with their own process group; the `pgid` file in `$WORKBENCH_DIR` is how teardown finds and stops them.
+- **New API**: register the route in [main.go](main/main.go), add the handler in the matching feature file, update the spec under [spec/](spec/).
+- **`main/openserverless-instructions.md` is not repo guidance**: it is embedded in the binary and shown to the AI inside *user-created* apps. Guidance for this repo is in [AGENTS.md](AGENTS.md).
+- **Process groups**: long-running subprocesses get their own process group; the `pgid` file in `$WORKBENCH_DIR` is how teardown finds them.
 
 ## License
 

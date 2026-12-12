@@ -436,6 +436,10 @@ write` permission the job already declares is sufficient.
 Compilation lives in the scripts rather than the workflow so CI and a developer
 machine produce the image the same way.
 
+The other workflow, `.github/workflows/testsuite.yml`, builds no image. It is
+started by hand, brings Trustant up on the runner from a branch and runs the
+Playwright test suite against it. See [testsuite-ci.md](testsuite-ci.md).
+
 ## Upstream Pi image payload (#71)
 
 This section supersedes earlier Pi-tarball staging requirements. `image.sh`

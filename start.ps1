@@ -39,15 +39,17 @@
 #   .\start.ps1 -User bob       mirror a different user name (default: $env:USERNAME)
 #   .\start.ps1 -Distro name    use a different WSL instance name (default: trudev)
 #   .\start.ps1 -BaseDistro X   install from a different image (default: Ubuntu-24.04)
+#   .\start.ps1 -c / -Clean     unregister the MCP server from every agent, delete trumcp.exe
+#   .\start.ps1 -h / -Help      list the options
 #
 # NOTE: this file is deliberately pure ASCII. Windows PowerShell 5.1 reads a
 # BOM-less .ps1 as ANSI, so any non-ASCII character here would be mangled.
 #
 #Requires -Version 5.1
 # Every flag carries start.sh's short form as an alias, so the same muscle
-# memory works on both hosts: -v, -n, -s, -k. The script has no
+# memory works on both hosts: -v, -n, -s, -k, -c, -h. The script has no
 # [CmdletBinding()], so there are no common parameters and -v cannot collide
-# with -Verbose. All four bind by exact alias match, which PowerShell resolves
+# with -Verbose. All six bind by exact alias match, which PowerShell resolves
 # ahead of any prefix match - so -n is -NoRun (not the -NoStart prefix) and -s
 # is -Stop.
 #
@@ -64,7 +66,9 @@ param(
     [Alias('n')][switch]$NoRun,
     [switch]$NoStart,
     [Alias('s')][switch]$Stop,
-    [Alias('k')][switch]$Destroy
+    [Alias('k')][switch]$Destroy,
+    [Alias('c')][switch]$Clean,
+    [Alias('h')][switch]$Help
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,6 +88,82 @@ $BASE_PACKAGES = 'sudo curl ca-certificates git iproute2 iptables zstd unzip'
 function Write-Ok   { param([string]$m) Write-Host "OK  $m" -ForegroundColor Green }
 function Write-Warn { param([string]$m) Write-Host "!!  $m" -ForegroundColor Yellow }
 function Write-Step { param([string]$m) Write-Host "--- $m ---" -ForegroundColor Cyan }
+
+# --- trumcp install helpers (issue #296) ---------------------------------------
+# trumcp.exe is the stdio MCP server of every open Claude Code / Claude Desktop /
+# Codex session, so it is usually RUNNING when start.ps1 runs again. Windows
+# refuses to overwrite or delete a running exe but allows renaming it, so the
+# install works like start.sh's `cp .tmp && mv -f`: copy to .tmp, rename the
+# current binary aside (.old), rename the new one into place. The agents keep
+# the renamed file until they restart; the .old copies are swept on the next
+# start, and the ones still in use are left for the start after that.
+function Get-TrumcpBin { Join-Path $env:USERPROFILE '.local\bin\trumcp.exe' }
+
+# Delete the .old copies a previous install or -c left; the ones in use stay.
+function Remove-OldTrumcp {
+    param([string]$bin)
+    $dir = Split-Path $bin
+    if (-not (Test-Path $dir)) { return }
+    Get-ChildItem -Path $dir -Filter 'trumcp.exe.old*' -ErrorAction SilentlyContinue | ForEach-Object {
+        try { Remove-Item -Force $_.FullName -ErrorAction Stop } catch { }
+    }
+}
+
+# Rename $bin aside: .old, or .old-<timestamp> when .old is still in use.
+# Returns the new path; throws when even the rename fails.
+function Move-TrumcpAside {
+    param([string]$bin)
+    $old = "$bin.old"
+    if (Test-Path $old) { $old = "$bin.old-" + (Get-Date -Format 'yyyyMMdd-HHmmss') }
+    Move-Item -Force $bin $old -ErrorAction Stop
+    return $old
+}
+
+# The parents of the processes running trumcp.exe (claude.exe, Codex...), for
+# the message when the binary cannot be replaced or deleted.
+function Get-TrumcpUsers {
+    $list = @()
+    Get-CimInstance Win32_Process -Filter "Name='trumcp.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
+        $p = Get-CimInstance Win32_Process -Filter "ProcessId=$($_.ParentProcessId)" -ErrorAction SilentlyContinue
+        $who = if ($p) { "$($p.Name) (pid $($_.ParentProcessId))" } else { "trumcp.exe (pid $($_.ProcessId))" }
+        $list += $who
+    }
+    return @($list | Sort-Object -Unique)
+}
+
+# Install $built as $bin. Returns 'same' (already that build, nothing done),
+# 'new', 'updated' (the running copy was renamed aside: the agents keep it until
+# they restart), or $null after a warning naming the cause.
+function Install-Trumcp {
+    param([string]$built, [string]$bin)
+    $tmp = "$bin.tmp"
+    try {
+        New-Item -ItemType Directory -Force -Path (Split-Path $bin) | Out-Null
+        Remove-OldTrumcp $bin
+        $same = $false
+        if (Test-Path $bin) {
+            try { $same = (Get-FileHash $bin -ErrorAction Stop).Hash -eq (Get-FileHash $built -ErrorAction Stop).Hash } catch { $same = $false }
+        }
+        if ($same) { return 'same' }
+        Copy-Item -Force $built $tmp -ErrorAction Stop
+        $state = 'new'
+        if (Test-Path $bin) {
+            Move-TrumcpAside $bin | Out-Null
+            $state = 'updated'
+        }
+        Move-Item -Force $tmp $bin -ErrorAction Stop
+        return $state
+    } catch {
+        Remove-Item -Force $tmp -ErrorAction SilentlyContinue
+        $why = $_.Exception.Message
+        $users = Get-TrumcpUsers
+        if ($users.Count -gt 0) { $why = "in use by $($users -join ', '): $why" }
+        Write-Warn "could not install ${bin}: $why"
+        Write-Warn 'MCP server not registered: close the agents running trumcp.exe, or run .\start.ps1 again later'
+        return $null
+    }
+}
+# --- end trumcp install helpers -----------------------------------------------
 function Fail       { param([string]$m) Write-Host "XX  $m" -ForegroundColor Red; exit 1 }
 
 # wsl.exe emits UTF-16LE unless WSL_UTF8 is set, which turns every `--list`
@@ -150,6 +230,65 @@ function Restore-Console {
     [Console]::OutputEncoding = $prevOutputEncoding
 }
 
+# --- -h / -Help ---------------------------------------------------------------
+if ($Help) {
+    Write-Host @'
+Usage: .\start.ps1 [options]
+
+  (none)            create the WSL distro if needed, run ./start.sh in it,
+                    ./run.sh, then check the MCP server and register it in
+                    the agents found; Ctrl-C stops the dev server and removes
+                    the MCP server from the agents
+  -n, -NoRun        provision and register the MCP server (kept until -c), but
+                    finish without ./run.sh and without VS Code
+  -v, -VSCode       same, but open VS Code on the mount instead of ./run.sh
+  -NoStart          provision the distro only, do not run ./start.sh
+  -s, -Stop         terminate the distro, keeping it (re-run to restart)
+  -k, -Destroy      unregister the distro - DELETES its Linux filesystem
+  -c, -Clean        remove every MCP installation: unregister trumcp from
+                    Claude Code, Claude Desktop and Codex, delete trumcp.exe
+  -User name        mirror a different user name (default: your Windows name)
+  -Distro name      WSL instance name (default: trudev)
+  -BaseDistro name  image to install from (default: Ubuntu-24.04)
+  -h, -Help         this help
+'@
+    Restore-Console
+    exit 0
+}
+
+# --- -c / -Clean: remove the MCP installations --------------------------------
+# The counterpart of ./start.sh -c. Touches no distro, so it runs before any
+# WSL check. trumcp --clean with no agent flag deregisters from all of them.
+if ($Clean) {
+    $bin = Get-TrumcpBin
+    Remove-OldTrumcp $bin
+    if (-not (Test-Path $bin)) {
+        Write-Warn "$bin not found: no MCP installation to clean"
+        Restore-Console
+        exit 0
+    }
+    & $bin --clean
+    if ($LASTEXITCODE -ne 0) { Write-Warn 'trumcp --clean reported errors' }
+    # A running agent holds the exe: it cannot be deleted, only renamed aside
+    # (issue #296); the next start deletes it once the agents have restarted.
+    try {
+        Remove-Item -Force $bin -ErrorAction Stop
+        Write-Ok "MCP server removed from Claude Code, Claude Desktop and Codex, and $bin deleted"
+    } catch {
+        Write-Ok 'MCP server removed from Claude Code, Claude Desktop and Codex'
+        $users = Get-TrumcpUsers
+        try {
+            $old = Move-TrumcpAside $bin
+            Write-Warn "$bin is in use by $($users -join ', '): renamed to $(Split-Path -Leaf $old), deleted on the next start"
+        } catch {
+            Write-Warn "could not delete or rename ${bin} (in use by $($users -join ', ')): $($_.Exception.Message)"
+        }
+    }
+    Write-Host '  restart the agents to drop it; .\start.ps1 registers it again'
+    Restore-Console
+    exit 0
+}
+
 # --- resolve the mirrored user name -----------------------------------------
 # start.sh mirrors the macOS user into the VM so the mounted worktree keeps the
 # host's ownership. Same idea here: default to the Windows account name, folded
@@ -198,8 +337,11 @@ if ($Destroy) {
     }
     Write-Warn "This unregisters '$Distro' and PERMANENTLY DELETES its Linux filesystem."
     Write-Warn "This repository lives on Windows and is not affected."
-    $answer = Read-Host "Type the distribution name to confirm"
-    if ($answer -ne $Distro) { Fail 'aborted - nothing was deleted' }
+    # uninstall.ps1 has already asked (TRUSTANT_ASSUME_YES=1, issue #300).
+    if ($env:TRUSTANT_ASSUME_YES -ne '1') {
+        $answer = Read-Host "Type the distribution name to confirm"
+        if ($answer -ne $Distro) { Fail 'aborted - nothing was deleted' }
+    }
     Write-Step "Unregistering '$Distro'"
     & wsl.exe --unregister $Distro
     if ($LASTEXITCODE -ne 0) { Fail "failed to unregister '$Distro'" }
@@ -503,11 +645,10 @@ function Show-NextSteps {
 }
 
 # --- final step: ./run.sh (default), VS Code (-v), or neither (-n) ------------
-# The Windows counterpart of start.sh's finish block. start.sh cannot take this
-# step itself: its native-Linux path - the one WSL takes - deliberately disables
-# both ("if $NATIVE_LINUX; then OPEN_VSCODE=0; RUN_APP=0; fi"), because on a
-# native host it has no VM to shell into. So the choice is made here instead,
-# and start.sh stays Windows-unaware.
+# The Windows counterpart of start.sh's finish block. start.sh is run with -n,
+# so its native-Linux path - the one WSL takes - stops before run.sh: the agents
+# and trumcp live on the Windows side, so the step is taken here instead, and
+# start.sh stays Windows-unaware.
 
 # Opens VS Code on the mounted worktree over the WSL remote authority. There is
 # no Remote-SSH hop as there is on macOS: the sources are on the Windows
@@ -543,12 +684,76 @@ Write-Step "Running ./start.sh in '$Distro' as '$User'"
 # the warning reads as a per-run price and invites destroying the cache.
 Write-Warn 'start.sh downloads a ~4GB package plus a ~1.5GB ollama build and installs k3s inside the distribution'
 Write-Warn 'both are cached in dist\ on this drive - later runs reuse them and do not re-download'
-& wsl.exe -d $Distro -u $User --cd $RepoWsl -- bash ./start.sh
+# TRUSTANT_SKIP_MCP: the agents to register trumcp in are on the Windows side,
+# so start.sh (Windows-unaware) must not register the ones inside WSL;
+# Register-Mcp below does it for Windows.
+# -n: the final step (run.sh, VS Code or neither) is taken below, not by start.sh.
+& wsl.exe -d $Distro -u $User --cd $RepoWsl -- env TRUSTANT_SKIP_MCP=1 bash ./start.sh -n
 $startExit = $LASTEXITCODE
 if ($startExit -ne 0) {
     Restore-Console
     Fail "start.sh failed inside '$Distro' (exit $startExit)"
 }
+
+# --- MCP server: build trumcp in the VM, register it in the Windows agents ---
+# The Windows counterpart of start.sh's ensure_mcp. trumcp runs on Windows, next
+# to the agents, but is COMPILED in the WSL distro (util/trumcp-build.sh), so
+# Windows needs no Go. It reaches the dev server on 127.0.0.1:8910 through WSL's
+# localhost forwarding (trumcp's Windows default when current.ip is absent).
+# Never fatal: a failure is a warning. See spec/22-mcpserver.md.
+#
+# When run.sh follows (the default, issue #281) this only builds and installs:
+# `trumcp --up` registers once the server is up and the registration is removed
+# when run.sh ends (see the final step). With -v/-n nothing owns that lifetime,
+# so the registration is done here and stays until .\start.ps1 -c.
+$script:McpBin = $null
+$script:McpFlags = @()
+$script:McpNames = ''
+function Register-Mcp {
+    $flags = @(); $names = @()
+    $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
+    if (Get-Command claude -ErrorAction SilentlyContinue) { $flags += '-c'; $names += 'Claude Code' }
+    # Classic installer (%APPDATA%\Claude, %LOCALAPPDATA%\AnthropicClaude) or the
+    # Microsoft Store build (package Claude_<id>, data in Claude-Data) — issue #292.
+    if ((Test-Path (Join-Path $env:APPDATA 'Claude')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'AnthropicClaude')) -or
+        (Test-Path (Join-Path $env:LOCALAPPDATA 'Packages\Claude_*')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Claude-Data\claude_*'))) {
+        $flags += '-d'; $names += 'Claude Desktop'
+    }
+    if ((Get-Command codex -ErrorAction SilentlyContinue) -or (Test-Path $codexHome)) { $flags += '-x'; $names += 'Codex' }
+    if ($flags.Count -eq 0) {
+        Write-Warn 'no agent found (Claude Code, Claude Desktop, Codex): MCP server not registered'
+        return
+    }
+    $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
+    Write-Step "Building trumcp (windows/$arch) in '$Distro'"
+    & wsl.exe -d $Distro -u $User --cd $RepoWsl -- bash ./util/trumcp-build.sh windows $arch | Out-Null
+    $built = Join-Path $RepoWin "dist\trumcp-windows-$arch.exe"
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $built)) {
+        Write-Warn 'trumcp build failed in the VM: MCP server not registered'
+        return
+    }
+    $bin = Get-TrumcpBin
+    $state = Install-Trumcp $built $bin
+    if (-not $state) { return }
+    if ($state -eq 'updated') { Write-Host '  trumcp.exe updated: restart Claude Code / Claude Desktop / Codex to use the new one' }
+    if (-not ($VSCode -or $NoRun)) {
+        $script:McpBin = $bin
+        $script:McpFlags = $flags
+        $script:McpNames = $names -join ', '
+        return
+    }
+    $done = @()
+    for ($i = 0; $i -lt $flags.Count; $i++) {
+        & $bin $flags[$i] --port 8910
+        if ($LASTEXITCODE -eq 0) { $done += $names[$i] } else { Write-Warn "$($names[$i]): MCP server registration failed" }
+    }
+    if ($done.Count -gt 0) {
+        Write-Ok "MCP server `"trustant`" registered in: $($done -join ', ')"
+        Write-Host "  restart $($done -join ' / ') to see it, then start by asking to list the MCP apps"
+        Write-Host '  (to remove it: .\start.ps1 -c)'
+    }
+}
+Register-Mcp
 
 # --- take the final step ------------------------------------------------------
 if ($VSCode) {
@@ -572,8 +777,56 @@ if ($NoRun) {
 # run.sh takes none.
 Write-Step "Running ./run.sh in '$Distro' as '$User'"
 Write-Host 'Press Control-C to stop. Use .\start.ps1 to start again.'
-& wsl.exe -d $Distro -u $User --cd $RepoWsl -- bash ./run.sh
-$runExit = $LASTEXITCODE
+# `trumcp --up` runs next to it, on Windows: it waits for the server, checks the
+# MCP entry point and the current app, registers the agents and prints the
+# closing lines, which is why run.sh is told (TRUSTANT_FROM_START=1) to print
+# the URL only. The finally block also runs on Ctrl-C: the server the agents
+# were pointed at is gone, so the registration is removed.
+$up = $null
+$fromStart = '0'
+if ($script:McpBin) {
+    $up = Start-Process -FilePath $script:McpBin -ArgumentList (@('--up') + $script:McpFlags + @('--port', '8910')) -NoNewWindow -PassThru
+    $null = $up.Handle   # without it ExitCode stays empty after the exit
+    $fromStart = '1'
+}
+# Opens the default browser on Trustant once it answers on :8910 (issue #298)
+# AND the MCP installation is over (issue #300): a background job that first
+# waits for `trumcp --up` to end - it has then initialized the current app and
+# registered the agents - and then polls the URL through WSL's localhost
+# forwarding. Without trumcp it only polls.
+# $env:TRUSTANT_NO_BROWSER = '1' skips it.
+$browserJob = $null
+if ($env:TRUSTANT_NO_BROWSER -ne '1') {
+    $upId = if ($up) { $up.Id } else { 0 }
+    $browserJob = Start-Job -ArgumentList 'http://trustant.127.0.0.1.nip.io:8910/', $upId -ScriptBlock {
+        param($url, $upId)
+        if ($upId) { Wait-Process -Id $upId -ErrorAction SilentlyContinue }
+        for ($i = 0; $i -lt 300; $i++) {
+            & curl.exe -s -o NUL -m 3 $url
+            if ($LASTEXITCODE -eq 0) { Start-Process $url; return }
+            Start-Sleep -Seconds 2
+        }
+    }
+}
+$runExit = 0
+try {
+    & wsl.exe -d $Distro -u $User --cd $RepoWsl -- env "TRUSTANT_FROM_START=$fromStart" bash ./run.sh
+    $runExit = $LASTEXITCODE
+} finally {
+    if ($browserJob) {
+        try { Stop-Job $browserJob; Remove-Job $browserJob -Force } catch { }
+    }
+    if ($up) {
+        $registered = $up.HasExited -and ($up.ExitCode -eq 0)
+        if (-not $up.HasExited) { try { $up.Kill() } catch { } }
+        $cleanFlags = $script:McpFlags
+        # `| Out-Null`, never `*> $null` or `2>&1`: Windows PowerShell 5.1 turns a
+        # redirected stderr line of a native command into a terminating error
+        # under $ErrorActionPreference = 'Stop', and this is a finally block.
+        & $script:McpBin --clean @cleanFlags | Out-Null
+        if ($registered) { Write-Ok "MCP server removed from $($script:McpNames)" }
+    }
+}
 
 Show-NextSteps 'Trustant development environment ready'
 Restore-Console

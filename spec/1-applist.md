@@ -197,40 +197,48 @@ The Git Push and Publish buttons are always rendered and always call their respe
 
 ## Adding an application
 
-The modal makes the user choose, explicitly, between two different things,
-both fed by the published index ([15-starters.md](15-starters.md)):
+The modal makes the user choose, explicitly, between three different things;
+starters and templates are fed by the published index
+([15-starters.md](15-starters.md)):
 
 - **New application** — create a NEW application from a minimal **starter**
   skeleton; the user then builds the features with the AI assistant. This is
   the starter form described below.
+- **Import from Lovable** — clone a Lovable project and convert it to run in
+  Trustant ([21-lovable.md](21-lovable.md)).
 - **From a template** — copy an EXISTING, working application from the
   catalog (`applications` in the index) and run and customize it as their own.
 
-A two-button mode switch at the top of the modal selects between them. Each
-button carries a short subtitle ("start from a starter skeleton" / "copy a
-ready-made application"), and a one-line explanation under the switch follows
+A three-button mode switch, in that order, at the top of the modal selects between them. Each
+button carries a short subtitle ("start from a starter skeleton" / "clone and
+convert a Lovable app" / "copy a ready-made application"), and a one-line explanation under the switch follows
 the mode:
 
 - New: "Create a NEW application from a minimal starter. You build the
   features with the AI assistant."
+- Lovable: "Clone a Lovable app and convert it to run in Trustant."
 - Template: "Copy an EXISTING working application, then run and customize it
   as your own."
 
 The modal title follows the mode too: **"New Application"** /
-**"Application from Template"**.
+**"Import from Lovable"** / **"Application from Template"**.
 
 Under **From a template** a horizontal, horizontally-scrollable tab strip lists
 one tab per group of `applications`, ordered by group name (which reproduces
 the published order, since `index.py` sorts groups by name): `Apps`, `Chat`,
 `Demo`, `Utilities`, … The first group is selected on entering the mode. The
-strip is never shown under **New application**.
+strip is never shown in the other modes.
 
 When the index publishes no applications — or could not be loaded — **neither
-the mode switch nor the tab strip is rendered** and the modal is exactly the
-starter form, titled "New Application".
+the template button nor the tab strip is rendered**. The mode switch itself is
+always visible, so Import from Lovable stays reachable. The buttons stack on
+narrow screens, and their subtitles are small, not uppercase, and wrap rather
+than overflow.
 
 Switching modes never loses the other mode's state: the starter form keeps its
-radio selection and any typed name. Reopening the modal always resets to
+radio selection, and the starter and Lovable forms each keep their own typed
+name and repository. A late starter load or a GitHub connect never clears a
+typed repository. Reopening the modal always resets to
 **New application**, with the catalog back at its first group and carousel.
 
 ### Template mode
@@ -239,7 +247,7 @@ While **From a template** is active the modal grows to **half the viewport width
 and 80% of the viewport height**. It is centred in a full-viewport scrim, so the
 80% height leaves **10% of the page free above and below**. The starter form
 keeps the default modal size, so the larger size lasts only as long as the
-catalog is being browsed — switching to New application, closing the modal, or reopening it
+catalog is being browsed — switching to another mode, closing the modal, or reopening it
 all restore the default. Below 900px wide, where half a viewport would be
 unusable, the width falls back to the near-full width the modal uses elsewhere.
 
@@ -248,7 +256,7 @@ right arrow** either side stepping through the group in published order. The
 arrows **wrap** at both ends — a group is a short ring, not a list with a start
 and a finish — and are hidden entirely for a group of one, where they would do
 nothing. `ArrowLeft` / `ArrowRight` step the carousel too, but only while the
-carousel is what the modal is showing: never under New application and never while
+carousel is what the modal is showing: never in the other modes and never while
 the name panel is up. A **"<n> of <total>"** counter sits under the carousel,
 and is omitted for a group of one.
 
@@ -304,7 +312,26 @@ downstream (the creating modal, the `missing_env` path, the list refresh) is
 shared with the Starter path.
 
 The GitHub datalist notice, the GitHub connect form and the SSH key fallback are
-**Starter-only**; a catalog application's repository is fixed and public.
+for **New application** and **Import from Lovable** only; a catalog application's repository is fixed and public.
+
+### Import from Lovable
+
+The same form as New application without the starter list. It behaves like "My
+Application Starter" (editable repository, GitHub datalist, connect form, SSH
+fallback, default name `lovableapp`) but the repository may also be a GitHub URL
+and carry an optional `@branch` (`https://github.com/user/my-app`,
+`user/my-app@dev`). Create sends `source: "lovable"`; the backend clones and
+converts the project ([21-lovable.md](21-lovable.md)). While it works the
+creating modal reads *"Cloning and converting the Lovable project..."*; on
+success it shows the applied changes and the flagged items from
+`report_summary`, and says the agent finishes the conversion on the first
+launch. A non-Lovable repository fails with a message suggesting "My Application
+Starter".
+
+Entering the mode (not clicking its button again) opens the "My Application
+Starter" dialog described below with Lovable text instead: the repository must
+be a Lovable project, Trustant converts it and the agent finishes on first
+launch, and later pushes are normal commits, never a force-push.
 
 ### New application (starter form)
 
@@ -312,19 +339,8 @@ The starter form is starter-driven. Under the heading **"Choose a
 starter"** it shows a vertical radio list built from `GET /api/starters`
 ([15-starters.md](15-starters.md)): one row per starter with the **Name** as a
 link to `https://github.com/<repo>` (opens in a new tab and must not toggle the
-radio), followed by the **Description**. The last two rows are always **"Lovable
-project repo"** and then **"My Application Starter"**.
-
-**"Lovable project repo"** behaves like "My Application Starter" (editable
-repository, GitHub datalist, connect form, SSH fallback, default name
-`lovableapp`) but the repository may also be a GitHub URL and carry an optional
-`@branch` (`https://github.com/user/my-app`, `user/my-app@dev`). Create sends
-`source: "lovable"`; the backend clones and converts the project
-([21-lovable.md](21-lovable.md)). While it works the creating modal reads
-*"Cloning and converting the Lovable project..."*; on success it shows the
-applied changes and the flagged items from `report_summary`, and says the agent
-finishes the conversion on the first launch. A non-Lovable repository fails with
-a message suggesting "My Application Starter".
+radio), followed by the **Description**. The last row is always **"My
+Application Starter"**.
 
 The first row is preselected. When the starter list cannot be loaded the
 endpoint returns a warning, which is shown under the list; "My Application
@@ -343,11 +359,6 @@ There is no password field: the backend reuses an existing user's password or
 generates one ([2-repo.md](2-repo.md)).
 
 with a button "Create" and "Cancel"
-
-Selecting **"Lovable project repo"** opens the same dialog with Lovable text
-instead: the repository must be a Lovable project, Trustant converts it and the
-agent finishes on first launch, and later pushes are normal commits, never a
-force-push.
 
 Selecting **"My Application Starter"** opens a warning dialog:
 
@@ -478,7 +489,7 @@ You can click the button `edit` to open an app
 
 ## Revert
 
-The Revert action is part of the **Utils** pulldown in the application screen (`app.html`). See "Utils Pulldown" and "Revert" in [3-app.md](3-app.md) for the full behavior.
+The Revert action is part of the **Changes** menu on the right rail of the application screen (`app.html`). See "Changes" and "Revert" in [3-app.md](3-app.md) for the full behavior.
 
 # Git Push
 

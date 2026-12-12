@@ -39,9 +39,12 @@ scripts as ANSI.
     `X:` (PowerShell);
   - the target folder must already exist - it is never created; only
     `trustant` is created inside it;
-  - `<target>/trustant` must not exist; the error suggests removing it
-    (`rm -rf <dest>` / `Remove-Item -Recurse -Force <dest>`) or running
-    `start.sh`/`start.ps1` there.
+  - when `<target>/trustant` already exists (issue #298) it is **updated in
+    place** instead of cloned: `cd <dest>`, `git pull origin main`
+    (`TRUSTANT_REF` when set), `git submodule update --init --recursive`, then
+    the closing `IMPORTANT:` box is shown again and the installer stops -
+    no requirement checks, `.env` or downloads. A failed update prints an
+    error suggesting to fix the checkout or remove it and retry.
 
   The installer then `cd`s (`Set-Location`, which also switches drive) into
   the target.
@@ -88,9 +91,20 @@ scripts as ANSI.
   - A non-empty file already there (e.g. from the preloaded `dist/`) is kept.
     Downloads go to `<file>.part` and are moved into place only when complete
     (`curl`, `curl.exe` on Windows - much faster than `Invoke-WebRequest`).
-- **It does not start Trustant.** It ends with
-  `Trustant download is ready, please cd <dir> and type ./start.sh`
-  (PowerShell: `... type .\start.ps1`, plus a hint to run
+- **It does not start Trustant.** It ends with a `*`-bordered `IMPORTANT:`
+  box (issue #298) of eight steps: close Claude Desktop or Codex first (or
+  restart them later); open a terminal, `cd <dir>` and type `./start.sh`
+  (PowerShell: open PowerShell and type `.\start.ps1`); the first run takes a
+  few minutes because it creates a virtual machine - wait for the browser
+  window with "Select your AI provider"; start (or restart) Claude Desktop or
+  Codex and ask "show trustant app" and "list trustant apps"; terminate with
+  `^C` and repeat the steps to start again; publishing apps requires a
+  TruServerless or Apache OpenServerless installation - visit
+  https://trustant.ai to learn how to get one; the support forum is at
+  https://support.trustant.ai; uninstall everything with
+  `cd <dir> ; ./uninstall.sh` (PowerShell: `.\uninstall.ps1`, see
+  [uninstall.md](uninstall.md)).
+  (PowerShell adds, after the box, a hint to run
   `powershell -ExecutionPolicy Bypass -File .\start.ps1` if the default policy
   refuses a local `.ps1`, and
   `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy Bypass` to make it

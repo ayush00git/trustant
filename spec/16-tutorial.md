@@ -2,24 +2,23 @@ This file describes the interactive guided tutorials, implemented in
 `web/js/tutorial.js` and loaded by `app.html` and `applist.html`. The engine is
 unit-tested by `tests/tutorial-spotlight.test.mjs` (`npm --prefix tests run test:tutorial`).
 
-# Tutorial pulldown
+# Tutorial menu
 
-The application page shows a **Tutorial** pulldown (book icon, label
-"Tutorial", chevron-down) as the **second control in the top bar**, immediately
-after the sidebar open/close toggle and before **Terminal** (see
-[3-app.md](3-app.md)).
-
-It contains, in this order:
+The application page shows a **Tutorial** icon (book) on its left rail, the last
+button after Utils (see [3-app.md](3-app.md) "Sidebars"). It opens a fly-out
+menu containing, in this order:
 
 1. **Templates** — starts the templates walkthrough. The tour key stays
    `notebook`, and so do the `data-tour` names below: renaming those is a
    cross-repo protocol change with the `trustant-acp` bridge, while the label
    is only what the user reads.
-2. **Menus** — starts the walkthrough of the Config and Utils pulldowns.
-3. **Toolbar** — starts the walkthrough of the top bar's controls.
+2. **Menus** — starts the walkthrough of the Panels, Config, Utils and Changes
+   menus.
+3. **Sidebars** — starts the walkthrough of the two rails. Its tour key stays
+   `toolbar`, so a tour saved by an older page still resumes.
 
-The pulldown closes after an item is selected and when the user clicks outside
-it, exactly like Config and Utils.
+The menu closes after an item is selected and when the user clicks outside it,
+exactly like the other rail menus.
 
 # Interaction model
 
@@ -102,10 +101,11 @@ A tutorial guides one action at a time:
   it are never buried under the mask.
 - A step may declare a **precondition**: a state it needs, with its own
   spotlight and remedy text, which resolves on its own once the state holds.
-  The Templates tutorial uses one for the assistant sidebar (below). A
+  The Templates tutorial uses one for the Chat panel (below). A
   precondition may also carry a **`fix`**, which the tutorial runs once on
   entering the step to establish the state itself rather than waiting for the
-  user — the Menus tour opens the dropdown it is describing this way, since the
+  user — the Menus tour opens the menu it is describing this way, and the
+  Templates tour turns the Chat panel back on, since the
   overlay makes it unopenable by the user.
 - A tour may declare a **`cleanup`**, run whenever it ends — finishing, exiting
   or Escape — to put back anything it changed to describe it.
@@ -153,7 +153,7 @@ read that DOM. The TruACP UI ships a tour bridge (`web/tour-bridge.ts` in the
   a step the user has not completed.
 - Rects are shifted by the iframe's position and **clipped to the iframe box**.
   Without the clip a scrolled notebook list punches the hole over the preview
-  pane or the top bar. A target clipped away is off the frame's fold, and the
+  pane or the rails. A target clipped away is off the frame's fold, and the
   host asks the frame to scroll it into view (`{type: "scroll", target, index}`)
   — wheel events over the overlay scroll the host document, never the frame.
 - A target is addressed as `frame:<name>`, or `frame:<name>@<index>` /
@@ -164,12 +164,14 @@ Target names: `notebook-toggle`, `notebook-refresh`, `notebook-source`,
 
 # Tutorial: Templates
 
-Runs on `app.html`. Every step that needs the frame carries the **assistant
-sidebar precondition**: the sidebar toggle hides `#leftFrame` and the choice is
-remembered in `localStorage`, so a user who collapsed it once would otherwise
-find every step waiting on a frame that can never report. While it is hidden the
-tour spotlights `#sidebarToggleBtn` — "The templates live in the assistant
-panel. Click here to show it." — and continues by itself once it is back.
+Runs on `app.html`. Every step that needs the frame carries the **Chat panel
+precondition**: the Panels menu can close the Chat panel, which hides
+`#leftFrame`, and the choice is remembered in `localStorage`, so a user who
+closed it once would otherwise find every step waiting on a frame that can
+never report. The precondition's `fix` turns the panel back on through
+`window.TrustantPanels.set('chat', true)`. Where that hook is missing the tour
+spotlights `#panelsBtn` — "The templates live in the Chat panel. Open Panels and
+turn on Chat." — and continues by itself once the frame is back.
 
 1. **Open Templates** — spotlight the templates icon. "Click here to open your
    templates." Advances when the panel is open.
@@ -197,70 +199,76 @@ panel. Click here to show it." — and continues by itself once it is back.
 
 # Tutorial: Menus
 
-Runs on `app.html` and describes the two pulldowns. Every step continues with
+Runs on `app.html` and describes the rail menus. Every step continues with
 **Next**.
 
-**The tour opens the menus itself.** The overlay swallows clicks, so a dropdown
-the user is asked to look at can never be opened by the user: each step declares
-a precondition whose `fix` opens the menu it describes and closes the other, so
-exactly one dropdown is on screen at a time. The tour's `cleanup` closes both
-however it ends — finishing, **Exit tutorial** or Escape — because a menu left
-open is a page the user did not put in that state.
+**The tour opens the menus itself.** The overlay swallows clicks, so a menu the
+user is asked to look at can never be opened by the user: each step declares a
+precondition whose `fix` opens the menu it describes and closes every other rail
+menu (`panelsMenu`, `configMenu`, `utilsMenu`, `changesMenu`, `tutorialMenu`),
+so exactly one fly-out is on screen at a time. The tour's `cleanup` closes them
+all however it ends — finishing, **Exit tutorial** or Escape — because a menu
+left open is a page the user did not put in that state.
 
-Steps 1-4 cover **Config**: the menu as a whole (button and dropdown spotlighted
-together), then **Env** (environment variables, development and production),
-**Skills** (ready-made abilities for the assistant) and **AGENTS.md** (the
-instructions the assistant reads before working on the application).
+1. **Panels** — the menu and button together: what the workspace shows side by
+   side (Chat, App), that the bar between them resizes them, and that the Chat
+   panel's tabs switch it to the data browsers.
+2. **Config** — the menu as a whole, then **Env** (environment variables,
+   development and production), **Skills** (ready-made abilities for the
+   assistant) and **AGENTS.md** (the instructions the assistant reads before
+   working on the application).
+3. **Utils** — the menu as a whole, then **Redeploy** (server-side rebuild),
+   **Clean** (removes build artefacts, the preview stays down until a
+   redeploy), **Debug** (the running application's log) and **Upload**.
+4. **Changes** — the menu and its badge (green when there is nothing to commit,
+   orange with the number of changed files), then **Commit** and **Revert**
+   (both disabled while there is nothing to save or revert).
+5. **Tutorial complete** — closes every menu and ends the tutorial.
 
-Steps 5-11 cover **Utils**: the menu as a whole, then **Revert** (throw away
-uncommitted changes; disabled when there is nothing to revert), **Reload and
-Redeploy** spotlighted together (preview refresh versus a server-side rebuild),
-**Clean**, **Debug** (the running application's log), **Files** (read-only
-source browser) and **Upload**.
+# Tutorial: Sidebars
 
-Step 12 closes both menus and ends the tutorial.
+Runs entirely on `app.html` (tour key `toolbar`). Every step explains one rail
+control and continues with **Next** — nothing waits on application state, so the
+tour never changes the application while describing it.
 
-# Tutorial: Toolbar
+The steps follow the left rail, then the right rail, top to bottom:
 
-Runs entirely on `app.html`. Every step explains one control of the top bar and
-continues with **Next** — nothing waits on application state, so the tour never
-changes the application while describing it.
-
-The steps follow the bar from left to right:
-
-1. **The assistant pane** — spotlight the sidebar toggle. It hides and shows the
-   assistant pane; hiding it gives the preview the full width and the session
-   keeps running either way.
-2. **The terminal** — spotlight **Terminal**. It opens a shell inside the
-   application, below the preview.
-3. **Commit** — spotlight **Commit**. It saves the current state of the
-   application to the workspace, stays disabled while there is nothing to save,
-   and the pill to its left says whether anything changed.
-4. **Desktop, tablet and mobile** — spotlight the device toggle as a whole (the
-   three segments are one control). They resize the preview to a desktop, a
-   tablet (820x1180) or a phone (390x844).
-5. **The route** — spotlight **Route**. It chooses which page of the application
-   the preview opens and allows query parameters; the current route is on the
-   button.
-6. **Reload** — spotlight **Reload**. It refreshes the preview; Shift+click
-   redeploys the application instead, rebuilding it before reloading.
-7. **Back** — spotlight **Back**. It leaves the workbench and returns to the
-   application list.
-8. **Tutorial complete** — recaps the seven controls and closes.
+1. **Files** — spotlight the Files icon: a read-only side panel of the
+   application's source, closed with its X.
+2. **Panels** — spotlight the Panels icon: what the workspace shows; the chat
+   session keeps running while its panel is closed.
+3. **The terminal** — spotlight **Terminal**: a shell inside the application, at
+   the bottom of the workspace.
+4. **Light and dark** — spotlight the theme button, the last of the left rail:
+   switches the workbench, chat and data browsers included, between light and
+   dark; remembered.
+5. **Back** — spotlight **Back**: leaves the workbench for the application list.
+6. **Changes** — spotlight the Changes icon: its badge counts the changed files,
+   and it opens Commit and Revert.
+7. **Computer, tablet and phone** — spotlight the device group as a whole (the
+   three buttons are one control): desktop, tablet (820x1180) or phone
+   (390x844).
+8. **The route** — spotlight **Route**: which page the preview opens, with query
+   parameters; hover it for the current route.
+9. **Reload** — spotlight **Reload**: refreshes the preview; Shift+click
+   redeploys instead.
+10. **Tutorial complete** — recaps both rails and closes.
 
 
 # Page requirements
 
 The tutorials address controls by id or marker, which the pages must keep:
 
-- `app.html`: `sidebarToggleBtn`, `terminalBtn`, `saveBtn`, `deviceToggle`,
-  `routeBtn`, `reloadBtn`, `backBtn` — the seven controls of the Toolbar tour —
-  and `leftFrame`, which the Templates tour reaches TruACP through.
-- `app.html`, for the Menus tour: `configBtn`/`configMenu` with `configEnv`,
-  `configSkills`, `configAgents`; `utilsBtn`/`utilsMenu` with `utilsRevert`,
-  `utilsReload`, `utilsRedeploy`, `utilsClean`, `utilsDebug`, `utilsFiles`,
-  `utilsUpload`. A menu is open exactly when its dropdown lacks `hidden`, which
-  is the only state the tour drives.
+- `app.html`: `filesBtn`, `panelsBtn`, `terminalBtn`, `backBtn`, `changesBtn`,
+  `deviceToggle`, `routeBtn`, `reloadBtn`, `themeBtn` — the controls of the Sidebars tour —
+  and `leftFrame`, which the Templates tour reaches TruACP through, plus
+  `window.TrustantPanels` to turn the Chat panel back on.
+- `app.html`, for the Menus tour: `panelsBtn`/`panelsMenu`;
+  `configBtn`/`configMenu` with `configEnv`, `configSkills`, `configAgents`;
+  `utilsBtn`/`utilsMenu` with `utilsRedeploy`, `utilsClean`, `utilsDebug`,
+  `utilsUpload`; `changesBtn`/`changesMenu` with `saveBtn`, `changesRevert`;
+  and `tutorialMenu`, which the tour keeps closed. A menu is open exactly when
+  it lacks `hidden`, which is the only state the tour drives.
 - `applist.html`: `appList`, so a spotlight follows the list when it
   re-renders. The `data-tour-push="<app name>"` markers on the Git Push buttons
   are kept for a future tutorial but are not addressed by any current one.

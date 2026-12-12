@@ -318,6 +318,18 @@ created. The guest reads the cache entry straight off the mount — same path in
 the VM as on the host — so nothing is copied in. An existing cache entry is
 reused as-is; the download runs only when the file is absent.
 
+The extraction is **staged** (issue #285): the archive is unpacked into a
+temporary directory under `/usr/local` and `bin/ollama` + `lib/ollama` are moved
+into place only once the whole archive is out, so a failed extraction leaves the
+previous state untouched. It is retried up to 3 times, because reading the
+tarball off the mount fails transiently on WSL (drvfs, `zstd: error 37 : Read
+error`) while the cache entry itself is intact; only the last failure aborts the
+start. Extracting straight into `/usr/local` once left a `bin/ollama` without its
+`lib/ollama` or unit, and the next start accepted it as installed. "Already
+installed" therefore requires the pinned version **and**
+`/etc/systemd/system/ollama.service`, the last file the install writes (upstream's
+installer writes it too); anything less is reinstalled.
+
 `OLLAMA_VERSION` is a plain variable near the top of `start.sh`, defaulting to
 the image's `ARG OLLAMA_VERSION=` and overridable from the environment. It names
 the cache entry, so changing it downloads that version once and leaves the
@@ -417,6 +429,28 @@ names the one that lost:
 Each stage retries every 4s for up to 10 minutes and then aborts the run with the
 stage that timed out (the second one also reporting the last description seen).
 
+**Stale host-port rules on a fresh install (issue #294).** The truserverless
+package ships a preloaded k3s state built on a machine with another node IP
+(`10.1.0.218` at the time of writing). On its first start in a new VM or distro
+k3s brings up the snapshot's `svclb-traefik` (hostPorts 80/443) and
+`svclb-apihost-proxy` (8080) pods, and the CNI `portmap` plugin writes their
+`CNI-HOSTPORT-DNAT` rules. Seconds later k3s logs `NodeIPs changed for the node`
+and **exits with status 1 on purpose** so systemd restarts it; that exit skips
+the CNI teardown. The restarted k3s recreates the pods with new IPs and appends
+their rules *behind* the stale ones, and iptables takes the first match: `:80`
+is DNATed to a dead pod IP (soon reused by another pod, which refuses it), so
+stage 1 would never pass. The guest script therefore runs
+`prune_stale_hostports` before the first probe and again after every 10 failed
+ones (k3s may still be mid-restart the first time): it lists the live sandboxes
+(`k3s crictl pods -q`) and, for every `CNI-HOSTPORT-DNAT` rule whose sandbox id
+(the `id:` in the portmap comment) is not among them, deletes the rule and
+flushes and deletes its `CNI-DN-*` chain, printing
+`stale host-port rule for <ports> -> <target> removed`. Rules are matched by
+sandbox id, never by IP, so a live pod that reuses an old address is never
+touched. The step is idempotent and never fatal. The ideal fix is in the
+package's postinst (another repo); this keeps `start.sh` self-healing until then.
+Manual scenario: [tests/fresh-install-hostports.md](../tests/fresh-install-hostports.md).
+
 ## GitHub CLI availability in the VM
 
 `start.sh` must explicitly ensure GitHub CLI is installed in the VM with
@@ -441,6 +475,67 @@ default final step is `./run.sh`
 inside the VM (foreground, `limactl shell` in the mounted repo dir, as the
 mirrored user); `./start.sh -v` opens VS Code over Remote-SSH instead, and
 `./start.sh -n` finishes without either.
+
+Just before the final step (VM, existing-VM and native paths alike, also with
+`-n`/`-v`), `start.sh` runs `ensure_mcp`: it builds `trumcp` **in the VM**
+(`util/trumcp-build.sh`, so the host needs no Go), installs it as
+`~/.local/bin/trumcp`, for the agents found on the host (Claude Code, Claude
+Desktop, Codex). With `-n`/`-v` it registers them at once and says which agents
+got it and that they must be restarted. On a default start (issue #281) the
+registration follows the server instead: `trumcp --up` runs in the background
+next to `run.sh` (`mcp_up`), which is started with `TRUSTANT_FROM_START=1` and
+prints the URL only; `--up` then checks the MCP server and the current app,
+registers the agents and prints `Interrupt with ^C` / `Restart with ./start.sh`.
+When `run.sh` ends, Ctrl-C included, `mcp_down` removes the registration
+(`trumcp --clean`) and prints `MCP server removed from <agents>`.
+
+**Browser (issue #298).** On the same default start a second background waiter
+(`browser_up`, stopped by `browser_down` when `run.sh` ends) first waits for
+`trumcp --up` to end (issue #300) - the MCP server is then initialized and
+registered, or has failed with its message; without `trumcp` this wait is
+skipped - and then polls
+`http://trustant.<current.ip, else 127.0.0.1>.nip.io:8910/` every 2s for up to
+10 minutes and opens it on the first answer: `open` on macOS, `xdg-open` on
+Linux only when it exists and `DISPLAY`/`WAYLAND_DISPLAY` is set (a headless
+server is left alone). `start.ps1` does the same with a `Start-Job` that
+`Wait-Process`es on `trumcp --up`, then polls
+`http://trustant.127.0.0.1.nip.io:8910/` (WSL localhost forwarding) and
+`Start-Process`. Not with `-n`/`-v`; `TRUSTANT_NO_BROWSER=1` skips it.
+
+**Installing over a running `trumcp` (issue #296).** `trumcp` is the stdio MCP
+server of every open Claude Code, Claude Desktop or Codex session, so it is
+usually running when `start.sh`/`start.ps1` runs again. `start.sh` copies to
+`trumcp.tmp` and `mv -f`s it over the binary, which Unix allows (the running
+processes keep the old inode). Windows refuses to overwrite or delete a running
+exe but allows renaming it, so `start.ps1` (`Install-Trumcp`) does the same in
+three moves: sweep the `trumcp.exe.old*` copies a previous run left (the ones
+still in use stay, silently), skip the install when the installed binary already
+has the built one's hash, else copy to `trumcp.exe.tmp`, rename the current
+`trumcp.exe` to `trumcp.exe.old` (or `.old-<timestamp>` when `.old` is still in
+use), and rename `.tmp` into place. The agents keep the renamed file until they
+restart, which the script says in one line
+(`trumcp.exe updated: restart Claude Code / Claude Desktop / Codex to use the new one`).
+When even the rename fails, the warning names the cause and the agents holding
+the exe (`in use by claude.exe (pid N), ...`), and what to do (close them or run
+`.\start.ps1` again later); nothing is registered. A failure here is never fatal.
+
+**Leftover VMs (issue #290, macOS).** A `limactl hostagent` that outlives its
+instance (a stop or delete that did not reach it) keeps its VM running. Every
+`trudev` VM has the same MAC and so the same IP: the host then reaches a VM
+without the dev server part of the time and `:8910` flaps. `kill_stale_vms`
+kills every hostagent whose `--pidfile` is this checkout's
+`data/lima/trudev/ha.pid`, except the pid written in that file: `kill`, up to
+10 s, then `kill -9`; the VM ends with its hostagent. It runs at the beginning
+of a start, after `-s` and `-k`, and when a start is interrupted. It warns with
+the pids, is silent when there is none and never fails the start.
+
+`start.ps1` does the same for the Windows agents (`Register-Mcp` and its final
+step, built in the WSL distro) and runs `start.sh -n` with `TRUSTANT_SKIP_MCP=1`.
+Its native calls (`wsl.exe`, `trumcp.exe`) pipe to `Out-Null` and never redirect
+stderr (`*>`, `2>&1`): Windows PowerShell 5.1 turns a redirected stderr line of a
+native command into a terminating error under `$ErrorActionPreference = 'Stop'`,
+which in the `finally` block would skip the removal.
+Failures are warnings (see [22-mcpserver.md](22-mcpserver.md)).
 
 ## .env seeding (first step)
 
@@ -482,6 +577,16 @@ Use `./start.sh -k` first only when you want a clean rebuild.
 ./start.sh -s stops the VM without deleting it, so a later `./start.sh` restarts
 it (no reinstall) — the Stopped path above.
 ./start.sh -k stops and deletes the VM.
+./start.sh -c removes every MCP installation: `~/.local/bin/trumcp --clean`
+(unregisters it from Claude Code, Claude Desktop and Codex), then deletes the
+binary. It touches no VM and runs before any check; a missing binary is a
+warning, nothing to clean. `.\start.ps1 -c` (`-Clean`) does the same on Windows
+with `%USERPROFILE%\.local\bin\trumcp.exe`; when a running agent holds the exe
+it cannot be deleted, so it is renamed to `trumcp.exe.old` with a warning naming
+the agents (`is in use by claude.exe (pid N): renamed to trumcp.exe.old, deleted
+on the next start`), never reported as deleted; the next start or `-c` sweeps it.
+./start.sh -h (`.\start.ps1 -h`, `-Help`) lists the options and exits. Any other
+unknown `start.sh` option fails with the help.
 
 
 ---
@@ -808,7 +913,8 @@ fi`) because a native host has no VM to shell into. `-v`/`-n` handed to
   `wsl -d <distro> -u <user> --cd <path> -- bash ./run.sh`. `bash ./run.sh` for
   the same reason `start.sh` is invoked that way. It stays in the foreground
   because `run.sh` owns `kubefwd` and `air`, so Ctrl-C is how the dev server is
-  stopped; its exit code is the script's exit code.
+  stopped; its exit code is the script's exit code. `trumcp.exe --up` runs next
+  to it and the registration is removed in a `finally` block (see above).
 - **`-v`** — open VS Code on the mounted worktree instead, over the **WSL remote
   authority**: `code --remote wsl+<distro> <linux path>`. Never `ssh-remote+` —
   there is no ssh hop here. The launch comes from Windows rather than a `code .`
@@ -911,3 +1017,7 @@ is the WSL2 default — the distribution's `eth0` address is routable from the
 host, and the apihost `start.sh` publishes is
 `http://<wsl-ip>.nip.io:8080`, on the host-rewrite proxy port, which the
 package's `:80/:443/:6443` firewall dropin does not cover.
+
+**`-k` without the question (issue #300).** `start.ps1 -k` asks to type the
+distribution name before unregistering it; `TRUSTANT_ASSUME_YES=1` skips that
+question. Only `uninstall.ps1` sets it, after its own confirmation.

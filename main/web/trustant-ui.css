@@ -240,62 +240,252 @@ textarea {
     display: none;
 }
 
-/* Compact toolbar (spec/3-app.md, spec/1-applist.md).
- *
- * `is-collapsed` is set on a toolbar by the overflow watcher in
- * web/js/toolbar-collapse.js when its buttons no longer fit the window. Labels
- * are hidden and each button falls back to its `title`/`aria-label`, so the
- * text survives as a tooltip rather than being lost.
- *
- * Labels must be wrapped in `.nu-btn-label` to be hidden at all: a bare text
- * node inside the button cannot be matched by a CSS selector. */
-.is-collapsed .nu-btn-label {
+/* Workbench rails (spec/3-app.md "Sidebars"): two white, icon-only columns
+ * either side of the workspace, borderless so they read as one frame with the
+ * top and bottom strips. Each button's name is its `data-tip` tooltip and its
+ * aria-label; there are no visible labels. */
+.nu-rail {
+    position: relative;
+    z-index: 40;
+    width: 3rem;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: .25rem;
+    padding: .5rem 0;
+    background: #fff;
+}
+
+.nu-rail-sep {
+    width: 1.5rem;
+    height: 1px;
+    margin: .25rem 0;
+    background: var(--nu-rule);
+}
+
+.nu-rail-btn {
+    position: relative;
+    width: 2.5rem;
+    height: 2.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    color: var(--nu-control-text);
+    background: transparent;
+    transition: background-color .15s ease, color .15s ease;
+}
+
+.nu-rail-btn svg {
+    width: 1.25rem;
+    height: 1.25rem;
+}
+
+.nu-rail-btn:hover:not(:disabled) {
+    background: var(--nu-control-hover);
+    color: var(--nu-ink);
+}
+
+.nu-rail-btn:focus-visible {
+    outline: 2px solid var(--nu-brand);
+    outline-offset: 1px;
+}
+
+/* Active: a toggled control (Files, Terminal, the current device) or the
+ * button whose fly-out menu is open. Menus only ever toggle `hidden`, so the
+ * menu state is read with :has() instead of being mirrored in JS. */
+.nu-rail-btn.is-active,
+.nu-rail-group:has(> .nu-flyout:not(.hidden)) > .nu-rail-btn {
+    background: var(--nu-brand-soft);
+    color: var(--nu-ink);
+}
+
+.nu-rail-btn:disabled {
+    cursor: not-allowed;
+    opacity: .4;
+}
+
+/* Count badge on the Changes icon. Colour classes (bg-green-500 clean,
+ * bg-orange-500 dirty) are the ones the old git status pill used. */
+.nu-rail-badge {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    min-width: .625rem;
+    height: .625rem;
+    border-radius: 999px;
+    border: 1.5px solid #fff;
+    color: #fff;
+    font-size: .625rem;
+    font-weight: 600;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.nu-rail-badge:not(:empty) {
+    top: 1px;
+    right: 0;
+    min-width: 1.125rem;
+    height: 1.125rem;
+    padding: 0 .2rem;
+}
+
+/* Tooltips: shown beside the rail, towards the workspace. */
+.nu-rail [data-tip]::after {
+    content: attr(data-tip);
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 60;
+    padding: .25rem .5rem;
+    border-radius: 4px;
+    background: var(--nu-ink);
+    color: var(--nu-paper);
+    font-size: .75rem;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .12s ease;
+}
+
+.nu-rail-left [data-tip]::after {
+    left: calc(100% + .5rem);
+}
+
+.nu-rail-right [data-tip]::after {
+    right: calc(100% + .5rem);
+}
+
+.nu-rail [data-tip]:hover::after,
+.nu-rail [data-tip]:focus-visible::after {
+    opacity: 1;
+    transition-delay: .3s;
+}
+
+/* No tooltip over the button's own open menu. */
+.nu-rail-group:has(> .nu-flyout:not(.hidden)) > [data-tip]::after {
     display: none;
 }
 
-/* Square the buttons up once the label is gone, so the icon sits centred
- * instead of keeping the wider label padding. */
-.is-collapsed .nu-btn {
-    padding-left: .5rem;
-    padding-right: .5rem;
+@media (max-height: 560px) {
+    .nu-rail {
+        gap: 0;
+        padding: .25rem 0;
+    }
+
+    .nu-rail-btn {
+        width: 2.25rem;
+        height: 2.25rem;
+    }
 }
 
-/* Reload reserves a fixed width for its Reload/Redeploy label swap
- * (app.html `min-w-[7.5rem]`); collapsed there is no label to fit. */
-.is-collapsed #reloadBtn {
+/* Small square icon button (panel headers, the Files panel). */
+.nu-icon-btn {
+    width: 1.75rem;
+    height: 1.75rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    color: var(--nu-muted);
+}
+
+.nu-icon-btn:hover {
+    background: var(--nu-control-hover);
+    color: var(--nu-ink);
+}
+
+/* Workspace panels (spec/3-app.md "Panels"). Widths are flex-grow weights
+ * set by app.html; min-width keeps every panel usable. */
+.wb-panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
     min-width: 0;
-}
-
-/* The route is live state the user reads, not a button name, so it stays
- * visible when collapsed — only its "Route:" prefix is a label. */
-.is-collapsed #routeLabel {
-    display: inline;
-}
-
-/* Collapsing only the buttons is not enough to fit a narrow window: the bar
- * also carries three non-button items that together need ~370px. The app name
- * is truncated rather than hidden (it tells the user which app they are in),
- * while the git status drops to its coloured dot, whose text is already
- * duplicated in the Commit button's state. */
-.is-collapsed #appName {
-    max-width: 8rem;
     overflow: hidden;
-    text-overflow: ellipsis;
 }
 
-.is-collapsed #gitText {
+.wb-panel.hidden {
     display: none;
 }
 
-/* The device preview toggle is three icon-only segments; the preview can also
- * be resized by dragging the divider, so it is the safest thing to drop when
- * space runs out entirely. */
-.is-collapsed-tight #deviceToggle {
+/* The Chat panel's tab strip: Chat and the data browsers
+ * (spec/3-app.md "Chat tabs"). Scrolls sideways when the panel is narrow.
+ * It wears the chat header's colour in the workbench theme (see "Workbench
+ * theme" below): white with black labels in light, #222222 with white labels
+ * in dark; the active tab is underlined in the theme's azure. */
+.wb-tabs {
+    --wb-tabs-bg: #f4f4f5;
+    --wb-tabs-ink: #232323;
+    --wb-tabs-line: var(--wb-tabs-ink);
+    flex-shrink: 0;
+    display: flex;
+    align-items: stretch;
+    height: 2rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    background: var(--wb-tabs-bg);
+    scrollbar-width: none;
+}
+
+.wb-tab {
+    flex: none;
+    padding: 0 .75rem;
+    border-bottom: 2px solid transparent;
+    color: var(--wb-tabs-ink);
+    opacity: .7;
+    font-size: var(--nu-label-size);
+    font-weight: var(--nu-label-weight);
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.wb-tab:hover:not(:disabled) {
+    opacity: 1;
+}
+
+.wb-tab.is-active {
+    opacity: 1;
+    border-bottom-color: var(--wb-tabs-line);
+}
+
+.wb-tab:disabled {
+    cursor: not-allowed;
+    opacity: .35;
+}
+
+.wb-tab-view {
+    position: absolute;
+    inset: 0;
+}
+
+.wb-tab-view.hidden {
     display: none;
 }
 
-.is-collapsed-tight #appName {
-    display: none;
+.wb-panel-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+}
+
+.wb-divider {
+    width: 6px;
+    flex: none;
+    cursor: col-resize;
+    background: var(--nu-rule);
+    transition: background-color .15s ease;
+}
+
+.wb-divider:hover,
+.wb-divider.is-dragging {
+    background: var(--nu-brand);
 }
 
 .nu-btn:disabled {
@@ -714,3 +904,135 @@ textarea {
 .tutorial-link:hover {
     color: var(--nu-ink);
 }
+
+/* Workbench theme (spec/3-app.md "Theme"): app.html sets html[data-theme]
+ * to light or dark before its first paint. The accents are one harmonic
+ * palette of azure (the main colour: hover, active, buttons), blue, yellow
+ * and orange, with red only for errors and danger. Dark mode redefines the --nu-* tokens only inside the
+ * frame bars, the Files panel and the workspace, so every existing rule there
+ * recolours itself while modals and the other pages keep their look. */
+html[data-theme="light"] {
+    --wb-accent: #0ea5e9;
+    --wb-accent-ink: #0369a1;
+    --wb-active-bg: #e0f2fe;
+    --wb-orange: #f28c28;
+}
+
+html[data-theme="dark"] {
+    --wb-accent: #38bdf8;
+    --wb-accent-ink: #38bdf8;
+    --wb-active-bg: rgb(56 189 248 / .16);
+    --wb-orange: #ff9a3c;
+}
+
+html[data-theme] .nu-rail,
+html[data-theme] #topStrip,
+html[data-theme] #bottomStrip,
+html[data-theme] #filesPanel,
+html[data-theme] #workbenchBody {
+    --nu-brand: var(--wb-accent-ink);
+    --nu-brand-soft: var(--wb-active-bg);
+}
+
+/* Azure is the main colour: a hovered icon turns azure, a clicked/active one
+ * is azure on an azure tint. */
+html[data-theme] .nu-rail-btn:hover:not(:disabled),
+html[data-theme] #workbenchBody .nu-icon-btn:hover,
+html[data-theme] #filesPanel .nu-icon-btn:hover,
+html[data-theme] .nu-rail .nu-menu-item:hover:not(:disabled) {
+    color: var(--wb-accent-ink);
+}
+
+html[data-theme] .nu-rail-btn.is-active,
+html[data-theme] .nu-rail-group:has(> .nu-flyout:not(.hidden)) > .nu-rail-btn {
+    background: var(--wb-active-bg);
+    color: var(--wb-accent-ink);
+}
+
+html[data-theme] #topStrip .nu-btn-secondary:hover {
+    border-color: var(--wb-accent);
+    color: var(--wb-accent-ink);
+}
+
+html[data-theme] .wb-tab:hover:not(:disabled) {
+    color: var(--wb-accent-ink);
+}
+
+/* Changes badge: azure when clean, orange when there are changes. */
+html[data-theme] .nu-rail-badge.bg-green-500 {
+    background: var(--wb-accent);
+    color: #191919;
+}
+
+html[data-theme] .nu-rail-badge.bg-orange-500 {
+    background: var(--wb-orange);
+    color: #191919;
+}
+
+html[data-theme="light"] .wb-tabs {
+    --wb-tabs-bg: #ffffff;
+    --wb-tabs-ink: #191919;
+    --wb-tabs-line: #0369a1;
+    border-bottom: 1px solid #e5e5e5;
+}
+
+html[data-theme="dark"] .wb-tabs {
+    --wb-tabs-bg: #222222;
+    --wb-tabs-ink: #ffffff;
+    --wb-tabs-line: #38bdf8;
+    border-bottom: 1px solid #363636;
+}
+
+/* Dark: the four frame bars and the Files panel are dark grey with white
+ * icons and text; the workspace behind the panels is the chat's darker grey. */
+html[data-theme="dark"] .nu-rail,
+html[data-theme="dark"] #topStrip,
+html[data-theme="dark"] #bottomStrip,
+html[data-theme="dark"] #filesPanel {
+    --nu-ink: #ffffff;
+    --nu-paper: #222222;
+    --nu-muted: #b3b3b3;
+    --nu-rule: #363636;
+    --nu-accent: #303030;
+    --nu-control-text: #ffffff;
+    --nu-control-bg: #303030;
+    --nu-control-border: #363636;
+    --nu-control-hover: #303030;
+    background: #222222;
+    color: #ffffff;
+}
+
+html[data-theme="dark"] #workbenchBody {
+    --nu-rule: #363636;
+    --nu-muted: #b3b3b3;
+    background: #1c1c1c;
+}
+
+html[data-theme="dark"] .nu-rail-badge {
+    border-color: #222222;
+}
+
+/* The logo: the colour SVG in light, the white mark in dark. */
+.wb-logo-dark {
+    display: none;
+}
+
+html[data-theme="dark"] .wb-logo-light {
+    display: none;
+}
+
+html[data-theme="dark"] .wb-logo-dark {
+    display: block;
+}
+
+/* Theme toggle: the last button of the left rail. It shows the moon in
+ * light (go dark) and the sun in dark (go light). */
+#themeBtn .wb-sun,
+html[data-theme="dark"] #themeBtn .wb-moon {
+    display: none;
+}
+
+html[data-theme="dark"] #themeBtn .wb-sun {
+    display: block;
+}
+
