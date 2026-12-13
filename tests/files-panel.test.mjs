@@ -17,7 +17,9 @@ function element() {
         get textContent() { return text; },
         // Like a browser: replacing the content resets the scroll position.
         set textContent(value) { text = value; this.scrollTop = 0; },
-        appendChild() {}, setAttribute() {},
+        children: [],
+        appendChild(child) { this.children.push(child); },
+        setAttribute() {},
         classList: {
             add: (c) => classes.add(c),
             remove: (c) => classes.delete(c),
@@ -106,4 +108,17 @@ test('Refresh clears a file that was deleted', async () => {
     await tick();
     assert.equal($('filesContent').textContent, '');
     assert.equal($('filesCurrentPath').textContent, 'Select a file');
+});
+
+test('folders are marked with arrows, files with a circle', async () => {
+    const { $, pending, context } = panel();
+    context.loadFileTree();
+    pending.shift().reply({ files: [{ path: 'src', dir: true }, { path: 'src/a.ts' }, { path: 'b.txt' }] });
+    await tick();
+    const rows = $('filesTree').children;
+    assert.deepEqual(rows.map((row) => row.textContent), ['▾ src', '○ a.ts', '○ b.txt']);
+
+    rows.length = 0;
+    vm.runInContext("filesCollapsed.add('src'); renderFileTree();", context);
+    assert.deepEqual(rows.map((row) => row.textContent), ['▸ src', '○ b.txt']);
 });

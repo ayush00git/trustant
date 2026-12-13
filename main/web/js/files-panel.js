@@ -127,7 +127,9 @@ function renderFileTree() {
         const row = document.createElement('div');
         row.className = 'nu-tree-item cursor-pointer truncate';
         row.style.paddingLeft = (depth * 12 + 8) + 'px';
-        row.textContent = (entry.dir ? (filesCollapsed.has(entry.path) ? '▸ ' : '▾ ') : '') + parts[parts.length - 1];
+        // Arrows for folders, a circle for files: they have nothing to expand.
+        const marker = !entry.dir ? '○ ' : filesCollapsed.has(entry.path) ? '▸ ' : '▾ ';
+        row.textContent = marker + parts[parts.length - 1];
         row.title = entry.path;
 
         if (entry.dir) {

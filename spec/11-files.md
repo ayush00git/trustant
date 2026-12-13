@@ -99,7 +99,8 @@ window) and has a header "Files — <app>" with a Refresh icon and an **X**
 
 - **Top (~2/5, scrollable)** — the file tree, built from the flat list by
   splitting on `/`. Directories are collapsible, marked `▾` when open and `▸`
-  when collapsed, and indent 12px per level. The selected file is highlighted.
+  when collapsed; files are marked `○`, as they have nothing to expand. Each
+  level indents 12px. The selected file is highlighted.
   A truncated listing shows a notice above the tree.
 - **Bottom** — the content pane. It shows the file path, a **Copy** button that
   copies the raw content to the clipboard, and the content itself.
