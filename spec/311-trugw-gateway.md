@@ -114,9 +114,9 @@ created over HTTP (below), so it needs neither the `ops` CLI nor an admin kubeco
 - The gateway never runs user code and has no admin credentials: the provisioning token,
   plus a narrow role to manage the objects in `trustant-users` and to read and delete
   OpenServerless users (the provisioning API cannot delete).
-- **The normal Trustant UI must not run on this cluster without login.** It has a
-  terminal and cluster credentials, and it can be reached through Traefik both by any user
-  pod and, with port 443 open, from the internet with a forged `Host: trustant.miniops.me`.
+- **The Trustant UI is not installed on this server.** It needs its own installation
+  (`ops truinst trustant deploy`), which nothing here runs: the only Trustant pods are the
+  users' ones, in hosted mode, which serve MCP and no UI or terminal.
 
 ### 4. Abuse limits
 
@@ -146,8 +146,8 @@ run again at any time.
 
 1. **Check**: k3s is running; `/etc/letsencrypt/live/<domain>/` exists (otherwise it
    says to run `util/setup-ssl.sh`); SMTP settings are in `/etc/trustant/gateway.env`
-   (mode 0600; when missing it writes a template and stops); the normal UI is not
-   running without login (otherwise it gives the command to remove it and stops).
+   (mode 0600; when missing it writes a template and stops); the Trustant UI is not
+   installed (a safety check: if someone did install it, port 443 would expose it).
 2. **Build and load both images**: Trustant with `util/build.sh --k3s`, and `trugw` from
    `cmd/trugw/Dockerfile`. `--skip-build` reuses the images already loaded.
 3. **Secrets**: the Let's Encrypt certificate as a TLS secret, the SMTP settings, and the
