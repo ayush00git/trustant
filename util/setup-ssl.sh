@@ -34,8 +34,8 @@ usage() {
   cat >&2 <<USAGE
 ERROR: $1
 
-Usage:   ./setup-ssl.sh <ip> <host> <cloudflare-token> <email>
-Example: ./setup-ssl.sh 1.2.3.4 try.trustant.ai xxxx you@example.com
+Usage:   ./util/setup-ssl.sh <ip> <host> <cloudflare-token> <email>
+Example: ./util/setup-ssl.sh 1.2.3.4 try.trustant.ai xxxx you@example.com
 
   <ip>                public IPv4 address the host points to
   <host>              host name; *.<host> is covered too

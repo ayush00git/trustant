@@ -87,7 +87,7 @@ func (b *sslBox) read(name string) string {
 }
 
 func (b *sslBox) run(args ...string) (string, bool) {
-	cmd := exec.Command("bash", append([]string{"../setup-ssl.sh"}, args...)...)
+	cmd := exec.Command("bash", append([]string{"../util/setup-ssl.sh"}, args...)...)
 	cmd.Env = b.env
 	out, err := cmd.CombinedOutput()
 	return string(out), err == nil

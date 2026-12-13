@@ -8,13 +8,13 @@ nothing for this today. One command must create the DNS entries, get the
 certificate and keep it renewed. A wildcard requires the DNS-01 challenge.
 
 ```
-./setup-ssl.sh <ip> <host> <cloudflare-token> <email>
-./setup-ssl.sh 1.2.3.4 try.trustant.ai xxxx you@example.com
+./util/setup-ssl.sh <ip> <host> <cloudflare-token> <email>
+./util/setup-ssl.sh 1.2.3.4 try.trustant.ai xxxx you@example.com
 ```
 
 ## Files
 
-- `setup-ssl.sh` (new, repo root, next to `setup.sh`; executable, AGPL header)
+- `util/setup-ssl.sh` (new; executable, AGPL header)
 - `main/setup_ssl_script_test.go` (new)
 - `spec/<issue>-setup-ssl.md` (this plan), plus one line in `AGENTS.md` "Common commands"
 
@@ -56,7 +56,7 @@ reloaded by whatever uses it. That can be a later `--deploy-hook`.
 
 ## Verification
 
-- `bash -n setup-ssl.sh` (and `shellcheck` if available).
+- `bash -n util/setup-ssl.sh` (and `shellcheck` if available).
 - Go tests run the script with stub `sudo`, `curl`, `certbot` and `crontab` on `PATH`:
   - 0 to 3 parameters, and malformed ones: error, synopsis, exit 1, no stub called;
   - non-Ubuntu `OS_RELEASE`: refused;
