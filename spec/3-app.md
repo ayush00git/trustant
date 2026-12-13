@@ -62,7 +62,7 @@ Left rail, top to bottom:
 
 | Icon | Id | Kind | Action |
 |---|---|---|---|
-| Folder | `#filesBtn` | side panel | toggles the Files panel — see "Files (Read-only)" |
+| Folder | `#filesBtn` | side panel | toggles the Files panel — see "Files" |
 | Columns | `#panelsBtn` | menu `#panelsMenu` | adds and removes workspace panels — see "Panels" |
 | Terminal | `#terminalBtn` | toggle | opens the terminal at the bottom — see "Terminal" |
 | Gear | `#configBtn` | menu `#configMenu` | Env, Skills, AGENTS.md — see "Config Menu" |
