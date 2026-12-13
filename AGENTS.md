@@ -6,16 +6,22 @@ This file provides guidance to coding agents (Claude Code, Codex, Pi, …) when 
 
 ## Development process
 
-**Plans live in GitHub issues, never only in the chat.** For any change bigger than 5 lines of code, create a GitHub issue first and write the plan in the issue body. If the change is 5 lines or smaller, update the wiki and change `main` directly.
+**Plans live in a spec file and in a GitHub issue, never only in the chat.** For any change bigger than 5 lines of code, plan first, as follows. If the change is 5 lines or smaller, update the wiki and change `main` directly.
 
 
 If you are not logged in github use the script util/ghlogin.sh to login into. If the script is missing, complain.
 
-Write the plan into the issue as soon as the plan is finished, then **stop. Do not implement.** A plan that exists only in the chat transcript is not a plan — if the planning is done and no issue has been created, create the issue before saying anything else.
+In plan mode, write the plan only in the harness's own plan file, then **stop. Do not implement.** Wait for an express request from the user to implement (approving the plan counts as one).
 
-Wait for an express request from the user to implement. Only then create the branch issue-<issuenr> and start implementing.
+When asked to implement, before touching any code:
 
-Implement only the plan written in the issue. If the plan changes while planning, update the issue body so it stays the current plan. Stay in the current issue and in current branch unless the uses asks to open another issue.
+1. create a GitHub issue with that plan as its body;
+2. create the branch issue-<issuenr>;
+3. write the same plan in `spec/<xxx>-<desc>.md` (`<xxx>`: the issue number, zero-padded to 3 digits; `<desc>`: short kebab-case description, e.g. `spec/307-remote-mcp.md`).
+
+Only then start implementing.
+
+Implement only the plan written in the issue. If the plan changes after that, update both the spec file and the issue body so they stay the same, current plan. Stay in the current issue and in current branch unless the uses asks to open another issue.
 
 Once implemented, update the issue with what was actually done (deviations from the plan included), commit all the subodules to the branch issue-<issuenr>
 and create a pull request to main to the top level to link everything to the main.
