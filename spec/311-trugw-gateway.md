@@ -1,4 +1,4 @@
-# trumcp gateway: public multi-user MCP server over HTTPS
+# trugw, the Trustant gateway: public multi-user MCP server over HTTPS
 
 ## Context
 
@@ -13,10 +13,16 @@ their own code on the server (`npm install`, `vite build`).
 
 **Decisions taken with the user**
 
-- One k3s pod per user. `trumcp` is the gateway in front of the pods.
+- One k3s pod per user. A new program, `trugw` (`cmd/trugw/`, own Dockerfile), is the
+  gateway in front of the pods. `trumcp` stays the stdio bridge it is today.
 - App files live on the server, edited through the existing MCP tools.
 - Everything is created on form confirmation; the email only unlocks access.
 - Activation mail goes through a configurable SMTP server.
+- The cluster is the Trustant Serverless one (`truserverless`, domain `miniops.me`). An
+  nginx proxy with the Let's Encrypt certificate publishes it as the public domain,
+  like the host-rewrite proxy `start.sh` installs (`apihost-proxy`).
+- `util/setup-gateway.sh <domain>` builds both images, loads them in k3s and installs
+  everything, including the certificate renewal.
 
 ## What the user sees
 
@@ -38,19 +44,24 @@ their own code on the server (`npm install`, `vite build`).
 ## Architecture
 
 ```
-Claude --HTTPS--> Traefik (certbot certificate) --> trumcp gateway
-                                                      |- /            home page
-                                                      |- /.well-known, /oauth/*   OAuth server
-                                                      |- /mcp         token -> user -> that user's pod /mcp
-                                                      '- creates users, pods, volumes; sends mail
+Claude --HTTPS :443--> nginx proxy (Let's Encrypt certificate)
+                         |- try.trustant.ai          --> trugw
+                         |    |- /                        home page
+                         |    |- /.well-known, /oauth/*   OAuth server
+                         |    |- /mcp                     token -> user -> that user's pod /mcp
+                         |    '- creates users, pods, volumes; sends mail
+                         |- <user>.try.trustant.ai   --> Traefik, as <user>.miniops.me
+                         '- trustant. truacp. vite.  --> 404, never forwarded
 user pod = the Trustant image in hosted mode, one app, own ~/.ops, own volume
 ```
 
-TLS ends at Traefik, which already owns port 443 in k3s.
+TLS ends at the proxy; behind it everything is HTTP inside the cluster.
 
-### 1. Gateway: `trumcp gateway` (new package `cmd/trumcp/gateway/`)
+### 1. Gateway: `cmd/trugw/` (new Go module, like `cmd/trumcp/`)
 
-The stdio mode is unchanged. No new dependencies.
+Its only direct dependency is the go-sdk, at the version pinned in `main/go.mod`.
+`cmd/trugw/Dockerfile` builds a small image of its own: the binary plus the `ops` CLI,
+which it needs to create users.
 
 - **OAuth**, as Claude requires: 401 with `resource_metadata`, protected resource and
   authorization server metadata, dynamic client registration, authorization code with
@@ -84,6 +95,9 @@ The stdio mode is unchanged. No new dependencies.
   workbench is wiped at restart, which would lose unsaved work when a pod sleeps.
 - Tools left out: `apps_list` and the other app tools, Git push, publish. Kept:
   `app_show`, `app_status`, `app_save`, files, actions, data browsers, proxied servers.
+- `miniops.me` resolves to `127.0.0.1` inside pods, so the pod gets host aliases sending
+  `miniops.me`, `<user>.miniops.me`, `s3.` and `stream.` to Traefik.
+- Links shown to the user use the public name (`https://<user>.try.trustant.ai`).
 - `mcpNotReady` waits at most 200 s instead of 10 minutes: Claude cuts calls at 240 s.
 
 ### 3. Isolation
@@ -94,6 +108,8 @@ The stdio mode is unchanged. No new dependencies.
   OpenServerless data services and the internet. Not the Kubernetes API, other
   user pods or private addresses.
 - The gateway alone holds the admin kubeconfig, and never runs user code.
+- **The normal Trustant UI must not run on this cluster without login.** It has a
+  terminal and cluster credentials, and any user pod could reach it through Traefik.
 
 ### 4. Abuse limits
 
@@ -104,29 +120,63 @@ Creating everything before activation lets strangers consume the cluster, so:
 - **accounts never activated are deleted after 48 hours**, with user, pod and volume;
 - sign-in attempts are limited, as in `main/auth.go`.
 
-### 5. Deployment
+### 5. Images: `util/build.sh --k3s`
 
-- `image/gateway.yaml` (new): namespace, gateway Deployment and volume, RBAC,
-  NetworkPolicy, Ingress for `try.trustant.ai`.
-- `util/setup-gateway.sh <host>` (new): reads the SMTP settings from a file, loads the
-  certificate made by `util/setup-ssl.sh` into a TLS secret, adds a certbot deploy hook
-  so a renewal reaches Traefik, and applies the manifest.
-- It **stops if the normal Trustant UI is reachable on the public domain without
-  login** (`trustant.try.trustant.ai`): that UI has a terminal and no password by default.
-- `image/Dockerfile`, `util/build.sh`, `util/hotfix.sh`: add the `trumcp` binary.
-- Manifests stay in this repo, so `oplugins-truinst` is not touched or pushed.
+A new mode that builds the Trustant image for the host architecture and loads it into
+the local k3s, ready to use.
+
+- It does **not** deploy the normal UI, write `opsroot.json`, touch git tags or commit,
+  all of which `--build` does.
+- It works with Docker and nerdctl, reusing `image/runtime.sh` and the existing import
+  step, and records the tag it built for `setup-gateway.sh`.
+- Loaded images are pinned in containerd. They exist in no registry, so if k3s removed
+  them to free disk space, sleeping users could not start again.
+
+### 6. Installation: `util/setup-gateway.sh <domain>`
+
+Run on the k3s server, for example `util/setup-gateway.sh try.trustant.ai`. It can be
+run again at any time.
+
+1. **Check**: k3s is running; `/etc/letsencrypt/live/<domain>/` exists (otherwise it
+   says to run `util/setup-ssl.sh`); SMTP settings are in `/etc/trustant/gateway.env`
+   (mode 0600; when missing it writes a template and stops); the normal UI is not
+   running without login (otherwise it gives the command to remove it and stops).
+2. **Build and load both images**: Trustant with `util/build.sh --k3s`, and `trugw` from
+   `cmd/trugw/Dockerfile`. `--skip-build` reuses the images already loaded.
+3. **Secrets**: the Let's Encrypt certificate as a TLS secret, the SMTP settings, and
+   the kubeconfig for the gateway only.
+4. **Gateway**: applies `cmd/trugw/k8s/gateway.yaml` (namespaces, Deployment, volume,
+   RBAC, NetworkPolicy).
+5. **Proxy**: applies `cmd/trugw/k8s/proxy.yaml`, an nginx Deployment on port 443 using the
+   TLS secret, with streaming and long timeouts for `/mcp`.
+   - Port 443 is Traefik's today: it is released there, and Traefik keeps port 80.
+   - The package's firewall rule is opened for 443 only. **Port 80 stays closed from
+     outside**: through it a forged `Host` header would reach Traefik directly.
+6. **Renewal**: installs `/usr/local/sbin/trustant-renew-cert` and a daily line in root's
+   crontab. The job runs `certbot renew`; when the certificate has changed it updates the
+   TLS secret and restarts the gateway and the proxy. When it has not, it restarts
+   nothing, because a restart cuts the users' MCP sessions.
+   - The script is a root-owned copy, so root never runs a file from the checkout.
+   - It replaces the crontab line that `util/setup-ssl.sh` installed.
+
+**`util/setup-ssl.sh` no longer touches the crontab.** It only creates the DNS entries
+and the first certificate; its tests and `spec/309-setup-ssl.md` change with it.
+
+Manifests stay in this repo, so `oplugins-truinst` is not touched or pushed.
 
 ## Order of work
 
 One issue and one branch, a commit for each step:
 
-1. Checks on a real cluster, before writing code: who serves `/` on the apihost host
-   (our Ingress must not shadow `/api/v1`); `ops ide login` and deploy from a pod
+1. Checks on a real cluster, before writing code: releasing port 443 from Traefik and
+   giving it to the proxy; an app reached through the rewritten name; `ops ide login` and deploy from a pod
    without kubeconfig; NetworkPolicy enforced. A surprise here updates this plan.
 2. Hosted mode in `main/`.
 3. Gateway: OAuth and accounts, then pods and proxy, then home page and mail.
-4. Manifest, setup script, image.
-5. Specs: `spec/<issue>-trumcp-gateway.md`, `spec/22-mcpserver.md`, `spec/9-util.md`, `AGENTS.md`.
+4. `build.sh --k3s`, the `trugw` image, manifests, `setup-gateway.sh`, renewal job, and
+   the crontab removed from `setup-ssl.sh`.
+5. Specs: this file, `spec/22-mcpserver.md`, `spec/build.md`, `spec/309-setup-ssl.md`,
+   `spec/9-util.md`, `AGENTS.md`.
 
 ## Out of scope
 
@@ -136,11 +186,16 @@ volume size, so disk use must be watched.
 
 ## Verification
 
-- Go tests (`cmd/trumcp`, `main`): the full OAuth flow with the SDK's own client;
+- Go tests (`cmd/trugw`, `main`): the full OAuth flow with the SDK's own client;
   PKCE, redirect and refresh-reuse failures; name proposal and simultaneous sign-ups;
   no token before activation; token of user A never reaches pod B; undo on failure;
   48-hour cleanup; hosted tool list and refused routes. Cluster and SMTP are faked.
+- Script tests, in the style of `main/setup_ssl_script_test.go`: `build.sh --k3s` leaves
+  git and `opsroot.json` alone; `setup-gateway.sh` stops at each failed check; the renewal
+  job restarts nothing when the certificate is unchanged.
 - The existing `trumcp` and `main` tests still pass.
+- From outside: 80 and 6443 closed, `trustant.try.trustant.ai` gives 404, and
+  `<user>.try.trustant.ai` has a valid certificate.
 - On the cluster, with two accounts: from A's pod, B's pod, the Kubernetes API and
   the gateway's files are unreachable; a sleeping pod wakes with unsaved files intact.
 - End to end on `try.trustant.ai`: home page, Add to Claude, sign-up, mail, activation,
