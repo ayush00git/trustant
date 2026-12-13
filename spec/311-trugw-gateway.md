@@ -161,8 +161,11 @@ run again at any time.
    with the certificate, `<domain>` going to `trugw` instead of `miniops.me`, and the 404s.
    - It has its own name, so it can live next to `trulicense-proxy`. If `trulicense` already
      publishes the same domain the script stops, because the two would conflict.
-   - The package's firewall (`k3s.service.d/blockports.conf`) drops 80, 443 and 6443 from
-     outside. It is opened for **443 only**, and stays so after a restart.
+   - **Firewall**: the package has none without the Trustant UI, so the script installs one
+     as a k3s drop-in, in the style of `blockports.conf` in `easylife`. From outside only
+     443 is reachable: 80, 6443 and the kubelet port are dropped, on IPv4 and IPv6, also
+     after a restart. The cluster is administered over SSH. The firewall goes in **before**
+     the proxy, and a failure stops the installation.
 6. **Renewal**: installs `/usr/local/sbin/trustant-renew-cert` and a daily line in root's
    crontab. The job runs `certbot renew`; when the certificate has changed it updates the
    TLS secret and restarts the gateway and the proxy. When it has not, it restarts
@@ -180,7 +183,8 @@ Manifests stay in this repo, so `oplugins-truinst` is not touched or pushed.
 One issue and one branch, a commit for each step:
 
 1. Checks on a real cluster, before writing code: an app reached over HTTPS through
-   the proxy; the provisioning API answering; the firewall opened for 443 only; `ops ide login` and deploy from a pod
+   the proxy; the provisioning API answering; the firewall leaving only 443 reachable;
+   which credentials of the package must be regenerated on a public server; `ops ide login` and deploy from a pod
    without kubeconfig; NetworkPolicy enforced. A surprise here updates this plan.
 2. Hosted mode in `main/`.
 3. Gateway: OAuth and accounts, then pods and proxy, then home page and mail.
