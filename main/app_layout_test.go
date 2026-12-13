@@ -92,6 +92,11 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 			t.Errorf("CHAT_TABS lacks the %s browser", b)
 		}
 	}
+	// The Files panel script, which tests/files-panel.test.mjs loads on its own.
+	if !strings.Contains(src, `<script src="js/files-panel.js"></script>`) {
+		t.Error("app.html must load js/files-panel.js")
+	}
+
 	// Browser panels are hosted by viewhost.js, in a sandbox without
 	// allow-same-origin.
 	if !strings.Contains(src, `<script src="js/viewhost.js"></script>`) {

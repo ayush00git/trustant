@@ -1,14 +1,11 @@
-// Files side panel (spec/11-files.md): runs the real script of app.html
-// against a stub DOM, with fetches resolved by hand to control their order.
+// Files side panel (spec/11-files.md): runs web/js/files-panel.js against
+// a stub DOM, with fetches resolved by hand to control their order.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const html = fs.readFileSync(new URL('../main/web/app.html', import.meta.url), 'utf8');
-const start = html.indexOf("let filesCurrentContent = '';");
-const end = html.indexOf('async function copyFileContent()');
-assert.ok(start > 0 && end > start, 'Files panel script not found in app.html');
+const code = fs.readFileSync(new URL('../main/web/js/files-panel.js', import.meta.url), 'utf8');
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -43,7 +40,7 @@ function panel() {
             reply: (data) => resolve({ ok: true, json: async () => data }),
         })),
     });
-    vm.runInContext(html.slice(start, end), context);
+    vm.runInContext(code, context);
     return { $, pending, context };
 }
 

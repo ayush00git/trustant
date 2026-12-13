@@ -87,6 +87,9 @@ cannot be used to probe what exists outside the workbench.
 
 # UI
 
+The panel script is `main/web/js/files-panel.js`, a plain script loaded by
+`app.html`; `tests/files-panel.test.mjs` runs it against a stub DOM.
+
 The **Files** icon (folder) is the first button of the workbench's left rail
 (see [3-app.md](3-app.md), issue #286). It toggles a **side panel**
 (`#filesPanel`) between the rail and the workspace: the workspace shrinks to
