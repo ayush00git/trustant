@@ -212,7 +212,7 @@ left open is a page the user did not put in that state.
 
 1. **Panels** — the menu and button together: what the workspace shows side by
    side (Chat, App), that the bar between them resizes them, and that the Chat
-   panel's tabs switch it to the data browsers.
+   panel's tabs switch it to the code and the data browsers.
 2. **Config** — the menu as a whole, then **Env** (environment variables,
    development and production), **Skills** (ready-made abilities for the
    assistant) and **AGENTS.md** (the instructions the assistant reads before
@@ -231,10 +231,11 @@ Runs entirely on `app.html` (tour key `toolbar`). Every step explains one rail
 control and continues with **Next** — nothing waits on application state, so the
 tour never changes the application while describing it.
 
-The steps follow the left rail, then the right rail, top to bottom:
+The steps start from the Code tab, then follow the left rail and the right rail,
+top to bottom:
 
-1. **Files** — spotlight the Files icon: a read-only side panel of the
-   application's source, closed with its X.
+1. **Code** — spotlight the Code tab of the Chat panel (turned on when closed):
+   the application's files and an editor, with its own themes.
 2. **Panels** — spotlight the Panels icon: what the workspace shows; the chat
    session keeps running while its panel is closed.
 3. **The terminal** — spotlight **Terminal**: a shell inside the application, at
@@ -259,7 +260,7 @@ The steps follow the left rail, then the right rail, top to bottom:
 
 The tutorials address controls by id or marker, which the pages must keep:
 
-- `app.html`: `filesBtn`, `panelsBtn`, `terminalBtn`, `backBtn`, `changesBtn`,
+- `app.html`: `chatTab-code`, `panelsBtn`, `terminalBtn`, `backBtn`, `changesBtn`,
   `deviceToggle`, `routeBtn`, `reloadBtn`, `themeBtn` — the controls of the Sidebars tour —
   and `leftFrame`, which the Templates tour reaches TruACP through, plus
   `window.TrustantPanels` to turn the Chat panel back on.

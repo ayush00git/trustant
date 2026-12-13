@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -76,19 +77,19 @@ type FileEntry struct {
 	Path string `json:"path"`
 	Dir  bool   `json:"dir"`
 	Size int64  `json:"size"`
-	// Deletable is set only by /api/files, on the files DELETE accepts.
+	// Deletable is set only by /api/files, on the files and folders DELETE accepts.
 	Deletable bool `json:"deletable,omitempty"`
 }
 
 // handleFiles handles /api/files/<name>.
 //
-// GET returns the workbench file tree or, with ?path=<relpath>, one file. PUT
-// and DELETE with ?path= overwrite or delete one existing file. Nothing here
-// creates files or touches folders, and the files Trustant manages are refused.
+// GET returns the workbench file tree or, with ?path=<relpath>, one file. With
+// ?path=, POST creates an empty file, PUT overwrites an existing one and DELETE
+// deletes a file or a folder. The files Trustant manages are refused.
 func handleFiles(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
-	case http.MethodGet, http.MethodPut, http.MethodDelete:
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete:
 	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -113,10 +114,12 @@ func handleFiles(w http.ResponseWriter, r *http.Request) {
 
 	rel := r.URL.Query().Get("path")
 	switch {
+	case r.Method == http.MethodPost:
+		createFile(w, workbenchPath, rel)
 	case r.Method == http.MethodPut:
 		saveFile(w, r, workbenchPath, rel)
 	case r.Method == http.MethodDelete:
-		deleteFile(w, workbenchPath, rel)
+		deletePath(w, workbenchPath, rel)
 	case rel != "":
 		serveFileContent(w, workbenchPath, rel)
 	default:
@@ -165,8 +168,8 @@ func serveFileList(w http.ResponseWriter, workbenchPath string) {
 			if fi, statErr := d.Info(); statErr == nil {
 				entry.Size = fi.Size()
 			}
-			entry.Deletable = !undeletableFile(entry.Path)
 		}
+		entry.Deletable = !undeletablePath(entry.Path)
 		entries = append(entries, entry)
 		// Heavy directories are listed, as `ls` shows them, but never descended.
 		if d.IsDir() && skippedDirs[base] {
@@ -282,10 +285,72 @@ func readOnlyFile(workbenchPath, rel, resolved string) bool {
 	return err != nil || mcpReadOnly(relSlash(root, resolved))
 }
 
-// undeletableFile adds to the managed files the two that hold a managed block.
-func undeletableFile(rel string) bool {
+// undeletablePath adds to the managed paths the two files that hold a managed
+// block, the assistant's session data, and .agents, which .claude links to.
+// Everything managed is at the root of the app, so no other folder contains any.
+func undeletablePath(rel string) bool {
 	clean := filepath.ToSlash(filepath.Clean(rel))
-	return mcpReadOnly(clean) || clean == "AGENTS.md" || clean == ".gitignore"
+	switch clean {
+	case ".", "AGENTS.md", ".gitignore", ".agents", ".acp-data":
+		return true
+	}
+	return mcpReadOnly(clean)
+}
+
+// createFile creates an empty file, and the folders of its path that are
+// missing. It never replaces anything: an existing path is a 409.
+func createFile(w http.ResponseWriter, workbenchPath, rel string) {
+	if rel == "" || strings.HasSuffix(rel, "/") || strings.ContainsRune(rel, '\\') || strings.ContainsFunc(rel, unicode.IsControl) {
+		writeJSONError(w, http.StatusBadRequest, "Invalid file name")
+		return
+	}
+	target, err := resolveWritablePath(workbenchPath, rel)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if mcpReadOnly(rel) || managedLocation(workbenchPath, target) {
+		writeJSONError(w, http.StatusForbidden, "This path is managed by Trustant")
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	// O_EXCL also refuses a dangling symlink instead of writing through it.
+	f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	if os.IsExist(err) {
+		writeJSONError(w, http.StatusConflict, "A file or folder with this name already exists")
+		return
+	}
+	if err == nil {
+		err = f.Close()
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, map[string]string{"path": filepath.ToSlash(filepath.Clean(rel))})
+}
+
+// managedLocation reports whether target, which may not exist yet, really lies
+// in a managed folder: a folder of its path can be a link to one.
+func managedLocation(workbenchPath, target string) bool {
+	root, err := filepath.EvalSymlinks(workbenchPath)
+	if err != nil {
+		return true
+	}
+	dir, rest := filepath.Dir(target), filepath.Base(target)
+	for {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return mcpReadOnly(relSlash(root, filepath.Join(real, rest)))
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return true
+		}
+		dir, rest = parent, filepath.Join(filepath.Base(dir), rest)
+	}
 }
 
 // saveFile overwrites an existing text file with {"content", "hash"}, where hash
@@ -365,9 +430,10 @@ func saveFile(w http.ResponseWriter, r *http.Request, workbenchPath, rel string)
 	writeJSON(w, map[string]interface{}{"content": content, "hash": contentHash([]byte(content))})
 }
 
-// deleteFile deletes one file, never a folder. The last path element is not
-// resolved, so a symlink is removed itself and its target is left alone.
-func deleteFile(w http.ResponseWriter, workbenchPath, rel string) {
+// deletePath deletes a file, or a folder with everything in it. The last path
+// element is not resolved and links inside a folder are not followed, so a
+// symlink is removed itself and its target is left alone.
+func deletePath(w http.ResponseWriter, workbenchPath, rel string) {
 	if rel == "" {
 		writeJSONError(w, http.StatusBadRequest, errInvalidPath.Error())
 		return
@@ -377,6 +443,10 @@ func deleteFile(w http.ResponseWriter, workbenchPath, rel string) {
 		return
 	}
 	clean := filepath.Clean(filepath.FromSlash(rel))
+	if clean == "." { // the whole app
+		writeJSONError(w, http.StatusBadRequest, errInvalidPath.Error())
+		return
+	}
 	dir, err := resolveWorkbenchPath(workbenchPath, filepath.Dir(clean))
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
@@ -388,25 +458,19 @@ func deleteFile(w http.ResponseWriter, workbenchPath, rel string) {
 		writeJSONError(w, http.StatusBadRequest, errInvalidPath.Error())
 		return
 	}
-	if undeletableFile(clean) || undeletableFile(relSlash(root, target)) {
-		writeJSONError(w, http.StatusForbidden, "This file is managed by Trustant and cannot be deleted")
+	if undeletablePath(clean) || undeletablePath(relSlash(root, target)) {
+		writeJSONError(w, http.StatusForbidden, "This is managed by Trustant and cannot be deleted")
 		return
 	}
 
-	info, err := os.Lstat(target)
-	if os.IsNotExist(err) {
-		writeJSONError(w, http.StatusNotFound, "The file no longer exists")
+	if _, err := os.Lstat(target); os.IsNotExist(err) {
+		writeJSONError(w, http.StatusNotFound, "It no longer exists")
 		return
-	}
-	if err != nil {
+	} else if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if info.IsDir() {
-		writeJSONError(w, http.StatusBadRequest, "Not a file")
-		return
-	}
-	if err := os.Remove(target); err != nil {
+	if err := os.RemoveAll(target); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

@@ -363,7 +363,7 @@ func TestFilesRejectsOtherMethods(t *testing.T) {
 	name, workbench := newFilesWorkbench(t)
 	writeFile(t, filepath.Join(workbench, "src", "App.tsx"), "export default 1\n")
 
-	for _, method := range []string{http.MethodPost, http.MethodPatch} {
+	for _, method := range []string{http.MethodHead, http.MethodPatch} {
 		if rec := sendFile(t, method, name, "src/App.tsx", "{}"); rec.Code != http.StatusMethodNotAllowed {
 			t.Errorf("%s status = %d, want 405", method, rec.Code)
 		}
@@ -535,7 +535,6 @@ func TestFilesDelete(t *testing.T) {
 		"src/a.ts":    http.StatusOK,
 		"src/link.ts": http.StatusOK,
 		"src/nope.ts": http.StatusNotFound,
-		"src":         http.StatusBadRequest,
 		".":           http.StatusBadRequest,
 		"":            http.StatusBadRequest,
 	} {
@@ -583,5 +582,88 @@ func TestFilesRejectsDirectoryRead(t *testing.T) {
 	rec := getFiles(t, "/api/files/"+name+"?path=src")
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400 for a directory (body %q)", rec.Code, rec.Body.String())
+	}
+}
+
+func TestFilesDeleteFolder(t *testing.T) {
+	name, workbench := newFilesWorkbench(t)
+	outside := filepath.Join(t.TempDir(), "keep.txt")
+	writeFile(t, outside, "keep")
+	writeFile(t, filepath.Join(workbench, "src", "deep", "a.ts"), "a")
+	writeFile(t, filepath.Join(workbench, "lib", "b.ts"), "b")
+	if err := os.Symlink(filepath.Dir(outside), filepath.Join(workbench, "src", "out")); err != nil {
+		t.Skipf("symlinks unavailable: %s", err)
+	}
+	if err := os.Symlink(".", filepath.Join(workbench, "self")); err != nil {
+		t.Fatal(err)
+	}
+
+	if rec := sendFile(t, http.MethodDelete, name, "src", ""); rec.Code != http.StatusOK {
+		t.Fatalf("DELETE src status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Lstat(filepath.Join(workbench, "src")); !os.IsNotExist(err) {
+		t.Error("src was not deleted")
+	}
+	wantFile(t, outside, "keep") // links are not followed
+	wantFile(t, filepath.Join(workbench, "lib", "b.ts"), "b")
+
+	for _, dir := range []string{".git", ".trustant", "node_modules", ".agents", ".acp-data"} {
+		writeFile(t, filepath.Join(workbench, dir, "x"), "keep")
+		for _, rel := range []string{dir, "./" + dir + "/", "self/" + dir} {
+			if rec := sendFile(t, http.MethodDelete, name, rel, ""); rec.Code != http.StatusForbidden {
+				t.Errorf("DELETE %s status = %d, want 403", rel, rec.Code)
+			}
+		}
+		wantFile(t, filepath.Join(workbench, dir, "x"), "keep")
+	}
+	for _, rel := range []string{"./", "lib/..", "../" + name} {
+		if rec := sendFile(t, http.MethodDelete, name, rel, ""); rec.Code != http.StatusBadRequest {
+			t.Errorf("DELETE %q status = %d, want 400", rel, rec.Code)
+		}
+	}
+	wantFile(t, filepath.Join(workbench, "lib", "b.ts"), "b")
+}
+
+func TestFilesCreate(t *testing.T) {
+	name, workbench := newFilesWorkbench(t)
+	outside := t.TempDir()
+	writeFile(t, filepath.Join(workbench, "a.txt"), "a")
+	writeFile(t, filepath.Join(workbench, ".git", "config"), "x")
+	for link, to := range map[string]string{"out": outside, "dangling.txt": filepath.Join(outside, "new.txt"), "repo": ".git"} {
+		if err := os.Symlink(to, filepath.Join(workbench, link)); err != nil {
+			t.Skipf("symlinks unavailable: %s", err)
+		}
+	}
+
+	for rel, want := range map[string]int{
+		"index.html":        http.StatusOK,
+		"src/deep/new.ts":   http.StatusOK,
+		"a.txt":             http.StatusConflict,
+		"src":               http.StatusConflict,
+		"dangling.txt":      http.StatusConflict,
+		"":                  http.StatusBadRequest,
+		".":                 http.StatusBadRequest,
+		"folder/":           http.StatusBadRequest,
+		"a\\b.txt":          http.StatusBadRequest,
+		"a\nb.txt":          http.StatusBadRequest,
+		"a.txt/b.txt":       http.StatusBadRequest,
+		"../x.txt":          http.StatusBadRequest,
+		"/x.txt":            http.StatusBadRequest,
+		"out/x.txt":         http.StatusBadRequest,
+		"out/deep/x.txt":    http.StatusBadRequest,
+		".env":              http.StatusForbidden,
+		".git/hooks/x":      http.StatusForbidden,
+		"repo/hooks/x":      http.StatusForbidden,
+		"node_modules/x.js": http.StatusForbidden,
+	} {
+		if rec := sendFile(t, http.MethodPost, name, rel, ""); rec.Code != want {
+			t.Errorf("POST %q status = %d, want %d (%s)", rel, rec.Code, want, rec.Body.String())
+		}
+	}
+	wantFile(t, filepath.Join(workbench, "index.html"), "")
+	wantFile(t, filepath.Join(workbench, "src", "deep", "new.ts"), "")
+	wantFile(t, filepath.Join(workbench, "a.txt"), "a")
+	if left, _ := os.ReadDir(outside); len(left) != 0 {
+		t.Errorf("POST wrote outside the workbench: %v", left)
 	}
 }

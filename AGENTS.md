@@ -152,7 +152,7 @@ Everything is `package main`. Each `*.go` file owns a feature surface that maps 
 | [credits.go](main/credits.go) | [credit_check.md](spec/credit_check.md) | `/api/credits`, `/api/topup` — proxy to `$AIP_BASE_URL` |
 | [status.go](main/status.go) | [status_check.md](spec/status_check.md) | `/api/status` — reads `trustant.ai/status.json`: provider model catalogs + per-version operator message (powers the splash screen) |
 | [memory.go](main/memory.go) | — | `/api/memory/` |
-| [files.go](main/files.go) | [11-files.md](spec/11-files.md) | `/api/files/` — workbench file viewer and editor: list, read, save (`PUT`, refused with 409 when the file changed on disk) and delete one file; path-containment checked, managed files read-only (`mcpReadOnly`) |
+| [files.go](main/files.go) | [11-files.md](spec/11-files.md) | `/api/files/` — workbench files for the Code tab ([web/js/code-tab.js](main/web/js/code-tab.js), [code-highlight.js](main/web/js/code-highlight.js)): list, read, create an empty file (`POST`), save (`PUT`, refused with 409 when the file changed on disk) and delete a file or folder; path-containment checked, managed files read-only (`mcpReadOnly`) |
 | [terminal.go](main/terminal.go) | [12-terminal.md](spec/12-terminal.md) | `/api/terminal/<name>` — PTY-backed shell over a WebSocket |
 | [bind.go](main/bind.go) | [19-import.md](spec/19-import.md) | `/api/imports/` — `.env.dist` as the import declaration: wildcard matching against the shared pool, and the launch-time resolution popup |
 | [gitignore.go](main/gitignore.go) | [13-gitignore.md](spec/13-gitignore.md) | Managed workbench `.gitignore`, untracking of pre-migration generated files, and the `CLAUDE.md`→`AGENTS.md` / `.claude`→`.agents` links |
@@ -268,7 +268,7 @@ Never push to any plugin repository without explicit user authorization, includi
 
 - `cd cmd/trumcp && go test ./...` tests `trumcp` (add `-race` where cgo is available).
 - `cd main && go test ./...` runs the Go unit tests (`main/*_test.go`, one or more per feature file).
-- `node --test tests/*.test.mjs` runs the frontend unit tests (tutorial engine, Files panel, …): no `npm install`, stub DOM. `.github/workflows/node-tests.yml` runs them on every pull request and push to `main`.
+- `node --test tests/*.test.mjs` runs the frontend unit tests (tutorial engine, Code tab, …): no `npm install`, stub DOM. `.github/workflows/node-tests.yml` runs them on every pull request and push to `main`.
 - `.github/workflows/testsuite.yml` (manual `workflow_dispatch`, input `branch`) brings Trustant up on a GitHub runner via `start.sh -n` (which runs `setup.sh`) → `run.sh &` and runs the `default` project of [trustant/trustant-testsuite](https://github.com/trustant/trustant-testsuite) — see [spec/testsuite-ci.md](spec/testsuite-ci.md).
 - [tests/](tests/) holds **manual end-to-end test scenarios** (spec markdown + a runnable script per scenario, e.g. `1-reset.sh` wipes miniops users and workspace, then runs `air`). These are not part of `go test`.
 - Some `*_test.go` files assert on the *content* of shell scripts rather than on Go behaviour — `setup_test.go` guards `setup.sh`, and `screenshot_script_test.go` guards `screenshot.sh` (including the Vite plugin it injects). They exist to stop invariants that are easy to regress and hard to notice (browser runtimes creeping into `setup.sh`, ImageMagick replacing the direct ffmpeg call, an unscoped `git commit` sweeping the user's workbench, a frame size that varies with the user's window).

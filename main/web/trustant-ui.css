@@ -211,18 +211,25 @@ textarea {
     font-weight: 600;
 }
 
-/* Trash icon of a file row: shown on hover and on keyboard focus, and always
+/* Icons of a tree row: shown on hover and on keyboard focus, and always
    where there is no hover. */
-.nu-tree-delete {
+.nu-tree-action {
     flex-shrink: 0;
-    margin-left: auto;
     color: var(--nu-muted);
     opacity: 0;
 }
 
-.nu-tree-item:hover .nu-tree-delete,
-.nu-tree-delete:focus-visible {
+.nu-tree-action:first-of-type {
+    margin-left: auto;
+}
+
+.nu-tree-item:hover .nu-tree-action,
+.nu-tree-action:focus-visible {
     opacity: 1;
+}
+
+.nu-tree-action:hover {
+    color: var(--nu-ink);
 }
 
 .nu-tree-delete:hover {
@@ -230,7 +237,7 @@ textarea {
 }
 
 @media (hover: none) {
-    .nu-tree-delete {
+    .nu-tree-action {
         opacity: 1;
     }
 }
@@ -410,7 +417,7 @@ textarea {
     }
 }
 
-/* Small square icon button (panel headers, the Files panel). */
+/* Small square icon button (panel headers, the Code tab). */
 .nu-icon-btn {
     width: 1.75rem;
     height: 1.75rem;
@@ -441,7 +448,7 @@ textarea {
     display: none;
 }
 
-/* The Chat panel's tab strip: Chat and the data browsers
+/* The Chat panel's tab strip: Chat, Code and the data browsers
  * (spec/3-app.md "Chat tabs"). Scrolls sideways when the panel is narrow.
  * It wears the chat header's colour in the workbench theme (see "Workbench
  * theme" below): white with black labels in light, #222222 with white labels
@@ -501,7 +508,8 @@ textarea {
     min-height: 0;
 }
 
-.wb-divider {
+.wb-divider,
+.code-divider {
     width: 6px;
     flex: none;
     cursor: col-resize;
@@ -510,7 +518,9 @@ textarea {
 }
 
 .wb-divider:hover,
-.wb-divider.is-dragging {
+.wb-divider.is-dragging,
+.code-divider:hover,
+.code-divider.is-dragging {
     background: var(--nu-brand);
 }
 
@@ -935,9 +945,9 @@ textarea {
  * to light or dark before its first paint. The accents are one harmonic
  * palette of azure (the main colour: hover, active, buttons), blue, yellow
  * and orange, with red only for errors and danger. Dark mode redefines the --nu-* tokens only inside the
- * frame bars, the Files panel and the workspace, so every existing rule there
- * recolours itself while modals and the other pages keep their look. The one
- * modal that follows the theme is the file window of the Files panel. */
+ * frame bars and the workspace, so every existing rule there recolours itself
+ * while modals and the other pages keep their look. The only modals that follow
+ * the theme are the windows of the Code tab (.code-dialog). */
 html[data-theme="light"] {
     --wb-accent: #0ea5e9;
     --wb-accent-ink: #0369a1;
@@ -955,8 +965,7 @@ html[data-theme="dark"] {
 html[data-theme] .nu-rail,
 html[data-theme] #topStrip,
 html[data-theme] #bottomStrip,
-html[data-theme] #filesPanel,
-html[data-theme] #fileWindowBox,
+html[data-theme] .code-dialog,
 html[data-theme] #workbenchBody {
     --nu-brand: var(--wb-accent-ink);
     --nu-brand-soft: var(--wb-active-bg);
@@ -965,8 +974,6 @@ html[data-theme] #workbenchBody {
 /* Azure is the main colour: a hovered icon turns azure, a clicked/active one
  * is azure on an azure tint. */
 html[data-theme] .nu-rail-btn:hover:not(:disabled),
-html[data-theme] #workbenchBody .nu-icon-btn:hover,
-html[data-theme] #filesPanel .nu-icon-btn:hover,
 html[data-theme] .nu-rail .nu-menu-item:hover:not(:disabled) {
     color: var(--wb-accent-ink);
 }
@@ -1011,30 +1018,22 @@ html[data-theme="dark"] .wb-tabs {
     border-bottom: 1px solid #363636;
 }
 
-/* File window: white in light, the Files panel's grey in dark. */
-html[data-theme="light"] #fileWindowBox {
+/* Windows of the Code tab: white in light, the bars' grey in dark. */
+html[data-theme="light"] .code-dialog {
     background: #ffffff;
 }
 
-html[data-theme="dark"] #fileWindowBox {
+html[data-theme="dark"] .code-dialog {
     color-scheme: dark;
+    --nu-danger: #ff5c5c;
 }
 
-#fileWindowContent {
-    background: transparent;
-    color: var(--nu-ink);
-    border: 0;
-    outline: none;
-    tab-size: 2;
-}
-
-/* Dark: the four frame bars, the Files panel and the file window are dark grey with white
+/* Dark: the four frame bars and the windows of the Code tab are dark grey with white
  * icons and text; the workspace behind the panels is the chat's darker grey. */
 html[data-theme="dark"] .nu-rail,
 html[data-theme="dark"] #topStrip,
 html[data-theme="dark"] #bottomStrip,
-html[data-theme="dark"] #filesPanel,
-html[data-theme="dark"] #fileWindowBox {
+html[data-theme="dark"] .code-dialog {
     --nu-ink: #ffffff;
     --nu-paper: #222222;
     --nu-muted: #b3b3b3;
@@ -1082,3 +1081,430 @@ html[data-theme="dark"] #themeBtn .wb-sun {
     display: block;
 }
 
+/* Code tab (spec/11-files.md). Every colour comes from a [data-code-theme]
+ * block below, whatever the theme of the workbench. The --nu-* tokens are mapped
+ * on them, so the shared tree and icon styles recolour themselves. */
+.code-view {
+    --nu-ink: var(--ct-fg);
+    --nu-muted: var(--ct-muted);
+    --nu-rule: var(--ct-rule);
+    --nu-accent: var(--ct-hover);
+    --nu-control-hover: var(--ct-hover);
+    --nu-brand: var(--ct-accent);
+    --nu-danger: var(--ct-danger);
+    display: flex;
+    background: var(--ct-bg);
+    color: var(--ct-fg);
+}
+
+.code-bar {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+    padding: .25rem;
+    background: var(--ct-side);
+    border-right: 1px solid var(--ct-rule);
+}
+
+.code-view .nu-icon-btn {
+    flex: none;
+}
+
+.code-view .nu-icon-btn:hover,
+.code-view .nu-icon-btn.is-active {
+    color: var(--ct-fg);
+}
+
+.code-view .nu-icon-btn.is-active,
+.code-view .nu-tree-item-active {
+    background: var(--ct-active);
+}
+
+.code-view button:focus-visible {
+    outline: 2px solid var(--ct-accent);
+    outline-offset: -2px;
+}
+
+/* JS sets the two flex weights; 1/3 and 2/3 at first. */
+.code-files,
+.code-editor {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.code-files {
+    min-width: 120px;
+    background: var(--ct-side);
+}
+
+.code-files.hidden,
+.code-divider.hidden {
+    display: none;
+}
+
+.code-divider {
+    touch-action: none;
+}
+
+.code-editor {
+    min-width: 160px;
+}
+
+.code-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: .25rem;
+    height: 2.25rem;
+    padding: 0 .5rem;
+    font-size: .8125rem;
+    font-weight: 500;
+    white-space: nowrap;
+    background: var(--ct-side);
+    border-bottom: 1px solid var(--ct-rule);
+}
+
+#codePath {
+    min-width: 0;
+}
+
+#codeDirty {
+    color: var(--ct-accent);
+}
+
+.code-btn {
+    flex: none;
+    padding: .125rem .625rem;
+    border: 1px solid var(--ct-rule);
+    border-radius: 3px;
+    font-size: .75rem;
+}
+
+.code-btn:hover:not(:disabled) {
+    background: var(--ct-hover);
+}
+
+.code-btn-main:not(:disabled),
+.code-btn-main:hover:not(:disabled) {
+    background: var(--ct-accent);
+    border-color: var(--ct-accent);
+    color: var(--ct-accent-ink);
+}
+
+.code-btn:disabled {
+    cursor: default;
+    opacity: .55;
+}
+
+.code-message {
+    flex: none;
+    padding: .375rem .75rem;
+    font-size: .75rem;
+    color: var(--ct-muted);
+    border-bottom: 1px solid var(--ct-rule);
+}
+
+.code-message.hidden {
+    display: none;
+}
+
+.code-error {
+    margin: .5rem;
+    font-size: .75rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--ct-danger);
+}
+
+/* The editor: a textarea with transparent text over the coloured lines. The
+ * two must share every font metric; CODE_LINE and CODE_PAD in code-tab.js are
+ * the line-height and the vertical padding. */
+.code-body {
+    --code-digits: 1;
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.code-gutter,
+.code-colors,
+.code-text {
+    font: 400 12px/18px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-feature-settings: normal;
+    font-variant-ligatures: none;
+    letter-spacing: 0;
+    tab-size: 2;
+}
+
+.code-gutter {
+    flex: none;
+    box-sizing: content-box;
+    width: calc(var(--code-digits) * 1ch);
+    padding: 0 .5rem 0 .75rem;
+    overflow: hidden;
+    text-align: right;
+    color: var(--ct-muted);
+    user-select: none;
+}
+
+.code-area {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.code-colors {
+    position: absolute;
+    top: 0;
+    left: 8px;
+    white-space: pre;
+    pointer-events: none;
+}
+
+.code-colors > div,
+.code-gutter > div > div {
+    height: 18px;
+}
+
+.code-text {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 8px;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    resize: none;
+    overflow: auto;
+    white-space: pre;
+    background: transparent;
+    color: transparent;
+    caret-color: var(--ct-caret);
+}
+
+.code-text::selection {
+    background: var(--ct-selection);
+    color: transparent;
+}
+
+.ct-c { color: var(--ct-c); font-style: italic; }
+.ct-s { color: var(--ct-s); }
+.ct-k { color: var(--ct-k); }
+.ct-n { color: var(--ct-n); }
+.ct-f { color: var(--ct-f); }
+.ct-t { color: var(--ct-t); }
+.ct-g { color: var(--ct-g); }
+.ct-a { color: var(--ct-a); }
+
+/* Theme window: each card wears the theme it offers. */
+.code-theme-card {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: .625rem .75rem;
+    border: 1px solid var(--ct-rule);
+    border-radius: 4px;
+    text-align: left;
+    background: var(--ct-bg);
+    color: var(--ct-fg);
+}
+
+.code-theme-card.is-picked {
+    outline: 3px solid var(--nu-brand);
+    outline-offset: 1px;
+}
+
+.code-theme-name {
+    flex: none;
+    width: 8.5rem;
+    font-size: .875rem;
+    font-weight: 500;
+}
+
+.code-theme-sample {
+    min-width: 0;
+    overflow: hidden;
+    white-space: pre;
+    font: 400 12px/18px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Basic Light: the colours of the workbench in light mode. */
+[data-code-theme="basic-light"] {
+    color-scheme: light;
+    --ct-bg: #ffffff;
+    --ct-side: #f7f9fa;
+    --ct-fg: #191919;
+    --ct-muted: #555555;
+    --ct-rule: #e5e5e5;
+    --ct-hover: #eef6fb;
+    --ct-active: #e0f2fe;
+    --ct-accent: #0369a1;
+    --ct-accent-ink: #ffffff;
+    --ct-selection: rgb(14 165 233 / .25);
+    --ct-caret: #0369a1;
+    --ct-c: #666666;
+    --ct-s: #0f766e;
+    --ct-k: #1d4ed8;
+    --ct-n: #b45309;
+    --ct-f: #0369a1;
+    --ct-t: #8a6500;
+    --ct-g: #1d4ed8;
+    --ct-a: #b45309;
+    --ct-danger: #d32f2f;
+}
+
+/* Basic Dark: the colours of the workbench in dark mode. */
+[data-code-theme="basic-dark"] {
+    color-scheme: dark;
+    --ct-bg: #1c1c1c;
+    --ct-side: #222222;
+    --ct-fg: #ffffff;
+    --ct-muted: #b3b3b3;
+    --ct-rule: #363636;
+    --ct-hover: #303030;
+    --ct-active: #1f3a47;
+    --ct-accent: #38bdf8;
+    --ct-accent-ink: #191919;
+    --ct-selection: rgb(56 189 248 / .3);
+    --ct-caret: #38bdf8;
+    --ct-c: #9a9a9a;
+    --ct-s: #2dd4bf;
+    --ct-k: #6b9bff;
+    --ct-n: #ff9a3c;
+    --ct-f: #38bdf8;
+    --ct-t: #ffc94d;
+    --ct-g: #6b9bff;
+    --ct-a: #ff9a3c;
+    --ct-danger: #ff5c5c;
+}
+
+/* Inspired by usualalteration-vscode-theme. */
+[data-code-theme="usualalteration"] {
+    color-scheme: dark;
+    --ct-bg: #0a1e24;
+    --ct-side: #0a1e24;
+    --ct-fg: #ffffff;
+    --ct-muted: #00abff;
+    --ct-rule: #e35b00;
+    --ct-hover: #4a3a1e;
+    --ct-active: #773d12;
+    --ct-accent: #ff6800;
+    --ct-accent-ink: #0a1e24;
+    --ct-selection: rgb(227 91 0 / .35);
+    --ct-caret: #1e90f0;
+    --ct-c: #ff6a10;
+    --ct-s: #fffd6f;
+    --ct-k: #5fb5ff;
+    --ct-n: #fffd6f;
+    --ct-f: #00ffe7;
+    --ct-t: #ff5c5c;
+    --ct-g: #ffb300;
+    --ct-a: #ffb300;
+    --ct-danger: #ff5c5c;
+}
+
+/* Inspired by the Hack The Box theme. */
+[data-code-theme="hack-the-box"] {
+    color-scheme: dark;
+    --ct-bg: #1a2332;
+    --ct-side: #141d2b;
+    --ct-fg: #a4b1cd;
+    --ct-muted: #8391ad;
+    --ct-rule: #313f55;
+    --ct-hover: #222e42;
+    --ct-active: #2b3a52;
+    --ct-accent: #9fef00;
+    --ct-accent-ink: #141d2b;
+    --ct-selection: rgb(159 239 0 / .2);
+    --ct-caret: #9fef00;
+    --ct-c: #7f8ca6;
+    --ct-s: #c5f467;
+    --ct-k: #5cb2ff;
+    --ct-n: #ffcc5c;
+    --ct-f: #9fef00;
+    --ct-t: #5cecc6;
+    --ct-g: #ff8484;
+    --ct-a: #cf8dfb;
+    --ct-danger: #ff8484;
+}
+
+/* Inspired by Monokai, on a darker background. */
+[data-code-theme="monokai-dark"] {
+    color-scheme: dark;
+    --ct-bg: #1b1c18;
+    --ct-side: #141511;
+    --ct-fg: #f8f8f2;
+    --ct-muted: #a09f93;
+    --ct-rule: #34352f;
+    --ct-hover: #2a2b25;
+    --ct-active: #3e3d32;
+    --ct-accent: #a6e22e;
+    --ct-accent-ink: #1b1c18;
+    --ct-selection: rgb(190 180 130 / .3);
+    --ct-caret: #f8f8f0;
+    --ct-c: #948f78;
+    --ct-s: #e6db74;
+    --ct-k: #f9437f;
+    --ct-n: #ae81ff;
+    --ct-f: #a6e22e;
+    --ct-t: #66d9ef;
+    --ct-g: #f9437f;
+    --ct-a: #fd971f;
+    --ct-danger: #ff6b6b;
+}
+
+/* Inspired by Quiet Light. */
+[data-code-theme="quiet-light"] {
+    color-scheme: light;
+    --ct-bg: #f5f5f5;
+    --ct-side: #ededf1;
+    --ct-fg: #333333;
+    --ct-muted: #62655a;
+    --ct-rule: #d5d5dc;
+    --ct-hover: #e2e2e6;
+    --ct-active: #c4d9b1;
+    --ct-accent: #705697;
+    --ct-accent-ink: #ffffff;
+    --ct-selection: rgb(112 150 200 / .35);
+    --ct-caret: #54494b;
+    --ct-c: #707070;
+    --ct-s: #39751f;
+    --ct-k: #4b69c6;
+    --ct-n: #935520;
+    --ct-f: #aa3731;
+    --ct-t: #7a3e9d;
+    --ct-g: #4b69c6;
+    --ct-a: #935520;
+    --ct-danger: #b3261e;
+}
+
+/* Inspired by Solarized Light. */
+[data-code-theme="solarized-light"] {
+    color-scheme: light;
+    --ct-bg: #fdf6e3;
+    --ct-side: #eee8d5;
+    --ct-fg: #50646c;
+    --ct-muted: #586464;
+    --ct-rule: #ddd6c1;
+    --ct-hover: #e6dcb8;
+    --ct-active: #ecdca6;
+    --ct-accent: #7a6c2a;
+    --ct-accent-ink: #ffffff;
+    --ct-selection: rgb(181 137 0 / .25);
+    --ct-caret: #50646c;
+    --ct-c: #66736f;
+    --ct-s: #1d7d75;
+    --ct-k: #657500;
+    --ct-n: #c22a75;
+    --ct-f: #1f70a8;
+    --ct-t: #b54310;
+    --ct-g: #1f70a8;
+    --ct-a: #8a6800;
+    --ct-danger: #c42b28;
+}
