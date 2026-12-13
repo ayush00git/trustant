@@ -112,9 +112,11 @@ Binary and oversize files show a plain message in place of content.
 The tree is fetched each time the panel opens; there is no polling. The
 **Refresh** icon re-fetches it for when the assistant has written new files
 while the panel is open. Refresh also re-syncs the content pane: if the
-open file still exists it is re-fetched, so edits show up; if it was moved or
-deleted the pane is cleared. Collapsed-state for directories that no longer
-exist is dropped.
+open file still exists it is re-fetched, so edits show up, and the old content
+stays on screen at the same scroll position until the new one arrives; if it was
+moved or deleted the pane is cleared. A response that arrives after another file
+was selected, or after a newer load of the same file, is discarded.
+Collapsed-state for directories that no longer exist is dropped.
 
 The panel is not a menu: it stays open while the user works in the workspace and
 closes only through its X or the Files icon, which is active while it is open.

@@ -1910,6 +1910,9 @@
         let filesCollapsed = new Set();
         let filesEntries = [];
         let filesCurrentPath = '';
+        // Bumped whenever the content pane changes hands; a response whose
+        // number is no longer current is stale and must not be shown.
+        let filesOpenSeq = 0;
 
         function openFilesPanel() {
             const panel = document.getElementById('filesPanel');
@@ -1944,11 +1947,16 @@
             document.getElementById('filesCopyBtn').classList.add('hidden');
             filesCurrentContent = '';
             filesCurrentPath = '';
+            filesOpenSeq++;
         }
 
         async function loadFileTree() {
-            document.getElementById('filesLoading').classList.remove('hidden');
-            document.getElementById('filesBody').classList.add('hidden');
+            // With a file open, keep the body visible: hiding it would lose the
+            // scroll position of the content pane.
+            if (!filesCurrentPath) {
+                document.getElementById('filesLoading').classList.remove('hidden');
+                document.getElementById('filesBody').classList.add('hidden');
+            }
             document.getElementById('filesError').classList.add('hidden');
 
             try {
@@ -1970,7 +1978,7 @@
                 // Re-sync the open file: reload it if it still exists, clear it if
                 // it was moved or deleted.
                 if (filesCurrentPath) {
-                    if (present.has(filesCurrentPath)) openFile(filesCurrentPath);
+                    if (present.has(filesCurrentPath)) openFile(filesCurrentPath, { refresh: true });
                     else resetFileContentPane();
                 }
 
@@ -1978,6 +1986,7 @@
                 document.getElementById('filesBody').classList.remove('hidden');
             } catch (error) {
                 document.getElementById('filesLoading').classList.add('hidden');
+                document.getElementById('filesBody').classList.add('hidden');
                 document.getElementById('filesError').textContent = error.message;
                 document.getElementById('filesError').classList.remove('hidden');
             }
@@ -2020,14 +2029,21 @@
             }
         }
 
-        async function openFile(path) {
+        // With refresh, the current content stays on screen, at the same scroll
+        // position, until the new content arrives.
+        async function openFile(path, { refresh = false } = {}) {
+            const seq = ++filesOpenSeq;
+            const copyBtn = document.getElementById('filesCopyBtn');
             const pathEl = document.getElementById('filesCurrentPath');
             const contentEl = document.getElementById('filesContent');
             pathEl.textContent = path;
             filesCurrentPath = path;
-            contentEl.textContent = 'Loading...';
-            document.getElementById('filesCopyBtn').classList.add('hidden');
-            filesCurrentContent = '';
+            const showMessage = (text) => {
+                contentEl.textContent = text;
+                copyBtn.classList.add('hidden');
+                filesCurrentContent = '';
+            };
+            if (!refresh) showMessage('Loading...');
 
             // Highlight the selected row.
             for (const row of document.querySelectorAll('#filesTree [data-path]')) {
@@ -2038,9 +2054,10 @@
                 const resp = await fetch(`/api/files/${encodeURIComponent(appName)}?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
                 if (!resp.ok) throw new Error(await resp.text());
                 const data = await resp.json();
+                if (seq !== filesOpenSeq) return;
 
                 if (data.binary) {
-                    contentEl.textContent = 'Binary file — not shown.';
+                    showMessage('Binary file — not shown.');
                     return;
                 }
 
@@ -2049,10 +2066,13 @@
                 // with the config and publish APIs, so rendering them as markup
                 // would be an XSS vector. Markdown is shown as its source.
                 filesCurrentContent = data.content || '';
+                const top = refresh ? contentEl.scrollTop : 0;
                 contentEl.textContent = filesCurrentContent;
-                document.getElementById('filesCopyBtn').classList.remove('hidden');
+                contentEl.scrollTop = top;
+                copyBtn.classList.remove('hidden');
             } catch (error) {
-                contentEl.textContent = error.message;
+                if (seq !== filesOpenSeq) return;
+                showMessage(error.message);
             }
         }
 
