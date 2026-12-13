@@ -199,21 +199,11 @@
                 </div>
             </div>
             <div id="filesLoading" class="p-6 text-center text-sm text-[color:var(--nu-muted)]">Loading...</div>
-            <div id="filesBody" class="hidden flex-1 flex flex-col min-h-0">
-                <div class="basis-2/5 min-h-[120px] overflow-auto p-2 border-b border-[color:var(--nu-rule)]">
-                    <div id="filesTruncated" class="hidden text-xs text-[color:var(--nu-signal)] px-2 py-1">
-                        Listing truncated at 5000 entries.
-                    </div>
-                    <div id="filesTree" class="text-sm"></div>
+            <div id="filesBody" class="hidden flex-1 min-h-0 overflow-auto p-2">
+                <div id="filesTruncated" class="hidden text-xs text-[color:var(--nu-signal)] px-2 py-1">
+                    Listing truncated at 5000 entries.
                 </div>
-                <div class="flex-1 flex flex-col min-h-0">
-                    <div class="flex items-center justify-between px-3 py-1.5 border-b border-[color:var(--nu-rule)] gap-2">
-                        <span id="filesCurrentPath" class="text-xs text-[color:var(--nu-muted)] truncate">Select a file</span>
-                        <button id="filesCopyBtn" onclick="copyFileContent()"
-                            class="nu-btn nu-btn-secondary nu-btn-compact hidden shrink-0">Copy</button>
-                    </div>
-                    <div id="filesContent" class="flex-1 overflow-auto p-3 text-xs nu-code" style="white-space: pre-wrap;"></div>
-                </div>
+                <div id="filesTree" class="text-sm"></div>
             </div>
             <div id="filesError" class="hidden p-3 text-left text-red-700 text-xs nu-code nu-output m-3 max-h-48 overflow-y-auto whitespace-pre-wrap"></div>
         </aside>
@@ -566,6 +556,23 @@
                 </div>
             </div>
             <div id="memoryError" class="hidden p-4 text-left text-red-700 text-sm nu-code nu-output mx-4 mb-4 max-h-48 overflow-y-auto whitespace-pre-wrap"></div>
+        </div>
+    </div>
+
+    <!-- File window: the content of the file clicked in the Files panel
+         (spec/11-files.md). White or grey, following the theme. -->
+    <div id="fileWindow" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-50"
+        onclick="if (event.target === this) closeFileWindow()">
+        <div id="fileWindowBox" class="nu-modal w-full max-w-4xl mx-4 h-[80vh] flex flex-col" role="dialog" aria-modal="true" aria-labelledby="fileWindowPath">
+            <div class="flex items-center justify-between px-4 py-2 border-b border-[color:var(--nu-rule)] gap-3">
+                <h3 id="fileWindowPath" class="text-sm font-medium nu-code truncate"></h3>
+                <div class="flex items-center gap-3 shrink-0">
+                    <button id="fileWindowCopyBtn" onclick="copyFileContent()"
+                        class="nu-btn nu-btn-secondary nu-btn-compact hidden">Copy</button>
+                    <button onclick="closeFileWindow()" class="nu-close text-2xl leading-none" title="Close" aria-label="Close file">&times;</button>
+                </div>
+            </div>
+            <div id="fileWindowContent" class="flex-1 min-h-0 overflow-auto p-4 text-xs nu-code" style="white-space: pre-wrap;"></div>
         </div>
     </div>
 
@@ -1099,6 +1106,7 @@
                 hideSkillsUpdateModal();
                 hideRouteModal();
                 hideMemoryModal();
+                closeFileWindow();
                 hideTopupModal();
             }
         });

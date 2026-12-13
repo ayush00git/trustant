@@ -46,15 +46,6 @@ function panel() {
     return { $, pending, context };
 }
 
-async function withOpenFile() {
-    const p = panel();
-    p.context.openFile('a.txt');
-    p.pending.shift().reply({ content: 'old' });
-    await tick();
-    p.$('filesContent').scrollTop = 120;
-    return p;
-}
-
 test('a slow response does not overwrite the file selected after it', async () => {
     const { $, pending, context } = panel();
     context.openFile('a.txt');
@@ -63,7 +54,7 @@ test('a slow response does not overwrite the file selected after it', async () =
     await tick();
     pending[0].reply({ content: 'A' });
     await tick();
-    assert.equal($('filesContent').textContent, 'B');
+    assert.equal($('fileWindowContent').textContent, 'B');
 });
 
 test('a late failure does not overwrite the current file', async () => {
@@ -74,40 +65,44 @@ test('a late failure does not overwrite the current file', async () => {
     await tick();
     pending[0].reject(new Error('boom'));
     await tick();
-    assert.equal($('filesContent').textContent, 'B');
+    assert.equal($('fileWindowContent').textContent, 'B');
 });
 
-test('of two loads of the same file the newer one wins', async () => {
+test('clicking a file opens the window, closing it empties it', async () => {
     const { $, pending, context } = panel();
-    context.openFile('a.txt');
-    context.openFile('a.txt', { refresh: true });
-    pending[1].reply({ content: 'new' });
-    await tick();
-    pending[0].reply({ content: 'old' });
-    await tick();
-    assert.equal($('filesContent').textContent, 'new');
-});
-
-test('Refresh keeps the content and the scroll position', async () => {
-    const { $, pending, context } = await withOpenFile();
     context.loadFileTree();
-    assert.equal($('filesBody').classList.contains('hidden'), false);
     pending.shift().reply({ files: [{ path: 'a.txt' }] });
     await tick();
-    assert.equal($('filesContent').textContent, 'old');
-    pending.shift().reply({ content: 'new' });
+    $('filesTree').children[0].onclick();
+    assert.equal($('fileWindow').classList.contains('flex'), true);
+    assert.equal($('fileWindow').classList.contains('hidden'), false);
+    assert.equal($('fileWindowPath').textContent, 'a.txt');
+    pending.shift().reply({ content: 'A' });
     await tick();
-    assert.equal($('filesContent').textContent, 'new');
-    assert.equal($('filesContent').scrollTop, 120);
+    assert.equal($('fileWindowContent').textContent, 'A');
+
+    context.closeFileWindow();
+    assert.equal($('fileWindow').classList.contains('hidden'), true);
+    assert.equal($('fileWindowContent').textContent, '');
 });
 
-test('Refresh clears a file that was deleted', async () => {
-    const { $, pending, context } = await withOpenFile();
-    context.loadFileTree();
-    pending.shift().reply({ files: [] });
+test('a response that arrives after the window was closed is discarded', async () => {
+    const { $, pending, context } = panel();
+    context.openFile('a.txt');
+    context.closeFileWindow();
+    pending.shift().reply({ content: 'A' });
     await tick();
-    assert.equal($('filesContent').textContent, '');
-    assert.equal($('filesCurrentPath').textContent, 'Select a file');
+    assert.equal($('fileWindowContent').textContent, '');
+});
+
+test('Refresh keeps the scroll position of the tree', async () => {
+    const { $, pending, context } = panel();
+    $('filesBody').scrollTop = 120;
+    context.loadFileTree();
+    $('filesBody').scrollTop = 0; // a hidden element loses it
+    pending.shift().reply({ files: [{ path: 'a.txt' }] });
+    await tick();
+    assert.equal($('filesBody').scrollTop, 120);
 });
 
 test('folders are marked with arrows, files with a circle', async () => {

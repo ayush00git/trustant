@@ -204,8 +204,9 @@ button of the left rail, right after the Tutorial icon.
   paint, so the page never flashes the other theme.
 - **Scope**: the colours are in `trustant-ui.css` ("Workbench theme"). Dark
   mode redefines the `--nu-*` tokens only inside the frame bars (`#topStrip`,
-  `#bottomStrip`, both `.nu-rail`), `#filesPanel` and `#workbenchBody`, so the
-  rules there recolour themselves; modals and the other pages are unchanged.
+  `#bottomStrip`, both `.nu-rail`), `#filesPanel`, the file window and
+  `#workbenchBody`, so the rules there recolour themselves; the other modals and
+  pages are unchanged.
   The terminal stays black.
 - **Light**: as before, except that the chat, its tab strip and the browsers
   are white with black text. Accents use the light palette: a hovered rail
@@ -402,10 +403,11 @@ the left rail and the workspace, which shrinks to make room (the panel is 340px,
 at most 40% of the window), and it stays open until its **X** (`#filesCloseBtn`)
 or the Files icon closes it. The Files icon is active while it is open.
 
-The panel has the file tree on top (fetched from `GET /api/files/<name>`,
-directories collapsible) and the content below (fetched from
-`GET /api/files/<name>?path=<relpath>`), plus a Copy button for the raw content
-and a Refresh icon for the tree. The tree is fetched each time the panel opens.
+The panel holds only the file tree (fetched from `GET /api/files/<name>` each
+time the panel opens, directories collapsible) and a Refresh icon. Clicking a
+file opens its content (`GET /api/files/<name>?path=<relpath>`) in the **file
+window** (`#fileWindow`), a modal with a Copy button: white in the light theme,
+grey in the dark one.
 
 File content is always inserted as text, never as HTML — markdown is shown as
 its source. See [11-files.md](11-files.md) for the endpoint contract, the path

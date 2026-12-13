@@ -910,7 +910,8 @@ textarea {
  * palette of azure (the main colour: hover, active, buttons), blue, yellow
  * and orange, with red only for errors and danger. Dark mode redefines the --nu-* tokens only inside the
  * frame bars, the Files panel and the workspace, so every existing rule there
- * recolours itself while modals and the other pages keep their look. */
+ * recolours itself while modals and the other pages keep their look. The one
+ * modal that follows the theme is the file window of the Files panel. */
 html[data-theme="light"] {
     --wb-accent: #0ea5e9;
     --wb-accent-ink: #0369a1;
@@ -929,6 +930,7 @@ html[data-theme] .nu-rail,
 html[data-theme] #topStrip,
 html[data-theme] #bottomStrip,
 html[data-theme] #filesPanel,
+html[data-theme] #fileWindowBox,
 html[data-theme] #workbenchBody {
     --nu-brand: var(--wb-accent-ink);
     --nu-brand-soft: var(--wb-active-bg);
@@ -983,12 +985,22 @@ html[data-theme="dark"] .wb-tabs {
     border-bottom: 1px solid #363636;
 }
 
-/* Dark: the four frame bars and the Files panel are dark grey with white
+/* File window: white in light, the Files panel's grey in dark. */
+html[data-theme="light"] #fileWindowBox {
+    background: #ffffff;
+}
+
+html[data-theme="dark"] #fileWindowBox {
+    color-scheme: dark;
+}
+
+/* Dark: the four frame bars, the Files panel and the file window are dark grey with white
  * icons and text; the workspace behind the panels is the chat's darker grey. */
 html[data-theme="dark"] .nu-rail,
 html[data-theme="dark"] #topStrip,
 html[data-theme="dark"] #bottomStrip,
-html[data-theme="dark"] #filesPanel {
+html[data-theme="dark"] #filesPanel,
+html[data-theme="dark"] #fileWindowBox {
     --nu-ink: #ffffff;
     --nu-paper: #222222;
     --nu-muted: #b3b3b3;

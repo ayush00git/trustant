@@ -17,16 +17,16 @@
 
 // Files side panel (read-only viewer, spec/11-files.md). It opens
 // beside the left rail and closes only through its X or the Files
-// icon: it is a panel, not a menu.
+// icon: it is a panel, not a menu. Clicking a file opens its content in the
+// file window (#fileWindow).
 //
 // Loaded by app.html as a plain script: these are globals, called from its
 // onclick attributes. It uses appName and copyTextToClipboard from that page.
 let filesCurrentContent = '';
 let filesCollapsed = new Set();
 let filesEntries = [];
-let filesCurrentPath = '';
-// Bumped whenever the content pane changes hands; a response whose
-// number is no longer current is stale and must not be shown.
+// Bumped whenever the file window opens or closes; a response whose number is
+// no longer current is stale and must not be shown.
 let filesOpenSeq = 0;
 
 function openFilesPanel() {
@@ -37,7 +37,6 @@ function openFilesPanel() {
     const btn = document.getElementById('filesBtn');
     btn.classList.add('is-active');
     btn.setAttribute('aria-pressed', 'true');
-    resetFileContentPane();
     loadFileTree();
 }
 
@@ -48,7 +47,6 @@ function closeFilesPanel() {
     const btn = document.getElementById('filesBtn');
     btn.classList.remove('is-active');
     btn.setAttribute('aria-pressed', 'false');
-    filesCurrentContent = '';
 }
 
 function toggleFilesPanel() {
@@ -56,22 +54,12 @@ function toggleFilesPanel() {
     else closeFilesPanel();
 }
 
-function resetFileContentPane() {
-    document.getElementById('filesContent').textContent = '';
-    document.getElementById('filesCurrentPath').textContent = 'Select a file';
-    document.getElementById('filesCopyBtn').classList.add('hidden');
-    filesCurrentContent = '';
-    filesCurrentPath = '';
-    filesOpenSeq++;
-}
-
 async function loadFileTree() {
-    // With a file open, keep the body visible: hiding it would lose the
-    // scroll position of the content pane.
-    if (!filesCurrentPath) {
-        document.getElementById('filesLoading').classList.remove('hidden');
-        document.getElementById('filesBody').classList.add('hidden');
-    }
+    // Hiding the body can lose its scroll position: put it back afterwards.
+    const body = document.getElementById('filesBody');
+    const top = body.scrollTop;
+    document.getElementById('filesLoading').classList.remove('hidden');
+    body.classList.add('hidden');
     document.getElementById('filesError').classList.add('hidden');
 
     try {
@@ -90,18 +78,11 @@ async function loadFileTree() {
         }
         renderFileTree();
 
-        // Re-sync the open file: reload it if it still exists, clear it if
-        // it was moved or deleted.
-        if (filesCurrentPath) {
-            if (present.has(filesCurrentPath)) openFile(filesCurrentPath, { refresh: true });
-            else resetFileContentPane();
-        }
-
         document.getElementById('filesLoading').classList.add('hidden');
-        document.getElementById('filesBody').classList.remove('hidden');
+        body.classList.remove('hidden');
+        body.scrollTop = top;
     } catch (error) {
         document.getElementById('filesLoading').classList.add('hidden');
-        document.getElementById('filesBody').classList.add('hidden');
         document.getElementById('filesError').textContent = error.message;
         document.getElementById('filesError').classList.remove('hidden');
     }
@@ -146,21 +127,18 @@ function renderFileTree() {
     }
 }
 
-// With refresh, the current content stays on screen, at the same scroll
-// position, until the new content arrives.
-async function openFile(path, { refresh = false } = {}) {
+// Open the file window on a file, always read afresh from the disk.
+async function openFile(path) {
     const seq = ++filesOpenSeq;
-    const copyBtn = document.getElementById('filesCopyBtn');
-    const pathEl = document.getElementById('filesCurrentPath');
-    const contentEl = document.getElementById('filesContent');
-    pathEl.textContent = path;
-    filesCurrentPath = path;
-    const showMessage = (text) => {
-        contentEl.textContent = text;
-        copyBtn.classList.add('hidden');
-        filesCurrentContent = '';
-    };
-    if (!refresh) showMessage('Loading...');
+    const win = document.getElementById('fileWindow');
+    const copyBtn = document.getElementById('fileWindowCopyBtn');
+    const contentEl = document.getElementById('fileWindowContent');
+    document.getElementById('fileWindowPath').textContent = path;
+    copyBtn.classList.add('hidden');
+    filesCurrentContent = '';
+    contentEl.textContent = 'Loading...';
+    win.classList.remove('hidden');
+    win.classList.add('flex');
 
     // Highlight the selected row.
     for (const row of document.querySelectorAll('#filesTree [data-path]')) {
@@ -174,7 +152,7 @@ async function openFile(path, { refresh = false } = {}) {
         if (seq !== filesOpenSeq) return;
 
         if (data.binary) {
-            showMessage('Binary file — not shown.');
+            contentEl.textContent = 'Binary file — not shown.';
             return;
         }
 
@@ -183,25 +161,27 @@ async function openFile(path, { refresh = false } = {}) {
         // with the config and publish APIs, so rendering them as markup
         // would be an XSS vector. Markdown is shown as its source.
         filesCurrentContent = data.content || '';
-        const top = refresh ? contentEl.scrollTop : 0;
         contentEl.textContent = filesCurrentContent;
-        contentEl.scrollTop = top;
+        contentEl.scrollTop = 0;
         copyBtn.classList.remove('hidden');
     } catch (error) {
         if (seq !== filesOpenSeq) return;
-        showMessage(error.message);
+        contentEl.textContent = error.message;
     }
 }
 
+function closeFileWindow() {
+    const win = document.getElementById('fileWindow');
+    win.classList.add('hidden');
+    win.classList.remove('flex');
+    document.getElementById('fileWindowContent').textContent = '';
+    filesCurrentContent = '';
+    filesOpenSeq++;
+}
+
 async function copyFileContent() {
-    if (!await copyTextToClipboard(filesCurrentContent)) {
-        document.getElementById('filesError').textContent =
-            'Could not copy to the clipboard.';
-        document.getElementById('filesError').classList.remove('hidden');
-        return;
-    }
-    const btn = document.getElementById('filesCopyBtn');
-    const original = btn.textContent;
-    btn.textContent = 'Copied';
-    setTimeout(() => { btn.textContent = original; }, 1200);
+    const ok = await copyTextToClipboard(filesCurrentContent);
+    const btn = document.getElementById('fileWindowCopyBtn');
+    btn.textContent = ok ? 'Copied' : 'Copy failed';
+    setTimeout(() => { btn.textContent = 'Copy'; }, 1200);
 }

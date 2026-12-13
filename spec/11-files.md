@@ -95,15 +95,18 @@ The **Files** icon (folder) is the first button of the workbench's left rail
 (`#filesPanel`) between the rail and the workspace: the workspace shrinks to
 make room instead of being covered. The panel is 340px wide (at most 40% of the
 window) and has a header "Files — <app>" with a Refresh icon and an **X**
-(`#filesCloseBtn`), then two stacked parts:
+(`#filesCloseBtn`), then only the file tree, scrollable and as tall as the
+panel. The tree is built from the flat list by splitting on `/`. Directories are
+collapsible, marked `▾` when open and `▸` when collapsed; files are marked `○`,
+as they have nothing to expand. Each level indents 12px. A truncated listing
+shows a notice above the tree.
 
-- **Top (~2/5, scrollable)** — the file tree, built from the flat list by
-  splitting on `/`. Directories are collapsible, marked `▾` when open and `▸`
-  when collapsed; files are marked `○`, as they have nothing to expand. Each
-  level indents 12px. The selected file is highlighted.
-  A truncated listing shows a notice above the tree.
-- **Bottom** — the content pane. It shows the file path, a **Copy** button that
-  copies the raw content to the clipboard, and the content itself.
+Clicking a file highlights its row and opens the **file window**
+(`#fileWindow`), a centered modal (at most 56rem wide, 80% of the window high)
+with the file path, a **Copy** button for the raw content, an **X** and the
+scrollable content. Its background follows the workbench theme: white in light,
+grey (`#222222`) with white text in dark. It closes with the X, Escape or a click
+outside it.
 
 **All content is inserted with `textContent`, never as HTML.** Markdown is shown
 as its source rather than rendered: these files are written by the assistant, and
@@ -115,12 +118,10 @@ Binary and oversize files show a plain message in place of content.
 
 The tree is fetched each time the panel opens; there is no polling. The
 **Refresh** icon re-fetches it for when the assistant has written new files
-while the panel is open. Refresh also re-syncs the content pane: if the
-open file still exists it is re-fetched, so edits show up, and the old content
-stays on screen at the same scroll position until the new one arrives; if it was
-moved or deleted the pane is cleared. A response that arrives after another file
-was selected, or after a newer load of the same file, is discarded.
-Collapsed-state for directories that no longer exist is dropped.
+while the panel is open; it keeps the scroll position of the tree and drops the
+collapsed state of directories that no longer exist. The file window reads its
+file from the disk each time it opens. A response that arrives after the window
+was closed, or after another file was opened, is discarded.
 
 The panel is not a menu: it stays open while the user works in the workspace and
 closes only through its X or the Files icon, which is active while it is open.
