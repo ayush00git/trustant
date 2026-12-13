@@ -18,9 +18,9 @@ their own code on the server (`npm install`, `vite build`).
 - App files live on the server, edited through the existing MCP tools.
 - Everything is created on form confirmation; the email only unlocks access.
 - Activation mail goes through a configurable SMTP server.
-- The cluster is the Trustant Serverless one (`truserverless`, domain `miniops.me`). An
-  nginx proxy with the Let's Encrypt certificate publishes it as the public domain,
-  like the host-rewrite proxy `start.sh` installs (`apihost-proxy`).
+- The cluster is the Trustant Serverless one (`truserverless`, domain `miniops.me`). It is
+  published with the proxy that the `trulicense` command of that package sets up
+  (`sciabarracom/easylife`, `trulicense/proxy.go`), plus the Let's Encrypt certificate.
 - `util/setup-gateway.sh <domain>` builds both images, loads them in k3s and installs
   everything, including the certificate renewal.
 
@@ -44,24 +44,27 @@ their own code on the server (`npm install`, `vite build`).
 ## Architecture
 
 ```
-Claude --HTTPS :443--> nginx proxy (Let's Encrypt certificate)
-                         |- try.trustant.ai          --> trugw
-                         |    |- /                        home page
-                         |    |- /.well-known, /oauth/*   OAuth server
-                         |    |- /mcp                     token -> user -> that user's pod /mcp
-                         |    '- creates users, pods, volumes; sends mail
-                         |- <user>.try.trustant.ai   --> Traefik, as <user>.miniops.me
-                         '- trustant. truacp. vite.  --> 404, never forwarded
+Claude --HTTPS :443--> Traefik: Ingress for <domain> and *.<domain>, with the certificate
+                         '--> nginx proxy (as trulicense-proxy)
+                                |- try.trustant.ai          --> trugw
+                                |    |- /                        home page
+                                |    |- /.well-known, /oauth/*   OAuth server
+                                |    |- /mcp                     token -> user -> that user's pod /mcp
+                                |    '- creates users, pods, volumes; sends mail
+                                |- s3.try.trustant.ai       --> SeaweedFS, Host unchanged (S3 signs it)
+                                |- trustant. truacp. vite.  --> 404, never forwarded
+                                '- <user>.try.trustant.ai   --> Traefik, as <user>.miniops.me
 user pod = the Trustant image in hosted mode, one app, own ~/.ops, own volume
 ```
 
-TLS ends at the proxy; behind it everything is HTTP inside the cluster.
+TLS ends at Traefik, which keeps ports 80 and 443; behind it everything is HTTP inside
+the cluster.
 
 ### 1. Gateway: `cmd/trugw/` (new Go module, like `cmd/trumcp/`)
 
 Its only direct dependency is the go-sdk, at the version pinned in `main/go.mod`.
-`cmd/trugw/Dockerfile` builds a small image of its own: the binary plus the `ops` CLI,
-which it needs to create users.
+`cmd/trugw/Dockerfile` builds a small image of its own, holding only the binary: users are
+created over HTTP (below), so it needs neither the `ops` CLI nor an admin kubeconfig.
 
 - **OAuth**, as Claude requires: 401 with `resource_metadata`, protected resource and
   authorization server metadata, dynamic client registration, authorization code with
@@ -76,10 +79,11 @@ which it needs to create users.
   *Forgot password* uses the same mail-link mechanism.
 - **User name** = app name = OpenServerless user: `^[a-z][a-z0-9]{5,19}$`. Refused if
   reserved (`trustant`, `truacp`, `vite`, `admin`, ...), in the accounts file, or
-  already a `whiskuser` (`ops util kubeget`, as `main/repo.go` does). Reserved under a
-  lock, so two sign-ups cannot take the same name.
-- **Creation**: `ops admin adduser <name> ... --all` with a random password, separate
-  from the account password; then Secret, volume and pod. A failure undoes what was
+  already an OpenServerless user. Reserved under a lock, so two sign-ups cannot take the
+  same name. The name of a deleted user stays taken: OpenServerless answers 409 for it.
+- **Creation**: `POST /system/api/v1/users`, the OpenServerless provisioning API that
+  `trulicense` enables, with a random password separate from the account password. It
+  answers before the user is ready, so the gateway waits for it; then Secret, volume and pod. A failure undoes what was
   created and is shown on the page.
 - **`/mcp`**: streaming reverse proxy. It replaces the user's token with the pod's own,
   and starts a sleeping pod and waits for it. Pods idle for 30 minutes stop; the volume stays.
@@ -107,9 +111,12 @@ which it needs to create users.
 - NetworkPolicy: in, only from the gateway; out, only DNS, the apihost, the
   OpenServerless data services and the internet. Not the Kubernetes API, other
   user pods or private addresses.
-- The gateway alone holds the admin kubeconfig, and never runs user code.
+- The gateway never runs user code and has no admin credentials: the provisioning token,
+  plus a narrow role to manage the objects in `trustant-users` and to read and delete
+  OpenServerless users (the provisioning API cannot delete).
 - **The normal Trustant UI must not run on this cluster without login.** It has a
-  terminal and cluster credentials, and any user pod could reach it through Traefik.
+  terminal and cluster credentials, and it can be reached through Traefik both by any user
+  pod and, with port 443 open, from the internet with a forged `Host: trustant.miniops.me`.
 
 ### 4. Abuse limits
 
@@ -143,15 +150,19 @@ run again at any time.
    running without login (otherwise it gives the command to remove it and stops).
 2. **Build and load both images**: Trustant with `util/build.sh --k3s`, and `trugw` from
    `cmd/trugw/Dockerfile`. `--skip-build` reuses the images already loaded.
-3. **Secrets**: the Let's Encrypt certificate as a TLS secret, the SMTP settings, and
-   the kubeconfig for the gateway only.
-4. **Gateway**: applies `cmd/trugw/k8s/gateway.yaml` (namespaces, Deployment, volume,
-   RBAC, NetworkPolicy).
-5. **Proxy**: applies `cmd/trugw/k8s/proxy.yaml`, an nginx Deployment on port 443 using the
-   TLS secret, with streaming and long timeouts for `/mcp`.
-   - Port 443 is Traefik's today: it is released there, and Traefik keeps port 80.
-   - The package's firewall rule is opened for 443 only. **Port 80 stays closed from
-     outside**: through it a forged `Host` header would reach Traefik directly.
+3. **Secrets**: the Let's Encrypt certificate as a TLS secret, the SMTP settings, and the
+   provisioning token `openserverless-user-provisioning-token`. An existing token is
+   reused, never replaced: `trulicense` may have given it to someone.
+4. **Gateway**: applies `cmd/trugw/k8s/gateway.yaml` (namespace `trustant-users`,
+   Deployment, volume, RBAC, NetworkPolicy).
+5. **Proxy**: applies `cmd/trugw/k8s/proxy.yaml`, modelled on `trulicense/proxy.go`: the
+   same nginx settings (websockets, 1 GB bodies, no buffering, 600 s timeouts), Service and
+   Traefik Ingress for `<domain>` and `*.<domain>`. The differences are the `tls` section
+   with the certificate, `<domain>` going to `trugw` instead of `miniops.me`, and the 404s.
+   - It has its own name, so it can live next to `trulicense-proxy`. If `trulicense` already
+     publishes the same domain the script stops, because the two would conflict.
+   - The package's firewall (`k3s.service.d/blockports.conf`) drops 80, 443 and 6443 from
+     outside. It is opened for **443 only**, and stays so after a restart.
 6. **Renewal**: installs `/usr/local/sbin/trustant-renew-cert` and a daily line in root's
    crontab. The job runs `certbot renew`; when the certificate has changed it updates the
    TLS secret and restarts the gateway and the proxy. When it has not, it restarts
@@ -168,8 +179,8 @@ Manifests stay in this repo, so `oplugins-truinst` is not touched or pushed.
 
 One issue and one branch, a commit for each step:
 
-1. Checks on a real cluster, before writing code: releasing port 443 from Traefik and
-   giving it to the proxy; an app reached through the rewritten name; `ops ide login` and deploy from a pod
+1. Checks on a real cluster, before writing code: an app reached over HTTPS through
+   the proxy; the provisioning API answering; the firewall opened for 443 only; `ops ide login` and deploy from a pod
    without kubeconfig; NetworkPolicy enforced. A surprise here updates this plan.
 2. Hosted mode in `main/`.
 3. Gateway: OAuth and accounts, then pods and proxy, then home page and mail.
