@@ -183,8 +183,7 @@ Manifests stay in this repo, so `oplugins-truinst` is not touched or pushed.
 One issue and one branch, a commit for each step:
 
 1. Checks on a real cluster, before writing code: an app reached over HTTPS through
-   the proxy; the provisioning API answering; the firewall leaving only 443 reachable;
-   which credentials of the package must be regenerated on a public server; `ops ide login` and deploy from a pod
+   the proxy; the provisioning API answering; the firewall leaving only 443 reachable; `ops ide login` and deploy from a pod
    without kubeconfig; NetworkPolicy enforced. A surprise here updates this plan.
 2. Hosted mode in `main/`.
 3. Gateway: OAuth and accounts, then pods and proxy, then home page and mail.
