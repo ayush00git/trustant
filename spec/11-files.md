@@ -1,18 +1,21 @@
-# Files (read-only viewer)
+# Files (viewer and editor)
 
-Read-only browser for the files of the currently-launched application, so the
-user can inspect what the assistant generated without leaving Trustant.
+Browser for the files of the currently-launched application, so the user can
+inspect, correct and delete what the assistant generated without leaving
+Trustant.
 
 Backend code lives in `files.go`, frontend in the Files side panel of `app.html`.
 
-The viewer never writes. There is no create, edit, rename, or delete path, and
-that is what makes it safe to expose over the whole workbench.
+It edits and deletes existing files only: there is no create, no rename and no
+operation on folders. The files Trustant manages are read-only (see below).
 
 # API
 
-Both endpoints are `GET` only. Any other method returns 405. Each call
-validates `<name>` against `namePattern`; an invalid
-name is 400 and a missing workbench directory is 404.
+The endpoint accepts `GET`, `PUT` and `DELETE`; any other method returns 405.
+Each call validates `<name>` against `namePattern`; an invalid
+name is 400 and a missing workbench directory is 404. `PUT` and `DELETE` go
+through the session and CSRF checks like every other effectful `/api` call, and
+report errors as `{"error": "..."}`.
 
 ## `GET /api/files/<name>`
 
@@ -22,14 +25,15 @@ Returns the file tree of `$WORKBENCH_DIR/<name>` as a flat list:
 {
   "files": [
     { "path": "src",         "dir": true,  "size": 0 },
-    { "path": "src/App.tsx", "dir": false, "size": 517 },
-    { "path": "package.json","dir": false, "size": 1234 }
+    { "path": "src/App.tsx", "dir": false, "size": 517, "deletable": true },
+    { "path": ".env",        "dir": false, "size": 1234 }
   ],
   "truncated": false
 }
 ```
 
 `path` is always relative to the workbench root and slash-separated.
+`deletable` is present only on the files that `DELETE` accepts.
 Entries are in tree order: each directory is followed by its own contents, and
 within each directory subdirectories sort before files, both lexicographically.
 
@@ -59,7 +63,7 @@ failing the whole listing.
 Returns one file:
 
 ```json
-{ "path": "src/App.tsx", "content": "...", "size": 517, "binary": false }
+{ "path": "src/App.tsx", "content": "...", "size": 517, "binary": false, "hash": "<sha256>", "editable": true }
 ```
 
 - Files larger than 1 MB return 413. The viewer is for source files.
@@ -67,6 +71,38 @@ Returns one file:
   `"binary": true` with empty `content`, rather than dumping bytes into the
   browser.
 - A missing file returns 404; a directory returns 400.
+- `hash` identifies the version read, for `PUT`. `editable` is false for managed
+  files and for text that is not valid UTF-8, which a save would corrupt.
+
+## `PUT /api/files/<name>?path=<relpath>`
+
+Overwrites an existing text file with `{"content": "...", "hash": "<sha256>"}`
+and returns `{"content", "hash"}` as written. The file keeps its mode.
+
+- The assistant edits the same files, so `hash` must be the one the content was
+  read with. If the file changed since, nothing is written and the answer is 409
+  with the current `hash`; sending that one back overwrites the change knowingly.
+- A missing file returns 404 (it is never created), a directory or a file that is
+  not UTF-8 text 400, more than 1 MB 413, a managed file 403.
+- `AGENTS.md` and `.gitignore` are saved with their Trustant-managed block
+  restored, so the returned `content` can differ from the one sent.
+
+A function changed under `packages/` is redeployed by the running
+`ops ide devel` watcher, as for any other edit; this endpoint deploys nothing.
+
+## `DELETE /api/files/<name>?path=<relpath>`
+
+Deletes one file. A directory returns 400, a missing file 404, a managed file,
+`AGENTS.md` or `.gitignore` 403. A symlink is removed itself; its target stays.
+
+### Managed files
+
+The list is the one of the MCP file tools (`mcpReadOnly` in `mcpserver.go`, see
+[22-mcpserver.md](22-mcpserver.md)): `.git`, `.trustant`, `node_modules`,
+`.mcp.json`, `.env`, `.env.production`, `.openserverless-contract.md`,
+`CLAUDE.md`, `.claude`. Launch regenerates them, or the app's wiring depends on
+them; the variables are edited in the Config menu. The check covers both the
+requested path and the one it resolves to, so a link to `.env` is read-only too.
 
 ### Path containment
 
@@ -102,14 +138,25 @@ collapsible, marked `▾` when open and `▸` when collapsed; files are marked `
 as they have nothing to expand. Each level indents 12px. A truncated listing
 shows a notice above the tree.
 
+A deletable file shows a **trash** icon on hover or keyboard focus. It asks for
+confirmation, deletes the file and reloads the tree.
+
 Clicking a file highlights its row and opens the **file window**
 (`#fileWindow`), a centered modal (at most 56rem wide, 80% of the window high)
-with the file path, a **Copy** button for the raw content, an **X** and the
-scrollable content. Its background follows the workbench theme: white in light,
-grey (`#222222`) with white text in dark. It closes with the X, Escape or a click
-outside it.
+with the file path, a **Copy** button, a **Save** button, an **X** and the
+content in a text editor. Its background follows the workbench theme: white in
+light, grey (`#222222`) with white text in dark. It closes with the X, Escape or
+a click outside it, and asks first when there are unsaved changes.
 
-**All content is inserted with `textContent`, never as HTML.** Markdown is shown
+- **Save** (also Ctrl/Cmd+S) is enabled only when the text changed. The window
+  stays open and reports the result under its header. CRLF line endings are kept.
+- When the file changed on disk since it was opened, Save asks before
+  overwriting it. After a failed or refused save the text stays in the editor.
+- **Tab** indents by two spaces; Shift+Tab moves the focus out of the editor.
+- A file that is not `editable` opens read-only, with no Save button.
+- A save or a delete refreshes the Changes badge.
+
+**All content is inserted as text (the `value` of a textarea), never as HTML.** Markdown is shown
 as its source rather than rendered: these files are written by the assistant, and
 the workbench page shares an origin with the config and publish APIs, so
 rendering assistant-authored markup would be an XSS vector against those

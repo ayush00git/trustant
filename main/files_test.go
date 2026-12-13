@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -358,27 +359,213 @@ func TestFilesRejectsBadNameAndMissingWorkbench(t *testing.T) {
 	}
 }
 
-func TestFilesRejectsNonGetMethods(t *testing.T) {
+func TestFilesRejectsOtherMethods(t *testing.T) {
 	name, workbench := newFilesWorkbench(t)
 	writeFile(t, filepath.Join(workbench, "src", "App.tsx"), "export default 1\n")
 
-	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
-		req := httptest.NewRequest(method, "/api/files/"+name+"?path=src/App.tsx", strings.NewReader("{}"))
-		rec := httptest.NewRecorder()
-		handleFiles(rec, req)
-		if rec.Code != http.StatusMethodNotAllowed {
+	for _, method := range []string{http.MethodPost, http.MethodPatch} {
+		if rec := sendFile(t, method, name, "src/App.tsx", "{}"); rec.Code != http.StatusMethodNotAllowed {
 			t.Errorf("%s status = %d, want 405", method, rec.Code)
 		}
 	}
+	wantFile(t, filepath.Join(workbench, "src", "App.tsx"), "export default 1\n")
+}
 
-	// The viewer is read-only: a rejected POST must not have altered the file.
-	content, err := os.ReadFile(filepath.Join(workbench, "src", "App.tsx"))
+func sendFile(t *testing.T, method, name, rel, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, "/api/files/"+name+"?path="+url.QueryEscape(rel), strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	handleFiles(rec, req)
+	return rec
+}
+
+func saveFileReq(t *testing.T, name, rel, content, hash string) *httptest.ResponseRecorder {
+	t.Helper()
+	body, err := json.Marshal(map[string]string{"content": content, "hash": hash})
 	if err != nil {
-		t.Fatalf("read back: %s", err)
+		t.Fatal(err)
 	}
-	if string(content) != "export default 1\n" {
-		t.Errorf("file content changed to %q", content)
+	return sendFile(t, http.MethodPut, name, rel, string(body))
+}
+
+func wantFile(t *testing.T, path, want string) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Errorf("read %s: %s", path, err)
+	} else if string(got) != want {
+		t.Errorf("%s = %q, want %q", path, got, want)
 	}
+}
+
+func decodeFile(t *testing.T, rec *httptest.ResponseRecorder) (res struct {
+	Content  string
+	Hash     string
+	Editable bool
+}) {
+	t.Helper()
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatalf("decode %q: %s", rec.Body.String(), err)
+	}
+	return res
+}
+
+func TestFilesSave(t *testing.T) {
+	name, workbench := newFilesWorkbench(t)
+	path := filepath.Join(workbench, "src", "run.sh")
+	writeFile(t, path, "one\n")
+	if err := os.Chmod(path, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	read := decodeFile(t, getFiles(t, "/api/files/"+name+"?path=src/run.sh"))
+	if !read.Editable || read.Hash == "" {
+		t.Fatalf("read = %+v, want editable with a hash", read)
+	}
+	rec := saveFileReq(t, name, "src/run.sh", "two\n", read.Hash)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d (body %q)", rec.Code, rec.Body.String())
+	}
+	wantFile(t, path, "two\n")
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0755 {
+		t.Errorf("mode = %v, want it kept", info.Mode().Perm())
+	}
+
+	// The hash read first is now stale: nothing is written, and the current
+	// hash in the answer allows an explicit overwrite.
+	rec = saveFileReq(t, name, "src/run.sh", "three\n", read.Hash)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("stale status = %d, want 409", rec.Code)
+	}
+	wantFile(t, path, "two\n")
+	if rec = saveFileReq(t, name, "src/run.sh", "three\n", decodeFile(t, rec).Hash); rec.Code != http.StatusOK {
+		t.Fatalf("overwrite status = %d", rec.Code)
+	}
+	wantFile(t, path, "three\n")
+}
+
+func TestFilesSaveRefusals(t *testing.T) {
+	name, workbench := newFilesWorkbench(t)
+	writeFile(t, filepath.Join(workbench, "a.txt"), "a")
+	writeFile(t, filepath.Join(workbench, "logo.png"), "\x89PNG\x00")
+	writeFile(t, filepath.Join(workbench, "latin1.txt"), strings.Repeat("x", binarySniffLen)+"\xe8")
+
+	if decodeFile(t, getFiles(t, "/api/files/"+name+"?path=latin1.txt")).Editable {
+		t.Error("a file that is not UTF-8 must not be editable")
+	}
+	for rel, want := range map[string]int{
+		"":           http.StatusBadRequest,
+		"src":        http.StatusBadRequest,
+		"logo.png":   http.StatusBadRequest,
+		"latin1.txt": http.StatusBadRequest,
+		"new.txt":    http.StatusNotFound,
+	} {
+		if rec := saveFileReq(t, name, rel, "x", ""); rec.Code != want {
+			t.Errorf("PUT %q status = %d, want %d", rel, rec.Code, want)
+		}
+	}
+	if rec := saveFileReq(t, name, "a.txt", strings.Repeat("x", maxViewableFileSize+1), contentHash([]byte("a"))); rec.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("oversize status = %d, want 413", rec.Code)
+	}
+	if rec := sendFile(t, http.MethodPut, name, "a.txt", "{}"); rec.Code != http.StatusBadRequest {
+		t.Errorf("missing content status = %d, want 400", rec.Code)
+	}
+	wantFile(t, filepath.Join(workbench, "a.txt"), "a")
+	if _, err := os.Stat(filepath.Join(workbench, "new.txt")); !os.IsNotExist(err) {
+		t.Error("PUT created a file")
+	}
+}
+
+func TestFilesManagedFilesAreProtected(t *testing.T) {
+	name, workbench := newFilesWorkbench(t)
+	managed := []string{".env", ".env.production", ".mcp.json", "CLAUDE.md", ".git/config", "node_modules/x/index.js"}
+	for _, rel := range managed {
+		writeFile(t, filepath.Join(workbench, filepath.FromSlash(rel)), "keep")
+	}
+	if err := os.Symlink(".env", filepath.Join(workbench, "alias.txt")); err != nil {
+		t.Skipf("symlinks unavailable: %s", err)
+	}
+	hash := contentHash([]byte("keep"))
+	for _, rel := range append(managed, "./.env", "alias.txt") {
+		if rec := saveFileReq(t, name, rel, "x", hash); rec.Code != http.StatusForbidden {
+			t.Errorf("PUT %s status = %d, want 403", rel, rec.Code)
+		}
+	}
+	for _, rel := range append(managed, "./.env") {
+		if rec := sendFile(t, http.MethodDelete, name, rel, ""); rec.Code != http.StatusForbidden {
+			t.Errorf("DELETE %s status = %d, want 403", rel, rec.Code)
+		}
+	}
+	for _, rel := range managed {
+		wantFile(t, filepath.Join(workbench, filepath.FromSlash(rel)), "keep")
+	}
+	if decodeFile(t, getFiles(t, "/api/files/"+name+"?path=.env")).Editable {
+		t.Error(".env must not be editable")
+	}
+}
+
+func TestFilesAgentsKeepsManagedBlock(t *testing.T) {
+	name, workbench := newFilesWorkbench(t)
+	path := filepath.Join(workbench, "AGENTS.md")
+	writeFile(t, path, managedAppAgentsContent())
+
+	rec := saveFileReq(t, name, "AGENTS.md", "my notes\n", contentHash([]byte(managedAppAgentsContent())))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d (body %q)", rec.Code, rec.Body.String())
+	}
+	saved := decodeFile(t, rec)
+	if !strings.Contains(saved.Content, trustantAgentsBegin) || !strings.Contains(saved.Content, "my notes") {
+		t.Error("AGENTS.md must keep both the managed block and the notes")
+	}
+	wantFile(t, path, saved.Content)
+	if rec := sendFile(t, http.MethodDelete, name, "AGENTS.md", ""); rec.Code != http.StatusForbidden {
+		t.Errorf("DELETE AGENTS.md status = %d, want 403", rec.Code)
+	}
+}
+
+func TestFilesDelete(t *testing.T) {
+	name, workbench := newFilesWorkbench(t)
+	writeFile(t, filepath.Join(workbench, "src", "a.ts"), "a")
+	writeFile(t, filepath.Join(workbench, "src", "b.ts"), "b")
+	if err := os.Symlink("b.ts", filepath.Join(workbench, "src", "link.ts")); err != nil {
+		t.Skipf("symlinks unavailable: %s", err)
+	}
+
+	for rel, want := range map[string]int{
+		"src/a.ts":    http.StatusOK,
+		"src/link.ts": http.StatusOK,
+		"src/nope.ts": http.StatusNotFound,
+		"src":         http.StatusBadRequest,
+		".":           http.StatusBadRequest,
+		"":            http.StatusBadRequest,
+	} {
+		if rec := sendFile(t, http.MethodDelete, name, rel, ""); rec.Code != want {
+			t.Errorf("DELETE %q status = %d, want %d (%s)", rel, rec.Code, want, rec.Body.String())
+		}
+	}
+	p := listPaths(t, name)
+	if p["src/a.ts"] || p["src/link.ts"] || !p["src/b.ts"] {
+		t.Errorf("after deletes: %v, want only src/b.ts; a link's target must survive", p)
+	}
+}
+
+func TestFilesWritesStayInsideWorkbench(t *testing.T) {
+	name, workbench := newFilesWorkbench(t)
+	outside := filepath.Join(filepath.Dir(workbench), "outside")
+	writeFile(t, filepath.Join(outside, "secret.txt"), "keep")
+	if err := os.Symlink(outside, filepath.Join(workbench, "escape")); err != nil {
+		t.Skipf("symlinks unavailable: %s", err)
+	}
+	hash := contentHash([]byte("keep"))
+	for _, rel := range []string{"../outside/secret.txt", "src/../../outside/secret.txt", "escape/secret.txt", filepath.Join(outside, "secret.txt")} {
+		if rec := saveFileReq(t, name, rel, "x", hash); rec.Code != http.StatusBadRequest {
+			t.Errorf("PUT %s status = %d, want 400", rel, rec.Code)
+		}
+		if rec := sendFile(t, http.MethodDelete, name, rel, ""); rec.Code != http.StatusBadRequest {
+			t.Errorf("DELETE %s status = %d, want 400", rel, rec.Code)
+		}
+	}
+	wantFile(t, filepath.Join(outside, "secret.txt"), "keep")
 }
 
 func TestFilesMissingFileReturns404(t *testing.T) {

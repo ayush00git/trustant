@@ -191,7 +191,9 @@ textarea {
    monospace form, unlike the uppercase .nu-menu-item labels. */
 .nu-tree-item {
     width: 100%;
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: .25rem;
     padding: .25rem .5rem;
     color: var(--nu-ink);
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -207,6 +209,30 @@ textarea {
 .nu-tree-item-active {
     background: var(--nu-accent);
     font-weight: 600;
+}
+
+/* Trash icon of a file row: shown on hover and on keyboard focus, and always
+   where there is no hover. */
+.nu-tree-delete {
+    flex-shrink: 0;
+    margin-left: auto;
+    color: var(--nu-muted);
+    opacity: 0;
+}
+
+.nu-tree-item:hover .nu-tree-delete,
+.nu-tree-delete:focus-visible {
+    opacity: 1;
+}
+
+.nu-tree-delete:hover {
+    color: var(--nu-danger);
+}
+
+@media (hover: none) {
+    .nu-tree-delete {
+        opacity: 1;
+    }
 }
 
 .nu-close {
@@ -992,6 +1018,14 @@ html[data-theme="light"] #fileWindowBox {
 
 html[data-theme="dark"] #fileWindowBox {
     color-scheme: dark;
+}
+
+#fileWindowContent {
+    background: transparent;
+    color: var(--nu-ink);
+    border: 0;
+    outline: none;
+    tab-size: 2;
 }
 
 /* Dark: the four frame bars, the Files panel and the file window are dark grey with white

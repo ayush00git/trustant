@@ -15,14 +15,19 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Files side panel (read-only viewer, spec/11-files.md). It opens
-// beside the left rail and closes only through its X or the Files
-// icon: it is a panel, not a menu. Clicking a file opens its content in the
-// file window (#fileWindow).
+// Files side panel (spec/11-files.md). It opens beside the left rail and closes
+// only through its X or the Files icon: it is a panel, not a menu. Clicking a
+// file opens it in the file window (#fileWindow), where it can be edited; the
+// trash icon of a row deletes the file.
 //
 // Loaded by app.html as a plain script: these are globals, called from its
-// onclick attributes. It uses appName and copyTextToClipboard from that page.
-let filesCurrentContent = '';
+// inline handlers. It uses appName, copyTextToClipboard and refreshGitStatus
+// from that page.
+
+// The file in the window: {path, hash, eol, saved}, or null when none is loaded.
+// hash is the version on disk, saved the editor's text as last read or saved.
+let filesCurrent = null;
+let filesSaving = false;
 let filesCollapsed = new Set();
 let filesEntries = [];
 // Bumped whenever the file window opens or closes; a response whose number is
@@ -106,11 +111,14 @@ function renderFileTree() {
         if (hidden) continue;
 
         const row = document.createElement('div');
-        row.className = 'nu-tree-item cursor-pointer truncate';
+        row.className = 'nu-tree-item cursor-pointer';
         row.style.paddingLeft = (depth * 12 + 8) + 'px';
         // Arrows for folders, a circle for files: they have nothing to expand.
         const marker = !entry.dir ? '○ ' : filesCollapsed.has(entry.path) ? '▸ ' : '▾ ';
-        row.textContent = marker + parts[parts.length - 1];
+        const label = document.createElement('span');
+        label.className = 'truncate';
+        label.textContent = marker + parts[parts.length - 1];
+        row.appendChild(label);
         row.title = entry.path;
 
         if (entry.dir) {
@@ -122,9 +130,69 @@ function renderFileTree() {
         } else {
             row.dataset.path = entry.path;
             row.onclick = () => openFile(entry.path);
+            if (entry.deletable) row.appendChild(fileDeleteButton(entry.path));
         }
         tree.appendChild(row);
     }
+}
+
+const FILES_TRASH_ICON = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>';
+
+function fileDeleteButton(path) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'nu-tree-delete';
+    btn.title = 'Delete';
+    btn.setAttribute('aria-label', `Delete ${path}`);
+    btn.innerHTML = FILES_TRASH_ICON; // constant markup, never file data
+    btn.onclick = (event) => {
+        event.stopPropagation(); // the row would open the file
+        deleteFile(path);
+    };
+    return btn;
+}
+
+function fileURL(path) {
+    return `/api/files/${encodeURIComponent(appName)}?path=${encodeURIComponent(path)}`;
+}
+
+// The message of a failed save or delete: {"error": ...}, or plain text.
+async function fileError(resp) {
+    const text = await resp.text();
+    try { return JSON.parse(text).error || text; } catch (e) { return text; }
+}
+
+async function deleteFile(path) {
+    if (!confirm(`Delete ${path}? Changes that were never committed cannot be recovered.`)) return;
+    const errorEl = document.getElementById('filesError');
+    let failure = '';
+    try {
+        const resp = await fetch(fileURL(path), { method: 'DELETE' });
+        if (!resp.ok) failure = await fileError(resp);
+    } catch (error) {
+        failure = error.message;
+    }
+    await loadFileTree(); // also after a failure: the file may be gone already
+    if (failure) {
+        errorEl.textContent = `Could not delete ${path}: ${failure}`;
+        errorEl.classList.remove('hidden');
+    }
+    refreshGitStatus();
+}
+
+function showFileMessage(text) {
+    const el = document.getElementById('fileWindowMessage');
+    el.textContent = text;
+    el.classList.toggle('hidden', !text);
+}
+
+function fileDirty() {
+    return filesCurrent !== null
+        && document.getElementById('fileWindowContent').value !== filesCurrent.saved;
+}
+
+function updateFileSaveBtn() {
+    document.getElementById('fileWindowSaveBtn').disabled = filesSaving || !fileDirty();
 }
 
 // Open the file window on a file, always read afresh from the disk.
@@ -132,11 +200,15 @@ async function openFile(path) {
     const seq = ++filesOpenSeq;
     const win = document.getElementById('fileWindow');
     const copyBtn = document.getElementById('fileWindowCopyBtn');
-    const contentEl = document.getElementById('fileWindowContent');
+    const saveBtn = document.getElementById('fileWindowSaveBtn');
+    const editor = document.getElementById('fileWindowContent');
     document.getElementById('fileWindowPath').textContent = path;
     copyBtn.classList.add('hidden');
-    filesCurrentContent = '';
-    contentEl.textContent = 'Loading...';
+    saveBtn.classList.add('hidden');
+    filesCurrent = null;
+    editor.value = '';
+    editor.readOnly = true;
+    showFileMessage('Loading...');
     win.classList.remove('hidden');
     win.classList.add('flex');
 
@@ -146,13 +218,13 @@ async function openFile(path) {
     }
 
     try {
-        const resp = await fetch(`/api/files/${encodeURIComponent(appName)}?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
+        const resp = await fetch(fileURL(path), { cache: 'no-store' });
         if (!resp.ok) throw new Error(await resp.text());
         const data = await resp.json();
         if (seq !== filesOpenSeq) return;
 
         if (data.binary) {
-            contentEl.textContent = 'Binary file — not shown.';
+            showFileMessage('Binary file — not shown.');
             return;
         }
 
@@ -160,27 +232,112 @@ async function openFile(path) {
         // are written by the assistant, and this page shares an origin
         // with the config and publish APIs, so rendering them as markup
         // would be an XSS vector. Markdown is shown as its source.
-        filesCurrentContent = data.content || '';
-        contentEl.textContent = filesCurrentContent;
-        contentEl.scrollTop = 0;
+        const content = data.content || '';
+        editor.value = content;
+        editor.scrollTop = 0;
+        // A textarea turns CRLF into LF: remember it, and compare with what the
+        // editor holds rather than with the raw content.
+        filesCurrent = { path, hash: data.hash, eol: content.includes('\r\n') ? '\r\n' : '\n', saved: editor.value };
         copyBtn.classList.remove('hidden');
+        if (data.editable) {
+            editor.readOnly = false;
+            saveBtn.classList.remove('hidden');
+            updateFileSaveBtn();
+            showFileMessage('');
+            editor.focus();
+            editor.setSelectionRange(0, 0);
+        } else {
+            showFileMessage('Read-only: this file is managed by Trustant, or is not UTF-8 text.');
+        }
     } catch (error) {
         if (seq !== filesOpenSeq) return;
-        contentEl.textContent = error.message;
+        showFileMessage(error.message);
     }
 }
 
+async function saveFileContent() {
+    if (filesSaving || !fileDirty()) return;
+    const seq = filesOpenSeq;
+    const file = filesCurrent;
+    const editor = document.getElementById('fileWindowContent');
+    const text = editor.value;
+    const put = () => fetch(fileURL(file.path), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: text.replace(/\n/g, file.eol), hash: file.hash })
+    });
+
+    filesSaving = true;
+    updateFileSaveBtn();
+    showFileMessage('Saving...');
+    try {
+        let resp = await put();
+        // Changed on disk meanwhile, usually by the assistant. Never overwrite
+        // it silently; the new hash makes the second save just as safe.
+        while (resp.status === 409) {
+            const conflict = await resp.json();
+            if (seq !== filesOpenSeq) return;
+            if (!confirm(`${file.path} changed on disk since you opened it. Overwrite it with your version?`)) {
+                showFileMessage('Not saved: the file changed on disk. Copy your version, then reopen the file to see the new one.');
+                return;
+            }
+            file.hash = conflict.hash;
+            resp = await put();
+        }
+        if (!resp.ok) throw new Error(await fileError(resp));
+        const data = await resp.json();
+        refreshGitStatus();
+        if (seq !== filesOpenSeq) return;
+
+        file.hash = data.hash;
+        file.saved = text;
+        showFileMessage('Saved.');
+        // AGENTS.md and .gitignore come back with their managed block restored.
+        // Text typed during the save is kept.
+        if (data.content.replace(/\r\n/g, '\n') !== text && editor.value === text) {
+            editor.value = data.content;
+            file.saved = editor.value;
+            showFileMessage('Saved. The part managed by Trustant was kept as it was.');
+        }
+    } catch (error) {
+        if (seq === filesOpenSeq) showFileMessage(`Not saved: ${error.message}`);
+    } finally {
+        filesSaving = false;
+        updateFileSaveBtn();
+    }
+}
+
+function fileEditorKey(event) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault(); // the browser's own Save page
+        saveFileContent();
+    } else if (event.key === 'Tab' && !event.shiftKey && !event.target.readOnly) {
+        // Indent; Shift+Tab still moves the focus out. insertText keeps undo.
+        event.preventDefault();
+        document.execCommand('insertText', false, '  ');
+    }
+}
+
+// Also called by the page on every Escape, when the window may not be open.
 function closeFileWindow() {
     const win = document.getElementById('fileWindow');
+    if (win.classList.contains('hidden')) return;
+    if (fileDirty() && !confirm('You have unsaved changes. Are you sure you want to close?')) return;
     win.classList.add('hidden');
     win.classList.remove('flex');
-    document.getElementById('fileWindowContent').textContent = '';
-    filesCurrentContent = '';
+    filesCurrent = null;
+    document.getElementById('fileWindowContent').value = '';
+    showFileMessage('');
     filesOpenSeq++;
 }
 
+window.addEventListener('beforeunload', (event) => {
+    if (fileDirty()) event.preventDefault();
+});
+
+// Copies what the editor shows, unsaved changes included.
 async function copyFileContent() {
-    const ok = await copyTextToClipboard(filesCurrentContent);
+    const ok = await copyTextToClipboard(document.getElementById('fileWindowContent').value);
     const btn = document.getElementById('fileWindowCopyBtn');
     btn.textContent = ok ? 'Copied' : 'Copy failed';
     setTimeout(() => { btn.textContent = 'Copy'; }, 1200);

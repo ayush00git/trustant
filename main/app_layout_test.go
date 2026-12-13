@@ -42,7 +42,7 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 		"filesPanel", "filesCloseBtn", "workspace", "chatPanel", "leftFrame", "appPanel",
 		"rightPane", "rightFrame", "terminalPane",
 		// file window of the Files panel
-		"fileWindow", "fileWindowBox", "fileWindowPath", "fileWindowCopyBtn", "fileWindowContent",
+		"fileWindow", "fileWindowBox", "fileWindowPath", "fileWindowCopyBtn", "fileWindowSaveBtn", "fileWindowMessage", "fileWindowContent",
 	} {
 		if !strings.Contains(src, `id="`+id+`"`) {
 			t.Errorf("app.html lost id=%q", id)

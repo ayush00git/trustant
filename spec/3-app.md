@@ -391,12 +391,12 @@ on Save.
 
 The modal can be closed with the X button, Escape key, or clicking the backdrop.
 
-# Files (Read-only)
+# Files
 
-The **Files** icon at the top of the left rail opens a read-only viewer for the
-files of the current application, so the user can inspect what the assistant
-generated without leaving Trustant. It never writes: there is no edit, create,
-rename, or delete action.
+The **Files** icon at the top of the left rail opens the files of the current
+application, so the user can inspect, edit and delete what the assistant
+generated without leaving Trustant. It does not create or rename files, and the
+files managed by Trustant are read-only.
 
 It is a **side panel** (`#filesPanel`), not a menu or a modal: it opens between
 the left rail and the workspace, which shrinks to make room (the panel is 340px,
@@ -406,8 +406,9 @@ or the Files icon closes it. The Files icon is active while it is open.
 The panel holds only the file tree (fetched from `GET /api/files/<name>` each
 time the panel opens, directories collapsible) and a Refresh icon. Clicking a
 file opens its content (`GET /api/files/<name>?path=<relpath>`) in the **file
-window** (`#fileWindow`), a modal with a Copy button: white in the light theme,
-grey in the dark one.
+window** (`#fileWindow`), a modal editor with Copy and Save buttons: white in the
+light theme, grey in the dark one. The trash icon of a file deletes it, after a
+confirmation.
 
 File content is always inserted as text, never as HTML — markdown is shown as
 its source. See [11-files.md](11-files.md) for the endpoint contract, the path

@@ -152,7 +152,7 @@ Everything is `package main`. Each `*.go` file owns a feature surface that maps 
 | [credits.go](main/credits.go) | [credit_check.md](spec/credit_check.md) | `/api/credits`, `/api/topup` — proxy to `$AIP_BASE_URL` |
 | [status.go](main/status.go) | [status_check.md](spec/status_check.md) | `/api/status` — reads `trustant.ai/status.json`: provider model catalogs + per-version operator message (powers the splash screen) |
 | [memory.go](main/memory.go) | — | `/api/memory/` |
-| [files.go](main/files.go) | [11-files.md](spec/11-files.md) | `/api/files/` — read-only workbench file viewer (GET only, path-containment checked) |
+| [files.go](main/files.go) | [11-files.md](spec/11-files.md) | `/api/files/` — workbench file viewer and editor: list, read, save (`PUT`, refused with 409 when the file changed on disk) and delete one file; path-containment checked, managed files read-only (`mcpReadOnly`) |
 | [terminal.go](main/terminal.go) | [12-terminal.md](spec/12-terminal.md) | `/api/terminal/<name>` — PTY-backed shell over a WebSocket |
 | [bind.go](main/bind.go) | [19-import.md](spec/19-import.md) | `/api/imports/` — `.env.dist` as the import declaration: wildcard matching against the shared pool, and the launch-time resolution popup |
 | [gitignore.go](main/gitignore.go) | [13-gitignore.md](spec/13-gitignore.md) | Managed workbench `.gitignore`, untracking of pre-migration generated files, and the `CLAUDE.md`→`AGENTS.md` / `.claude`→`.agents` links |
