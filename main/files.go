@@ -163,18 +163,34 @@ func serveFileList(w http.ResponseWriter, workbenchPath string) {
 		return
 	}
 
-	// Directories first, then lexicographic, so the tree builds predictably.
 	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].Dir != entries[j].Dir {
-			return entries[i].Dir
-		}
-		return entries[i].Path < entries[j].Path
+		return treeLess(entries[i], entries[j])
 	})
 
 	writeJSON(w, map[string]interface{}{
 		"files":     entries,
 		"truncated": truncated,
 	})
+}
+
+// treeLess orders entries as a tree is drawn: each directory is followed by its
+// own contents, and within a directory subdirectories come before files, both
+// lexicographically. The viewer renders the list in this order.
+func treeLess(x, y FileEntry) bool {
+	a, b := strings.Split(x.Path, "/"), strings.Split(y.Path, "/")
+	for k := 0; k < len(a) && k < len(b); k++ {
+		if a[k] == b[k] {
+			continue
+		}
+		// A segment that is not the last one is a directory.
+		aDir := k < len(a)-1 || x.Dir
+		bDir := k < len(b)-1 || y.Dir
+		if aDir != bDir {
+			return aDir
+		}
+		return a[k] < b[k]
+	}
+	return len(a) < len(b) // a directory before its contents
 }
 
 // serveFileContent returns a single file's content after verifying the resolved

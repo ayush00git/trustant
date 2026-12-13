@@ -22,15 +22,16 @@ Returns the file tree of `$WORKBENCH_DIR/<name>` as a flat list:
 {
   "files": [
     { "path": "src",         "dir": true,  "size": 0 },
-    { "path": "package.json","dir": false, "size": 1234 },
-    { "path": "src/App.tsx", "dir": false, "size": 517 }
+    { "path": "src/App.tsx", "dir": false, "size": 517 },
+    { "path": "package.json","dir": false, "size": 1234 }
   ],
   "truncated": false
 }
 ```
 
 `path` is always relative to the workbench root and slash-separated.
-Directories sort before files; within each group, paths sort lexicographically.
+Entries are in tree order: each directory is followed by its own contents, and
+within each directory subdirectories sort before files, both lexicographically.
 
 The listing mirrors what `ls` shows in the workbench terminal: it is a live
 walk of the disk on every call, so moved and deleted files disappear at once.

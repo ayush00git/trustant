@@ -61,7 +61,7 @@ func getFiles(t *testing.T, target string) *httptest.ResponseRecorder {
 	return rec
 }
 
-func TestFilesListSkipsNoiseAndSortsDirsFirst(t *testing.T) {
+func TestFilesListSkipsNoise(t *testing.T) {
 	name, workbench := newFilesWorkbench(t)
 
 	writeFile(t, filepath.Join(workbench, "src", "App.tsx"), "export default 1\n")
@@ -116,20 +116,41 @@ func TestFilesListSkipsNoiseAndSortsDirsFirst(t *testing.T) {
 		t.Errorf("src = %+v, want a directory", entry)
 	}
 
-	// Directories must sort ahead of files.
-	seenFile := false
-	for _, f := range resp.Files {
-		if !f.Dir {
-			seenFile = true
-			continue
-		}
-		if seenFile {
-			t.Fatalf("directory %q sorted after a file; order = %v", f.Path, resp.Files)
-		}
-	}
-
 	if resp.Truncated {
 		t.Errorf("truncated = true, want false for a small tree")
+	}
+}
+
+// Files stay under their own directory, after its subdirectories, instead of
+// being listed among the root files.
+func TestFilesListIsInTreeOrder(t *testing.T) {
+	name, workbench := newFilesWorkbench(t)
+	for _, f := range []string{
+		"public/robots.txt", "public/favicon.ico", "src/z/deep.ts", "src/App.tsx",
+		"src-old/a.ts", "postcss.config.js", "small.txt", "a.txt",
+	} {
+		writeFile(t, filepath.Join(workbench, filepath.FromSlash(f)), "x\n")
+	}
+
+	rec := getFiles(t, "/api/files/"+name)
+	var resp struct {
+		Files []FileEntry `json:"files"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %s", err)
+	}
+	got := []string{}
+	for _, f := range resp.Files {
+		got = append(got, f.Path)
+	}
+	want := []string{
+		"public", "public/favicon.ico", "public/robots.txt",
+		"src", "src/z", "src/z/deep.ts", "src/App.tsx",
+		"src-old", "src-old/a.ts",
+		"a.txt", "postcss.config.js", "small.txt",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("order = %v\nwant    %v", got, want)
 	}
 }
 
