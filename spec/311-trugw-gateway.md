@@ -162,9 +162,10 @@ run again at any time.
    - It has its own name, so it can live next to `trulicense-proxy`. If `trulicense` already
      publishes the same domain the script stops, because the two would conflict.
    - **Firewall**: the package has none without the Trustant UI, so the script installs one
-     as a k3s drop-in, in the style of `blockports.conf` in `easylife`. From outside only
-     443 is reachable: 80, 6443 and the kubelet port are dropped, on IPv4 and IPv6, also
-     after a restart. The cluster is administered over SSH. The firewall goes in **before**
+     as a k3s drop-in, in the style of `blockports.conf` in `easylife`. It drops
+     only the cluster's own ports (80, 6443, 10250) from outside, on IPv4 and IPv6, also
+     after a restart. **SSH is never touched**, whatever port it uses, and 443 stays open.
+     The cluster is administered over SSH. The firewall goes in **before**
      the proxy, and a failure stops the installation.
 6. **Renewal**: installs `/usr/local/sbin/trustant-renew-cert` and a daily line in root's
    crontab. The job runs `certbot renew`; when the certificate has changed it updates the
@@ -183,7 +184,8 @@ Manifests stay in this repo, so `oplugins-truinst` is not touched or pushed.
 One issue and one branch, a commit for each step:
 
 1. Checks on a real cluster, before writing code: an app reached over HTTPS through
-   the proxy; the provisioning API answering; the firewall leaving only 443 reachable; `ops ide login` and deploy from a pod
+   the proxy; the provisioning API answering; the firewall closing the
+   cluster ports while SSH and 443 stay open; `ops ide login` and deploy from a pod
    without kubeconfig; NetworkPolicy enforced. A surprise here updates this plan.
 2. Hosted mode in `main/`.
 3. Gateway: OAuth and accounts, then pods and proxy, then home page and mail.
@@ -208,7 +210,8 @@ volume size, so disk use must be watched.
   git and `opsroot.json` alone; `setup-gateway.sh` stops at each failed check; the renewal
   job restarts nothing when the certificate is unchanged.
 - The existing `trumcp` and `main` tests still pass.
-- From outside: 80 and 6443 closed, `trustant.try.trustant.ai` gives 404, and
+- From outside: SSH and 443 open, 80, 6443 and 10250 closed, also after a reboot;
+  `trustant.try.trustant.ai` gives 404, and
   `<user>.try.trustant.ai` has a valid certificate.
 - On the cluster, with two accounts: from A's pod, B's pod, the Kubernetes API and
   the gateway's files are unreachable; a sleeping pod wakes with unsaved files intact.
