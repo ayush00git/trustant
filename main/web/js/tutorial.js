@@ -1167,7 +1167,7 @@
                     title: 'The Panels menu',
                     text: 'Panels chooses what the workspace shows side by side: the Chat with ' +
                         'the assistant and the App preview. Drag the bar between them to resize. ' +
-                        'The tabs on top of the Chat switch it to the browsers for your ' +
+                        'The tabs on top of the Chat switch it to the code and to the browsers for your ' +
                         'PostgreSQL, Redis, Milvus and S3 data.',
                     next: 'Next'
                 },
@@ -1311,12 +1311,20 @@
             title: 'Sidebars',
             steps: [
                 {
-                    id: 'files',
+                    id: 'code',
                     page: 'app',
-                    target: '#filesBtn',
-                    title: 'Files',
-                    text: 'Files opens a side panel that browses the source of your application ' +
-                        'read-only, so you can look at what the assistant has written. Close it with its X.',
+                    precondition: {
+                        ok: () => !window.TrustantPanels || window.TrustantPanels.isOn('chat'),
+                        fix: () => window.TrustantPanels.set('chat', true),
+                        target: '#panelsBtn',
+                        title: 'Show the Chat panel',
+                        text: 'The code is a tab of the Chat panel. Open Panels and turn on Chat.'
+                    },
+                    target: '#chatTab-code',
+                    title: 'Code',
+                    text: 'The Code tab holds the files of your application and an editor: look at ' +
+                        'what the assistant has written, change it, add and delete files, and pick ' +
+                        'the colours you like.',
                     next: 'Next'
                 },
                 {

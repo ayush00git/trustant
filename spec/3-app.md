@@ -14,17 +14,17 @@ workspace:
 ┌──────────────────────────────────────────────────────────┬───┐
 │ #topStrip: logo · app name             Credits · Top-up  │rgt│
 ├────┬──────────────┬──────────────────────────────────────┤rail│
-│left│ #filesPanel  │ #workspace: panels side by side      │   │
-│rail│ (when open)  │ Chat (tabs: Chat · Redis · …) │ App  │   │
-│    │              ├──────────────────────────────────────┤   │
-│    │              │ #terminalPane (when open)            │   │
-├────┴──────────────┴──────────────────────────────────────┤   │
+│left│ #workspace: panels side by side                     │   │
+│rail│ Chat (tabs: Chat · Code · Redis · …)         │ App  │   │
+│    ├─────────────────────────────────────────────────────┤   │
+│    │ #terminalPane (when open)                           │   │
+├────┴─────────────────────────────────────────────────────┤   │
 │ #bottomStrip                                             │   │
 └──────────────────────────────────────────────────────────┴───┘
 ```
 
 The right rail runs the full height of the window. Beside it, `#frameMain`
-stacks the top strip, the row of left rail, Files panel and workspace, and the
+stacks the top strip, the row of left rail and workspace, and the
 bottom strip; `#frame` holds the two. All four bars are white with no border,
 so they read as one frame around the workspace. The top strip does not use the
 shared `.nu-topbar` style (off-white with a bottom rule) of the other pages.
@@ -32,12 +32,12 @@ shared `.nu-topbar` style (off-white with a bottom rule) of the other pages.
 - **Top strip** (`#topStrip`, 2.75rem): the Trustant logo, the app name, and,
   only when `provider == "trustant"`, the **Credits box** and **Top-up** button
   (see "Credits" below). It holds no other control.
-- **Left rail** (`#leftRail`): tools, files, configuration and panel management.
+- **Left rail** (`#leftRail`): tools, configuration and panel management.
 - **Right rail** (`#rightRail`): navigation, changes and preview controls.
 - **Bottom strip** (`#bottomStrip`, 2.75rem like the top strip): white and
   empty; it closes the frame.
 - **Workspace** (`#workspace`): the panels chosen in the Panels menu (Chat,
-  whose tabs also hold the data browsers, and App), with the
+  whose tabs also hold the code and the data browsers, and App), with the
   optional terminal pane below them (`#workbenchBody` is the column holding
   both).
 
@@ -51,7 +51,7 @@ There are no text labels. Each button's name is a CSS tooltip, from its
 hover delay, and its `aria-label`.
 
 - **Hover**: soft control background. **Active** (`.is-active`, brand tint): a
-  toggled control (Files, Terminal, the current device) or the button whose
+  toggled control (Terminal, the current device) or the button whose
   fly-out menu is open. The menu case is CSS (`:has()` on the menu's `hidden`
   class), so the tutorial opening a menu lights its button too.
 - **Disabled**: dimmed, `not-allowed` cursor.
@@ -62,7 +62,6 @@ Left rail, top to bottom:
 
 | Icon | Id | Kind | Action |
 |---|---|---|---|
-| Folder | `#filesBtn` | side panel | toggles the Files panel — see "Files (Read-only)" |
 | Columns | `#panelsBtn` | menu `#panelsMenu` | adds and removes workspace panels — see "Panels" |
 | Terminal | `#terminalBtn` | toggle | opens the terminal at the bottom — see "Terminal" |
 | Gear | `#configBtn` | menu `#configMenu` | Env, Skills, AGENTS.md — see "Config Menu" |
@@ -82,8 +81,8 @@ Right rail, top to bottom:
 Menus fly out beside their button (to the right on the left rail, to the left on
 the right rail) and use the shared dropdown styling. One is open at a time:
 opening one closes the others. A menu closes when an item is chosen, on a click
-outside, and on Escape. Menus never behave like panels, and the Files panel
-never behaves like a menu: it stays open until its X or the Files icon closes it.
+outside, and on Escape. Menus never behave like panels. The files of the app are not on the rail: they are
+in the Code tab of the Chat panel — see "Files".
 
 Device, Route and Reload act on the App preview, so they are disabled while the
 App panel is closed. Reload is also disabled while a redeploy or clean is
@@ -132,19 +131,20 @@ once. The order in the workspace is the order of the menu.
 ## Chat tabs
 
 The Chat panel starts with a tab strip (`#chatTabs`, `.wb-tabs`, one
-`#chatTab-<id>` button each): **Chat**, **PostgreSQL**, **Redis**, **Milvus**,
-**Web** and **Data** — the data browsers of [23-browsers.md](23-browsers.md).
+`#chatTab-<id>` button each): **Chat**, **Code** — the files and the editor of
+[11-files.md](11-files.md) — then **PostgreSQL**, **Redis**, **Milvus**, **Web** and
+**Data**, the data browsers of [23-browsers.md](23-browsers.md).
 The strip wears the chat header's colour in the workbench theme (see
 "Theme"): white with black labels (`#191919`) in light, `#222222` with white
 labels in dark, with a 1px rule under it. The active tab is underlined in the
 theme's azure (`#0369a1` light, `#38bdf8` dark), and a hovered tab turns
 azure; inactive tabs are dimmed. It
-does not follow `prefers-color-scheme`. Below it, `#chatBody` holds `#leftFrame` and the browser views. Clicking a tab
-shows that browser in place of the chat; clicking **Chat** goes back to the
+does not follow `prefers-color-scheme`. Below it, `#chatBody` holds `#leftFrame`, `#codeView` and the browser views. Clicking a tab
+shows that view in place of the chat; clicking **Chat** goes back to the
 assistant. The active tab is underlined and saved as `tab` in
 `localStorage['trustant.panels']`.
 
-- The chat frame is only ever hidden (`hidden` class) while a browser tab is
+- The chat frame is only ever hidden (`hidden` class) while another tab is
   active, so the assistant session keeps running.
 - A browser view (`#browser-<id>`, `.wb-tab-view`) is mounted with
   `TrustantViewHost.mount` the first time its tab is picked, and then kept,
@@ -180,8 +180,7 @@ itself, in this order:
 
 Redeploy stays in this menu deliberately: the rail reaches it otherwise only
 through the Shift modifier on Reload, so the menu entry is the discoverable,
-no-modifier path to it. Reload has its own rail button, Files its own rail
-button, and Revert lives with Commit under Changes.
+no-modifier path to it. Reload has its own rail button, and Revert lives with Commit under Changes.
 
 Each item triggers the same behavior documented in the "Redeploy", "Clean",
 "Debug", and "Upload" sections of this file.
@@ -204,9 +203,11 @@ button of the left rail, right after the Tutorial icon.
   paint, so the page never flashes the other theme.
 - **Scope**: the colours are in `trustant-ui.css` ("Workbench theme"). Dark
   mode redefines the `--nu-*` tokens only inside the frame bars (`#topStrip`,
-  `#bottomStrip`, both `.nu-rail`), `#filesPanel` and `#workbenchBody`, so the
-  rules there recolour themselves; modals and the other pages are unchanged.
-  The terminal stays black.
+  `#bottomStrip`, both `.nu-rail`), the windows of the Code tab (`.code-dialog`) and
+  `#workbenchBody`, so the rules there recolour themselves; the other modals and
+  pages are unchanged.
+  The terminal stays black, and the Code tab has its own themes
+  ([11-files.md](11-files.md) "Themes"), which this button does not change.
 - **Light**: as before, except that the chat, its tab strip and the browsers
   are white with black text. Accents use the light palette: a hovered rail
   icon turns azure `#0369a1`; the active one is azure on an azure tint
@@ -215,7 +216,7 @@ button of the left rail, right after the Tutorial icon.
   changes (dark text).
 - **Dark**: the logo becomes the white mark `trustant-logo-dark.png` (CSS
   swaps `.wb-logo-light` / `.wb-logo-dark`), the app name is white, and the four
-  bars and the Files panel are `#222222` with white icons and text (rules
+  bars are `#222222` with white icons and text (rules
   `#363636`, muted `#b3b3b3`). Behind the panels the workspace is `#1c1c1c`.
   Hovered icons turn azure `#38bdf8`, the active one is azure on an azure
   tint; the Changes badge is azure `#38bdf8` clean, orange `#ff9a3c` changed.
@@ -390,27 +391,19 @@ on Save.
 
 The modal can be closed with the X button, Escape key, or clicking the backdrop.
 
-# Files (Read-only)
+# Files
 
-The **Files** icon at the top of the left rail opens a read-only viewer for the
-files of the current application, so the user can inspect what the assistant
-generated without leaving Trustant. It never writes: there is no edit, create,
-rename, or delete action.
-
-It is a **side panel** (`#filesPanel`), not a menu or a modal: it opens between
-the left rail and the workspace, which shrinks to make room (the panel is 340px,
-at most 40% of the window), and it stays open until its **X** (`#filesCloseBtn`)
-or the Files icon closes it. The Files icon is active while it is open.
-
-The panel has the file tree on top (fetched from `GET /api/files/<name>`,
-directories collapsible) and the content below (fetched from
-`GET /api/files/<name>?path=<relpath>`), plus a Copy button for the raw content
-and a Refresh icon for the tree. The tree is fetched each time the panel opens.
+The files of the application are in the **Code** tab of the Chat panel
+(`#codeView`), right after Chat: the file tree on the left, the editor on the
+right, so the user can inspect, edit, add and delete what the assistant generated
+without leaving Trustant. The files managed by Trustant are read-only. A bar at
+the left of the tab closes and reopens the files and opens the window that chooses
+the editor's theme.
 
 File content is always inserted as text, never as HTML — markdown is shown as
-its source. See [11-files.md](11-files.md) for the endpoint contract, the path
-containment rules, the size and binary limits, and the reasoning behind not
-rendering assistant-authored markup.
+its source. See [11-files.md](11-files.md) for the layout, the themes, the endpoint
+contract, the path containment rules, the size and binary limits, and the
+reasoning behind not rendering assistant-authored markup.
 
 # AGENTS.md
 
@@ -499,7 +492,7 @@ application, so that application's own CSS media queries fire exactly as they
 would on the real device. This is the point of the feature.
 
 The scale is recomputed whenever the pane's box changes — window resize,
-a panel divider drag, a panel turned on or off, the Files panel, and the
+a panel divider drag, a panel turned on or off, and the
 terminal pane opening or being resized.
 
 The chosen mode is stored in the `DEVICE` cookie (`desktop`, `tablet` or
