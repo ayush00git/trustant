@@ -375,7 +375,27 @@ type deployment struct {
 func (k *kubeCluster) Ready(ctx context.Context, name string) (bool, error) {
 	var d deployment
 	err := k.do(ctx, http.MethodGet, k.collection("deployments")+"/"+podName(name), "", nil, &d)
-	return d.Spec.Replicas > 0 && d.Status.ReadyReplicas > 0 && d.Status.ObservedGeneration >= d.Metadata.Generation, err
+	if err != nil || d.Spec.Replicas == 0 || d.Status.ReadyReplicas == 0 || d.Status.ObservedGeneration < d.Metadata.Generation {
+		return false, err
+	}
+	return answers(ctx, k.PodURL(name)), nil
+}
+
+// answers tells whether a pod can be reached from here. Kubernetes calls it
+// ready some seconds before the network policy and the Service let us in.
+func answers(ctx context.Context, url string) bool {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"/healthz", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode < 300
 }
 
 func (k *kubeCluster) Running(ctx context.Context) ([]string, error) {

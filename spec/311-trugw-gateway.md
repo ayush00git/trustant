@@ -98,6 +98,8 @@ created over HTTP (below), so it needs neither the `ops` CLI nor an admin kubeco
   created and is shown on the page.
 - **`/mcp`**: streaming reverse proxy. It replaces the user's token with the pod's own,
   and starts a sleeping pod and waits for it. Pods idle for 30 minutes stop; the volume stays.
+  A pod counts as started only when it answers through its Service: Kubernetes reports it
+  ready some seconds before the network policy lets the gateway in.
 - **Mail**: Fastmail's JMAP API over HTTPS (`https://api.fastmail.com/jmap/session`), with
   `net/http` only: an API token does not work for SMTP. Settings: `FASTMAIL_TOKEN`, `MAIL_FROM`,
   `MAIL_NOTIFY` (default `info@trustant.ai`).
@@ -292,3 +294,23 @@ volume size, so disk use must be watched.
   Then "publish": the new title is at `https://<user>.try.trustant.ai` in a browser with no session.
 - Needed from the user for this: access to the server, a Fastmail API token with the
   Email and Email submission permissions, and the sender address.
+
+## Implementation notes
+
+Deviations and findings, all included in the text above:
+
+- The gateway has its own namespace, `trustant-gateway`; the firewall also closes the node
+  ports and VXLAN; Traefik gets `externalTrafficPolicy: Local`.
+- OAuth client ids are signed and stateless: registrations use no storage.
+- `app_version`, which an open app view polls, neither wakes a pod nor keeps it awake.
+- User pods get the DNS search domain `openserverless.svc.cluster.local` (the Redis URL has the
+  bare service name).
+- `FASTMAIL_SESSION` overrides the Fastmail address, for tests with a fake server.
+- A running user pod takes 0.6 to 0.9 GB: on a 16 GB server set `MAX_PODS=10` in
+  `/etc/trustant/gateway.env`.
+
+Checked on the cluster, without a public address and with a fake Fastmail: sign-up, mails,
+activation, tokens, function deploy, `app_show`, `app_publish` and the published page, a failed
+build, isolation of the pods, sleep and wake with unsaved files, removal. Still to check:
+`setup-gateway.sh` itself, HTTPS, the firewall from outside and after a reboot, real mail, and
+the connection from claude.ai.

@@ -901,6 +901,21 @@ func TestSleepAndWake(t *testing.T) {
 	}
 }
 
+func TestReadyMeansReachable(t *testing.T) {
+	pod := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/healthz" {
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	if !answers(context.Background(), pod.URL) {
+		t.Error("a pod that answers is ready")
+	}
+	pod.Close()
+	if answers(context.Background(), pod.URL) {
+		t.Error("a pod that cannot be reached is not ready")
+	}
+}
+
 func TestPodLimit(t *testing.T) {
 	e := newEnv(t)
 	for _, n := range []string{"alice1", "bobby1", "carol1"} { // 2 pods at most
