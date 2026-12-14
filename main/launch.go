@@ -1976,6 +1976,9 @@ func prepareWorkbench(app string, progress func(stage int, msg string)) (string,
 // ensureAppAccount makes sure the app's OpenWhisk user exists with the stored
 // password (recreating it from the workbench .env when missing).
 func ensureAppAccount(app, workbenchPath string, cfg *trustantConfig) error {
+	if hosted.Enabled {
+		return nil // the gateway created the user; this pod has no kubeconfig
+	}
 	storedPassword := ""
 	if cfg.Apps != nil && cfg.Apps[app] != nil {
 		storedPassword = cfg.Apps[app].Password

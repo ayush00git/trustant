@@ -87,6 +87,9 @@ func (s *mcpTokenStore) filePath() string {
 // With no file (or an empty one) a random token is generated and stored, so
 // /mcp is never open: it stays unusable until a client PUTs its own value.
 func (s *mcpTokenStore) current() (string, error) {
+	if hosted.Enabled {
+		return hosted.Token, nil // the gateway owns it
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.filePath()
@@ -311,13 +314,20 @@ func currentMCPBase() string {
 // Server definition
 // ---------------------------------------------------------------------------
 
-const mcpInstructions = `Trustant hosts full-stack OpenServerless apps. Through this server you build one app at a time, the
+const mcpIntro = `Trustant hosts full-stack OpenServerless apps. Through this server you build one app at a time, the
 current app, in its Trustant workbench: mcpapp (created the first time) unless the user chose another one.
 app_status shows it. To work on another app, call apps_list: it shows the user a view where they pick an app
 or create a new one from a starter or a template (app_select / app_create do the same directly). The app is
 prepared when the agent starts and when it changes (checked out, logged in, tools installed): the first
 tool call waits for that.
+`
 
+const mcpIntroHosted = `Trustant hosts full-stack OpenServerless apps. Through this server you build the user's one app, in its
+Trustant workbench. app_status shows it. There are no other apps and none can be created. The app is prepared
+when the agent starts (checked out, logged in, tools installed): the first tool call waits for that.
+`
+
+const mcpBody = `
 Layout: packages/<pkg>/<name>.<ext> or packages/<pkg>/<name>/ are the functions (OpenServerless actions),
 src/ is the React frontend.
 
@@ -341,10 +351,19 @@ src/ is the React frontend.
 - db_postgres, db_redis, db_milvus, bucket_web and bucket_data show the user an interactive browser of the
   app's data (database, keys, collections, the web and data buckets); call one when the user wants to look at
   or check their data.
-- app_save commits the work. app_publish opens the PUBLISH tab, where the user installs the license,
+`
+
+const mcpPublishing = `- app_save commits the work. app_publish opens the PUBLISH tab, where the user installs the license,
   creates the app on the licensed host or enters a production apihost, and publishes; never ask the user
   for a license, token or password in the conversation. publish_status reports the outcome.
+`
 
+const mcpPublishingHosted = `- app_save commits the work. app_publish puts the app online and returns its public URL; until then the
+  frontend is visible only through app_show. It makes the app public: call it when the user asks to publish.
+  If it answers state "running", call publish_status for the URL.
+`
+
+const mcpReadFirst = `
 Before writing code read the resources trustant://instructions/openserverless and
 trustant://instructions/contract (or use the build_fullstack_app prompt): they are the rules
 every Trustant app must follow. trustant://app/agents is the current app's AGENTS.md.`
@@ -359,21 +378,33 @@ func mcpServerIcons() []mcp.Icon {
 	return []mcp.Icon{{Source: "data:image/png;base64," + base64.StdEncoding.EncodeToString(png), MIMEType: "image/png", Sizes: []string{"50x50"}}}
 }
 
+// mcpInstructions is the server's instructions, in the mode it runs in.
+func mcpInstructions() string {
+	if hosted.Enabled {
+		return mcpIntroHosted + hostedRemovalText() + "\n" + mcpBody + mcpPublishingHosted + mcpReadFirst
+	}
+	return mcpIntro + mcpBody + mcpPublishing + mcpReadFirst
+}
+
 func newTrustantMCPServer() *mcp.Server {
 	version := appVersion
 	if version == "" {
 		version = "dev"
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "trustant", Title: "Trustant", Version: version, Icons: mcpServerIcons()},
-		&mcp.ServerOptions{Instructions: mcpInstructions, SubscribeHandler: mcpAppSubscribe, UnsubscribeHandler: mcpAppUnsubscribe})
+		&mcp.ServerOptions{Instructions: mcpInstructions(), SubscribeHandler: mcpAppSubscribe, UnsubscribeHandler: mcpAppUnsubscribe})
 	registerMCPLifecycleTools(s)
 	registerMCPFileTools(s)
 	registerMCPActionTools(s)
 	registerMCPResources(s)
 	registerMCPAppTools(s)
-	registerMCPAppsTools(s)
-	registerMCPPublishTools(s)
-	registerMCPPushTools(s)
+	if hosted.Enabled {
+		registerHostedPublishTools(s)
+	} else {
+		registerMCPAppsTools(s)
+		registerMCPPublishTools(s)
+		registerMCPPushTools(s)
+	}
 	registerMCPBrowseTools(s)
 	registerMCPWorkbenchView(s)
 	registerMCPEnvTools(s)
@@ -653,12 +684,15 @@ func registerMCPLifecycleTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{Name: "app_status", Description: "Status of the current app: init state, apihost and OPS_HOST, its functions with their deploy state, the frontend bundle, its proxied MCP servers and git status."},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
 			status := map[string]any{"app": mcpApp(), "init": mcpInit.snapshot()}
+			if hosted.Enabled {
+				status["removal"] = hostedRemovalText()
+			}
 			if mcpInit.snapshot().State != "ready" {
 				return mcpText(status), nil, nil
 			}
 			env := mcpAppEnv()
 			status["apihost"] = env["OPS_APIHOST"]
-			if host, err := opsHost(); err == nil {
+			if host, err := publicAppHost(mcpApp()); err == nil {
 				status["ops_host"] = host
 			}
 			status["actions"] = actionStatus()
@@ -1127,7 +1161,7 @@ func registerMCPResources(s *mcp.Server) {
 				goal = req.Params.Arguments["goal"]
 			}
 			var b strings.Builder
-			b.WriteString(mcpInstructions)
+			b.WriteString(mcpInstructions())
 			b.WriteString("\n\n# OpenServerless instructions\n\n")
 			b.WriteString(openserverlessInstructionsMd)
 			b.WriteString("\n\n# Source contract\n\n")

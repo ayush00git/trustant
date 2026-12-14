@@ -75,6 +75,10 @@ func main() {
 		log.Fatalf("Authentication configuration failed: %s", err)
 	}
 
+	if hosted, err = loadHostedConfig(os.Getenv); err != nil {
+		log.Fatalf("Hosted mode configuration failed: %s", err)
+	}
+
 	// Run preflight checks
 	if err := runPreflight(); err != nil {
 		log.Fatalf("Preflight checks failed: %s", err)
@@ -180,6 +184,15 @@ func main() {
 			log.Fatal(err)
 		}
 		http.Handle("/", noStoreHTML(http.FileServer(http.FS(webFS))))
+	}
+
+	if hosted.Enabled {
+		log.Printf("Starting hosted server for %s on :8910", hosted.App)
+		mcpInit.start()
+		if err := http.ListenAndServe(":8910", hostedHandler()); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 
 	// Accounts of the workbench apps and the current app, in the background

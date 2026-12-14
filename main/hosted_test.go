@@ -1,0 +1,223 @@
+// Copyright 2025-2026 Nuvolaris Inc
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package main
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func hostedTestEnv(t *testing.T) *mcp.ClientSession {
+	t.Helper()
+	app, _ := mcpTestEnv(t)
+	saved := hosted
+	hosted = hostedConfig{Enabled: true, App: app, Password: "secret-pw", Token: testMCPToken,
+		PublicURL: "https://" + app + ".try.example.com", Removal: time.Date(2030, 1, 2, 3, 4, 0, 0, time.UTC)}
+	savedJob := mcpPublish
+	mcpPublish = &mcpPublishJob{}
+	t.Cleanup(func() { hosted, mcpPublish = saved, savedJob })
+	ct, st := mcp.NewInMemoryTransports()
+	ctx := context.Background()
+	ss, err := newTrustantMCPServer().Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "1"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close(); ss.Wait() })
+	return cs
+}
+
+// fakeDeploy replaces ops with a script printing out.
+func fakeDeploy(t *testing.T, out string) (opsLog func() []string) {
+	t.Helper()
+	log, _ := fakeOps(t, "")
+	f, err := os.OpenFile(mcpOpsCommand, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	f.WriteString("cat <<'EOF'\n" + out + "\nEOF\n")
+	return log
+}
+
+const goodDeploy = "ok: updated action hello/hi\nbuild process exited with code 0\n| ERRORS     : 0"
+
+func TestHostedConfig(t *testing.T) {
+	env := map[string]string{hostedEnv: "1", hostedAppEnv: "maria1", hostedPasswordEnv: "pw", hostedTokenEnv: testMCPToken,
+		hostedURLEnv: "https://maria1.try.example.com/", hostedRemovalEnv: "2030-01-02T03:04:00Z"}
+	get := func(k string) string { return env[k] }
+	c, err := loadHostedConfig(get)
+	if err != nil || !c.Enabled || c.PublicURL != "https://maria1.try.example.com" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	for k := range env {
+		if k == hostedEnv {
+			continue
+		}
+		v := env[k]
+		env[k] = ""
+		if _, err := loadHostedConfig(get); err == nil {
+			t.Errorf("a missing %s must be fatal, not a normal server", k)
+		}
+		env[k] = v
+	}
+	env[hostedEnv] = ""
+	if c, err := loadHostedConfig(get); err != nil || c.Enabled {
+		t.Fatalf("not hosted: %+v %v", c, err)
+	}
+}
+
+func TestHostedServesOnlyMCP(t *testing.T) {
+	hostedTestEnv(t)
+	h := hostedHandler()
+	for path, want := range map[string]int{"/": 404, "/applist.html": 404, "/api/repo": 404, "/api/terminal/x": 404, "/api/v1/token": 404,
+		"/api/configuration": 404, "/api/publish/remote": 404, "/mcp": 401, "/api/v1/init": 401, "/healthz": 204} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://pod:8910"+path, nil))
+		if rec.Code != want {
+			t.Errorf("%s: %d, want %d", path, rec.Code, want)
+		}
+	}
+}
+
+func TestHostedTools(t *testing.T) {
+	cs := hostedTestEnv(t)
+	tools := map[string]bool{}
+	for tool, err := range cs.Tools(context.Background(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		tools[tool.Name] = true
+	}
+	for _, name := range []string{"apps_list", "apps_catalog", "app_select", "app_create", "app_delete", "app_push",
+		"license_set", "publish_provision", "publish_run", "publish_state", "publish_progress"} {
+		if tools[name] {
+			t.Errorf("%s must not be registered in hosted mode", name)
+		}
+	}
+	for _, name := range []string{"app_status", "app_save", "app_show", "app_fetch", "app_publish", "publish_status",
+		"files_write", "files_read", "action_deploy", "db_postgres", "bucket_web"} {
+		if !tools[name] {
+			t.Errorf("%s is missing in hosted mode", name)
+		}
+	}
+	text := cs.InitializeResult().Instructions
+	if strings.Contains(text, "apps_list") || strings.Contains(text, "license") || !strings.Contains(text, "2 January 2030 at 03:04 UTC") {
+		t.Errorf("hosted instructions:\n%s", text)
+	}
+	if out, bad := callText(t, cs, "app_status", nil); bad || !strings.Contains(out, "https://mcpapp.try.example.com") || !strings.Contains(out, "2 January 2030") {
+		t.Errorf("app_status: %s", out)
+	}
+}
+
+func TestHostedPublishReturnsURL(t *testing.T) {
+	cs := hostedTestEnv(t)
+	opsLog := fakeDeploy(t, goodDeploy)
+	out, bad := callText(t, cs, "app_publish", nil)
+	if bad || !strings.Contains(out, `"url": "https://mcpapp.try.example.com"`) || !strings.Contains(out, `"state": "done"`) {
+		t.Fatalf("app_publish: %v %s", bad, out)
+	}
+	if l := opsLog(); len(l) != 1 || l[0] != "ide deploy AUTH_CHECK=mcpapp:key" {
+		t.Fatalf("ops calls: %q", l)
+	}
+	if out, _ := callText(t, cs, "publish_status", nil); !strings.Contains(out, `"url": "https://mcpapp.try.example.com"`) {
+		t.Fatalf("publish_status: %s", out)
+	}
+}
+
+func TestHostedPublishFailures(t *testing.T) {
+	for name, output := range map[string]string{
+		"frontend build": "error TS1005\nbuild process exited with code 2\n| ERRORS     : 0",
+		"upload":         "build process exited with code 0\n| ERRORS     : 3",
+		"no build":       "nothing",
+		"function":       goodDeploy + "\n❌ deploy error",
+	} {
+		t.Run(name, func(t *testing.T) {
+			cs := hostedTestEnv(t)
+			fakeDeploy(t, output)
+			out, bad := callText(t, cs, "app_publish", nil)
+			if !bad || !strings.Contains(out, "failed") || strings.Contains(out, `"url"`) {
+				t.Fatalf("app_publish: %v %s", bad, out)
+			}
+		})
+	}
+}
+
+func TestHostedSlowPublishAnswersRunning(t *testing.T) {
+	cs := hostedTestEnv(t)
+	savedWait := hostedToolWait
+	hostedToolWait = 50 * time.Millisecond
+	defer func() { hostedToolWait = savedWait }()
+	release := make(chan struct{})
+	done := make(chan struct{})
+	mcpPublish.start(hosted.App, "publish", func(context.Context, *apiHooks) (*mcpAPIResult, error) {
+		defer close(done)
+		<-release
+		return &mcpAPIResult{Status: 200, Body: []byte(`{}`)}, nil
+	})
+	out, bad := callText(t, cs, "app_publish", nil) // joins the running one
+	if bad || !strings.Contains(out, `"state": "running"`) || strings.Contains(out, `"url"`) {
+		t.Fatalf("app_publish: %v %s", bad, out)
+	}
+	close(release)
+	<-done
+	waitPublish(context.Background(), time.After(5*time.Second))
+	if out, _ := callText(t, cs, "publish_status", nil); !strings.Contains(out, `"url"`) {
+		t.Fatalf("publish_status: %s", out)
+	}
+}
+
+func TestHostedCreatesItsApp(t *testing.T) {
+	hostedTestEnv(t)
+	hosted.App = "maria1"
+	mcpCurrent = &mcpCurrentApp{}
+	src := t.TempDir()
+	for _, args := range [][]string{{"init", "-q", "."}, {"-c", "user.name=t", "-c", "user.email=t@e", "commit", "-q", "--allow-empty", "-m", "x"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = src
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git: %s", out)
+		}
+	}
+	saved := hostedStarterURL
+	hostedStarterURL = src
+	defer func() { hostedStarterURL = saved }()
+	app, err := ensureMCPCurrentApp(context.Background(), func(string, string) {}, func() bool { return true })
+	if err != nil || app != "maria1" || !mcpAppExists("maria1") || mcpApp() != "maria1" {
+		t.Fatalf("%q %v", app, err)
+	}
+	if err := storeHostedPassword(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, _ := loadWorkspaceConfig(); cfg.Apps["maria1"].Password != "secret-pw" {
+		t.Fatal("the gateway's password must be the app's")
+	}
+	if err := ensureAppAccount("maria1", filepath.Join(WorkbenchDir, "maria1"), &trustantConfig{}); err != nil {
+		t.Fatalf("no kubeconfig needed: %v", err)
+	}
+}
