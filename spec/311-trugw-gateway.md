@@ -17,7 +17,9 @@ their own code on the server (`npm install`, `vite build`).
   gateway in front of the pods. `trumcp` stays the stdio bridge it is today.
 - App files live on the server, edited through the existing MCP tools.
 - Everything is created on form confirmation; the email only unlocks access.
-- Mail goes through Fastmail, with an API token; the sender is in Cc on every mail.
+- Mail goes through Fastmail, with an API token. Nobody is in Cc; `info@trustant.ai`
+  gets a separate notice of each registration.
+- Applications are for testing only and are **removed one day after registration**.
 - The cluster is the Trustant Serverless one (`truserverless`, domain `miniops.me`). It is
   published with the proxy that the `trulicense` command of that package sets up
   (`sciabarracom/easylife`, `trulicense/proxy.go`), plus the Let's Encrypt certificate.
@@ -38,13 +40,17 @@ their own code on the server (`npm install`, `vite build`).
    typed. The user name is proposed from the email: the part before `@`, letters and
    digits only, plus the first number that makes it free (`maria1`). It is editable.
 4. On confirmation the app is created and the mail is sent. The page says "check
-   your email" and waits, with a *Resend* button.
+   your email" and waits, with a *Resend* button. This page and *Create account* say that
+   applications are for testing only and are removed after one day.
 5. The mail link opens a page with an *Activate* button (a button, because mail
    scanners open links). The waiting page then returns to Claude, connected.
 6. `app_show`, file editing and function deploys work on that user's one app; there is
    no app list.
 7. `app_publish` puts the frontend, until then visible only through `app_show`, online at
    `https://<user>.try.trustant.ai`.
+8. One day after registration the account and its app are removed, published page included.
+   Claude then gets a 401 and opens the sign-in page, where the user can register again
+   with the same email and a new user name.
 
 ## Architecture
 
@@ -77,7 +83,7 @@ created over HTTP (below), so it needs neither the `ops` CLI nor an admin kubeco
   `auth.ProtectedResourceMetadataHandler` from the pinned go-sdk.
   - Redirects accepted: `https://claude.ai/api/mcp/auth_callback`, ChatGPT's
     callback, and `localhost`/`127.0.0.1` on any port (Claude Code).
-  - Access token 1 hour; refresh token 30 days, rotated. Only hashes are stored.
+  - Access token 1 hour; refresh token valid until the account is removed, rotated. Only hashes are stored.
   - No code is issued to an account that is not activated.
 - **Accounts**: one JSON file on the gateway's volume, written atomically, single
   replica. Passwords use PBKDF2, as in `main/auth.go`. One account per email.
@@ -93,10 +99,16 @@ created over HTTP (below), so it needs neither the `ops` CLI nor an admin kubeco
 - **`/mcp`**: streaming reverse proxy. It replaces the user's token with the pod's own,
   and starts a sleeping pod and waits for it. Pods idle for 30 minutes stop; the volume stays.
 - **Mail**: Fastmail's JMAP API over HTTPS (`https://api.fastmail.com/jmap/session`), with
-  `net/http` only: an API token does not work for SMTP. Settings: `FASTMAIL_TOKEN`, `MAIL_FROM`.
-  - Every mail (activation, resend, forgot password) is from `MAIL_FROM` and has `MAIL_FROM`
-    in Cc. So whoever reads that mailbox also gets the links: each one works once and
-    expires (activation 48 hours, password reset 1 hour).
+  `net/http` only: an API token does not work for SMTP. Settings: `FASTMAIL_TOKEN`, `MAIL_FROM`,
+  `MAIL_NOTIFY` (default `info@trustant.ai`).
+  - **To the user**, from `MAIL_FROM`, no Cc: the activation or password link. Links work once
+    and expire: activation when the account is removed, password reset after 1 hour.
+  - The activation mail also says: "Applications on this server are for test purposes only
+    and are removed after one day. To build unlimited apps, get your own local Trustant and
+    the server software at https://trustant.ai", with the removal date and time.
+  - **To `MAIL_NOTIFY`**, one mail per registration (not on *Resend*): user name, email,
+    time, app address. Never a link or a password. If it fails it is logged, and the
+    registration goes on.
   - The token is a secret: never logged, never in a user pod.
 
 ### 2. Hosted mode in the Trustant server (`main/`, `TRUSTANT_HOSTED=1`)
@@ -111,6 +123,7 @@ created over HTTP (below), so it needs neither the `ops` CLI nor an admin kubeco
   with its tools (`license_set`, `publish_provision`, `publish_run`, ...). Kept:
   `app_show`, `app_status`, `app_save`, `app_publish` (below), `publish_status`, files,
   actions, data browsers, proxied servers.
+- The MCP instructions and `app_status` give the removal time, so Claude can tell the user.
 - The MCP instructions drop `apps_list` and the license text, and say that `app_publish`
   makes the app public.
 - `miniops.me` resolves to `127.0.0.1` inside pods, so the pod gets host aliases sending
@@ -156,7 +169,10 @@ Creating everything before activation lets strangers consume the cluster, so:
 
 - at most 3 sign-ups per hour per address and 20 in total, and 100 accounts (configurable);
 - at most 20 pods running at once (configurable); beyond that a clear "try later";
-- **accounts never activated are deleted after 48 hours**, with user, pod and volume;
+- **every account is deleted 24 hours after registration**, activated or not (configurable):
+  tokens, OpenServerless user with its data and published page, pod and volume. A job in
+  the gateway checks every few minutes and at startup, and retries what failed. Only the
+  user name is remembered, because it cannot be used again;
 - sign-in attempts are limited, as in `main/auth.go`.
 
 ### 5. Images: `util/build.sh --k3s`
@@ -244,10 +260,12 @@ volume size, so disk use must be watched.
 - Go tests (`cmd/trugw`, `main`): the full OAuth flow with the SDK's own client;
   PKCE, redirect and refresh-reuse failures; name proposal and simultaneous sign-ups;
   no token before activation; token of user A never reaches pod B; undo on failure;
-  48-hour cleanup; hosted tool list (no `apps_list`, no publish view tools) and refused routes; hosted
+  removal after 24 hours, activated or not, with retry, and the same email
+  registering again; hosted tool list (no `apps_list`, no publish view tools) and refused routes; hosted
   `app_publish` asks for no license, and a failed build is a failed publish; the normal
   mode's tools are unchanged. Cluster and Fastmail are faked;
-  every mail has the sender in Cc.
+  no mail has a Cc; the activation mail has the one-day notice and the trustant.ai link; one
+  registration sends one notice, with no link in it.
 - Script tests, in the style of `main/setup_ssl_script_test.go`: `build.sh --k3s` leaves
   git and `opsroot.json` alone; `setup-gateway.sh` stops at each failed check,
   never prints the token and reuses the saved one; the renewal
