@@ -17,11 +17,11 @@ their own code on the server (`npm install`, `vite build`).
   gateway in front of the pods. `trumcp` stays the stdio bridge it is today.
 - App files live on the server, edited through the existing MCP tools.
 - Everything is created on form confirmation; the email only unlocks access.
-- Activation mail goes through a configurable SMTP server.
+- Mail goes through Fastmail, with an API token; the sender is in Cc on every mail.
 - The cluster is the Trustant Serverless one (`truserverless`, domain `miniops.me`). It is
   published with the proxy that the `trulicense` command of that package sets up
   (`sciabarracom/easylife`, `trulicense/proxy.go`), plus the Let's Encrypt certificate.
-- `util/setup-gateway.sh <domain>` builds both images, loads them in k3s and installs
+- `util/setup-gateway.sh <domain> <fastmail-token> <sender>` builds both images, loads them in k3s and installs
   everything, including the certificate renewal.
 
 ## What the user sees
@@ -92,7 +92,12 @@ created over HTTP (below), so it needs neither the `ops` CLI nor an admin kubeco
   created and is shown on the page.
 - **`/mcp`**: streaming reverse proxy. It replaces the user's token with the pod's own,
   and starts a sleeping pod and waits for it. Pods idle for 30 minutes stop; the volume stays.
-- **Mail**: `net/smtp` with TLS; `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`.
+- **Mail**: Fastmail's JMAP API over HTTPS (`https://api.fastmail.com/jmap/session`), with
+  `net/http` only: an API token does not work for SMTP. Settings: `FASTMAIL_TOKEN`, `MAIL_FROM`.
+  - Every mail (activation, resend, forgot password) is from `MAIL_FROM` and has `MAIL_FROM`
+    in Cc. So whoever reads that mailbox also gets the links: each one works once and
+    expires (activation 48 hours, password reset 1 hour).
+  - The token is a secret: never logged, never in a user pod.
 
 ### 2. Hosted mode in the Trustant server (`main/`, `TRUSTANT_HOSTED=1`)
 
@@ -166,18 +171,24 @@ the local k3s, ready to use.
 - Loaded images are pinned in containerd. They exist in no registry, so if k3s removed
   them to free disk space, sleeping users could not start again.
 
-### 6. Installation: `util/setup-gateway.sh <domain>`
+### 6. Installation: `util/setup-gateway.sh <domain> [<fastmail-token> <sender>]`
 
-Run on the k3s server, for example `util/setup-gateway.sh try.trustant.ai`. It can be
+Run on the k3s server, for example
+`util/setup-gateway.sh try.trustant.ai <fastmail-token> noreply@trustant.ai`. It can be
 run again at any time.
 
+The token and the sender are saved in `/etc/trustant/gateway.env` (root, mode 0600), so later
+runs need only the domain; giving them again replaces them. When they are neither given nor
+saved, the script asks for them, without showing the token; without a terminal it stops.
+
 1. **Check**: k3s is running; `/etc/letsencrypt/live/<domain>/` exists (otherwise it
-   says to run `util/setup-ssl.sh`); SMTP settings are in `/etc/trustant/gateway.env`
-   (mode 0600; when missing it writes a template and stops); the Trustant UI is not
+   says to run `util/setup-ssl.sh`); Fastmail accepts the token, the token can
+   write and send mail, and the sender is one of the account's identities (checked before
+   saving, with the token passed to `curl` through stdin); the Trustant UI is not
    installed (a safety check: if someone did install it, port 443 would expose it).
 2. **Build and load both images**: Trustant with `util/build.sh --k3s`, and `trugw` from
    `cmd/trugw/Dockerfile`. `--skip-build` reuses the images already loaded.
-3. **Secrets**: the Let's Encrypt certificate as a TLS secret, the SMTP settings, and the
+3. **Secrets**: the Let's Encrypt certificate as a TLS secret, the Fastmail settings, and the
    provisioning token `openserverless-user-provisioning-token`. An existing token is
    reused, never replaced: `trulicense` may have given it to someone.
 4. **Gateway**: applies `cmd/trugw/k8s/gateway.yaml` (namespace `trustant-users`,
@@ -235,9 +246,11 @@ volume size, so disk use must be watched.
   no token before activation; token of user A never reaches pod B; undo on failure;
   48-hour cleanup; hosted tool list (no `apps_list`, no publish view tools) and refused routes; hosted
   `app_publish` asks for no license, and a failed build is a failed publish; the normal
-  mode's tools are unchanged. Cluster and SMTP are faked.
+  mode's tools are unchanged. Cluster and Fastmail are faked;
+  every mail has the sender in Cc.
 - Script tests, in the style of `main/setup_ssl_script_test.go`: `build.sh --k3s` leaves
-  git and `opsroot.json` alone; `setup-gateway.sh` stops at each failed check; the renewal
+  git and `opsroot.json` alone; `setup-gateway.sh` stops at each failed check,
+  never prints the token and reuses the saved one; the renewal
   job restarts nothing when the certificate is unchanged.
 - The existing `trumcp` and `main` tests still pass.
 - From outside: SSH and 443 open, 80, 6443 and 10250 closed, also after a reboot;
@@ -248,4 +261,5 @@ volume size, so disk use must be watched.
 - End to end on `try.trustant.ai`: home page, Add to Claude, sign-up, mail, activation,
   then "change the title and show the app" in claude.ai; the same from Claude Code.
   Then "publish": the new title is at `https://<user>.try.trustant.ai` in a browser with no session.
-- Needed from the user for this: access to the server, and SMTP credentials.
+- Needed from the user for this: access to the server, a Fastmail API token with the
+  Email and Email submission permissions, and the sender address.
