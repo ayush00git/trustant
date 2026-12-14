@@ -118,7 +118,8 @@ user's own OpenServerless space. The functions are already live there, because e
 deployed when written.
 
 - There is no license, host or password to ask for, so it takes no arguments, opens no
-  view and starts the publish itself. The result gives the public URL.
+  view. The call itself publishes, waits for the end and returns the URL of the published
+  app, `{app, state: "done", url}`, or the error.
 - It runs `ops ide deploy` in the app's folder, as the app's user: functions, frontend
   build, upload to the web bucket. It does not use `/api/publish/remote`, so the license
   check does not apply on this server.
@@ -127,7 +128,8 @@ deployed when written.
   locking part is split out for the job to call.
 - `ops ide deploy` ignores the exit code of the frontend build and uploads the old files.
   The job reads `build process exited with code N` from the output and fails when N is not 0.
-- The tool waits up to 200 s, then answers "still running, call `publish_status`".
+- Only when a publish takes more than 200 s (Claude cuts calls at 240 s) it answers
+  `state: "running"`; the publish goes on, and `publish_status` returns the same URL at the end.
 
 ### 3. Isolation
 
