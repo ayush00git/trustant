@@ -345,6 +345,22 @@ There is no other `ui://` resource but the apps view (§3a): `ui://trustant/app.
 
 Issue #286. Five model-visible view tools — `db_postgres`, `db_redis`, `db_milvus`, `bucket_web`, `bucket_data` — open the matching tab of the workbench view (§6a), browsers of the current app's services. Their data tools (`pg_*`, `redis_*`, `milvus_*`, `s3_*`) are app-only. The views reuse `mcpview-bridge.js` unchanged, and the same HTML is also a tab of the workbench Chat panel, where `app.html` is the MCP Apps host. Credentials come from the app's service snapshot, never from the model. See [23-browsers.md](23-browsers.md).
 
+## 7c. Hosted mode (`hosted.go`, issue #311)
+
+With `TRUSTANT_HOSTED=1` the server is the pod of one user behind the public gateway, [311-trugw-gateway.md](311-trugw-gateway.md). It serves only `/mcp`, `/api/v1/init` and `/healthz`, and has no kubeconfig.
+
+| Variable | Meaning |
+|---|---|
+| `TRUSTANT_HOSTED_APP` | the one app, also the OpenServerless user; created from `trureact` by init |
+| `TRUSTANT_HOSTED_PASSWORD` | password of that user |
+| `TRUSTANT_HOSTED_TOKEN` | bearer token of `/mcp`, known to the gateway only |
+| `TRUSTANT_PUBLIC_URL` | address of the published app, used in every link shown |
+| `TRUSTANT_REMOVAL` | when the app is removed (RFC 3339), told to the agent |
+| `OPS_APIHOST` | the cluster |
+
+- The tools of §3a, §3b and the publish view (§7a) are not registered, and the instructions do not name them.
+- `app_publish` takes no arguments and opens no view: it runs `ops ide deploy` as the app's user and returns `{app, state, url}`. After 200 s it answers `state: "running"` and `publish_status` gives the result. A failed frontend build (`build process exited with code N`) is a failed publish.
+
 ## 8. Instructions and resources
 
 - **Instructions.** The `initialize` result carries short instructions:

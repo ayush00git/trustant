@@ -5,7 +5,7 @@
 A Trustant server on a public host needs HTTPS for `try.trustant.ai` and for the
 names under it (`trustant.`, `truacp.`, `vite.`, one per app). The repo has
 nothing for this today. One command must create the DNS entries, get the
-certificate and keep it renewed. A wildcard requires the DNS-01 challenge.
+certificate. A wildcard requires the DNS-01 challenge.
 
 ```
 ./util/setup-ssl.sh <ip> <host> <cloudflare-token> <email>
@@ -26,7 +26,7 @@ certificate and keep it renewed. A wildcard requires the DNS-01 challenge.
 2. **Ubuntu check.** Source `/etc/os-release` (`OS_RELEASE` override for tests,
    as in `run.sh`). Require `ID=ubuntu`, 22.04 or later: the Cloudflare library
    in 20.04 is too old for API tokens.
-3. **Install** with `sudo apt-get`: `certbot python3-certbot-dns-cloudflare curl jq cron`.
+3. **Install** with `sudo apt-get`: `certbot python3-certbot-dns-cloudflare curl jq`.
 4. **Find the zone.** Query `GET /zones?name=` on the host, then drop one leading
    label at a time (`try.trustant.ai`, then `trustant.ai`). None found: error
    naming the permissions the token needs (Zone:Read and DNS:Edit).
@@ -39,40 +39,35 @@ certificate and keep it renewed. A wildcard requires the DNS-01 challenge.
 7. **Certificate.** `sudo certbot certonly --dns-cloudflare` with that file,
    `--dns-cloudflare-propagation-seconds 30 --cert-name <host> -d <host> -d '*.<host>'
    -m <email> --agree-tos --non-interactive --keep-until-expiring`.
-8. **Crontab.** Add one daily line to root's crontab, replacing an earlier one
-   for the same host and keeping all other lines:
-   `17 3 * * * /usr/bin/certbot renew --quiet --cert-name <host> # trustant-ssl <host>`.
-   Certbot renews only when expiry is near.
-9. Print the paths: `/etc/letsencrypt/live/<host>/{fullchain,privkey}.pem`.
+8. Print the paths: `/etc/letsencrypt/live/<host>/{fullchain,privkey}.pem`.
 
 Running it again is safe. The token goes to `curl` through stdin (`-K -`), never
 in its arguments, and is never printed.
 
 ## Out of scope
 
-The script only obtains and renews the certificate. It does not install it in
-k3s/Traefik or restart any service; a renewed certificate is therefore not
-reloaded by whatever uses it. That can be a later `--deploy-hook`.
+The script only creates the DNS entries and gets the first certificate.
+`util/setup-gateway.sh` installs it in k3s and renews it from root's crontab
+([311-trugw-gateway.md](311-trugw-gateway.md)). Until issue #311 this script added
+the crontab line itself; `setup-gateway.sh` replaces it.
 
 ## Verification
 
 - `bash -n util/setup-ssl.sh` (and `shellcheck` if available).
-- Go tests run the script with stub `sudo`, `curl`, `certbot` and `crontab` on `PATH`:
+- Go tests run the script with stub `sudo`, `curl` and `certbot` on `PATH`:
   - 0 to 3 parameters, and malformed ones: error, synopsis, exit 1, no stub called;
   - non-Ubuntu `OS_RELEASE`: refused;
   - both records missing: two creations; both present: none, with a warning on a different IP;
   - unknown zone or API error: exit 1 before certbot;
-  - second run: one crontab line, unrelated lines kept; token absent from the output.
+  - second run: same result, root's crontab untouched; token absent from the output.
 - `cd main && go test -run TestSetupSSL ./...`
 - Real run by the user, with a real token: `dig +short x.try.trustant.ai`,
-  `sudo certbot certificates`, `sudo certbot renew --dry-run`, `sudo crontab -l`.
+  `sudo certbot certificates`, `sudo certbot renew --dry-run`.
 
 ## Implementation notes
 
 Done as planned, with these details:
 
 - `apt-get` is skipped when every package is already installed.
-- If root's crontab cannot be read for any reason other than not existing, the
-  script stops instead of overwriting it.
 - A token with characters other than letters, digits, `_` and `-` is refused.
 - Tested with stubbed commands only; the run with a real token is still to do.

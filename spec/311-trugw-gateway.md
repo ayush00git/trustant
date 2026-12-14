@@ -151,11 +151,12 @@ deployed when written.
 
 ### 3. Isolation
 
-- User pods live in the namespace `trustant-users`: non-root, no service account
+- The gateway lives in `trustant-gateway`, the user pods in `trustant-users`, so the
+  gateway's secrets are out of reach of its own role on the user pods. User pods are non-root, no service account
   token, no privilege escalation, CPU and memory limits (1 CPU, 2 GB by default).
 - NetworkPolicy: in, only from the gateway; out, only DNS, the apihost, the
-  OpenServerless data services and the internet. Not the Kubernetes API, other
-  user pods or private addresses.
+  OpenServerless data services (5432, 6379, 19530, 9000) and the internet. Not the Kubernetes
+  API, other user pods, private addresses or the node's own public address.
 - The gateway never runs user code and has no admin credentials: the provisioning token,
   plus a narrow role to manage the objects in `trustant-users` and to read and delete
   OpenServerless users (the provisioning API cannot delete).
@@ -207,8 +208,15 @@ saved, the script asks for them, without showing the token; without a terminal i
 3. **Secrets**: the Let's Encrypt certificate as a TLS secret, the Fastmail settings, and the
    provisioning token `openserverless-user-provisioning-token`. An existing token is
    reused, never replaced: `trulicense` may have given it to someone.
-4. **Gateway**: applies `cmd/trugw/k8s/gateway.yaml` (namespace `trustant-users`,
-   Deployment, volume, RBAC, NetworkPolicy).
+4. **Gateway**: applies `cmd/trugw/k8s/gateway.yaml` (namespaces `trustant-gateway` and
+   `trustant-users`, Deployment, volume, RBAC, NetworkPolicy).
+   - Traefik gets `externalTrafficPolicy: Local` through a `HelmChartConfig`: otherwise every
+     caller has the cluster's address and the limit per address cannot work (the gateway then
+     applies the global limits only). A `HelmChartConfig` of somebody else is left alone, with
+     a warning.
+   - Other settings (`MAIL_NOTIFY`, `LIFETIME`, `IDLE`, `MAX_ACCOUNTS`, `MAX_PODS`,
+     `SIGNUPS_PER_ADDRESS`, `SIGNUPS_PER_HOUR`, `POD_CPU`, `POD_MEMORY`) can be added by hand to
+     `/etc/trustant/gateway.env`; a new run applies them.
 5. **Proxy**: applies `cmd/trugw/k8s/proxy.yaml`, modelled on `trulicense/proxy.go`: the
    same nginx settings (websockets, 1 GB bodies, no buffering, 600 s timeouts), Service and
    Traefik Ingress for `<domain>` and `*.<domain>`. The differences are the `tls` section
@@ -217,8 +225,11 @@ saved, the script asks for them, without showing the token; without a terminal i
      publishes the same domain the script stops, because the two would conflict.
    - **Firewall**: the package has none without the Trustant UI, so the script installs one
      as a k3s drop-in, in the style of `blockports.conf` in `easylife`. It drops
-     only the cluster's own ports (80, 6443, 10250) from outside, on IPv4 and IPv6, also
-     after a restart. **SSH is never touched**, whatever port it uses, and 443 stays open.
+     only the cluster's own ports (80, 6443, 10250, the node ports 30000-32767 and VXLAN,
+     8472/udp) from outside, on IPv4 and IPv6, also after a restart. The node ports expose
+     CouchDB, Redis and the registry. Only new connections are dropped: answers to the pods'
+     own connections may use those port numbers. Another LoadBalancer service (such as
+     `apihost-proxy` on 8080) is not closed, and the script warns about it. **SSH is never touched**, whatever port it uses, and 443 stays open.
      The cluster is administered over SSH. The firewall goes in **before**
      the proxy, and a failure stops the installation.
 6. **Renewal**: installs `/usr/local/sbin/trustant-renew-cert` and a daily line in root's
@@ -247,7 +258,7 @@ One issue and one branch, a commit for each step:
 4. `build.sh --k3s`, the `trugw` image, manifests, `setup-gateway.sh`, renewal job, and
    the crontab removed from `setup-ssl.sh`.
 5. Specs: this file, `spec/22-mcpserver.md`, `spec/build.md`, `spec/309-setup-ssl.md`,
-   `spec/9-util.md`, `AGENTS.md`.
+   `AGENTS.md`.
 
 ## Out of scope
 
@@ -271,7 +282,7 @@ volume size, so disk use must be watched.
   never prints the token and reuses the saved one; the renewal
   job restarts nothing when the certificate is unchanged.
 - The existing `trumcp` and `main` tests still pass.
-- From outside: SSH and 443 open, 80, 6443 and 10250 closed, also after a reboot;
+- From outside: SSH and 443 open, 80, 6443, 10250 and 30000-32767 closed, also after a reboot;
   `trustant.try.trustant.ai` gives 404, and
   `<user>.try.trustant.ai` has a valid certificate.
 - On the cluster, with two accounts: from A's pod, B's pod, the Kubernetes API and
