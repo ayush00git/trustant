@@ -27,7 +27,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -36,9 +38,12 @@ import (
 
 const (
 	browseRedisScanCount = 200
-	browseRedisPage      = 200
-	browseRedisValueMax  = 256 << 10
-	browseRedisReplyMax  = 8 << 20
+	// Pages one redis_scan goes through until it has browseRedisPage keys: the
+	// keys of other apps leave most pages empty.
+	browseRedisScanRounds = 100
+	browseRedisPage       = 200
+	browseRedisValueMax   = 256 << 10
+	browseRedisReplyMax   = 8 << 20
 )
 
 // browseRedisCommands is every command the browser may send.
@@ -47,6 +52,25 @@ var browseRedisCommands = map[string]bool{
 	"HLEN": true, "HSCAN": true, "LLEN": true, "LRANGE": true, "SCARD": true, "SSCAN": true,
 	"ZCARD": true, "ZRANGE": true, "XLEN": true, "XRANGE": true,
 	"SET": true, "DEL": true, "EXPIRE": true, "PERSIST": true,
+}
+
+// browseRedisAdminCommands is every command the administrator connection may
+// send: it only lists keys, see redisListKeys.
+var browseRedisAdminCommands = map[string]bool{"AUTH": true, "SCAN": true}
+
+// browseRedisAdminPassword reads the Redis administrator's password from the
+// cluster. Read for each use, never stored, logged or returned. A variable so
+// that tests can replace it.
+var browseRedisAdminPassword = func(ctx context.Context) (string, error) {
+	out, err := exec.CommandContext(ctx, "ops", "util", "kubeget", "wsk/controller", ".spec.redis.default.password").Output()
+	if err != nil {
+		return "", err
+	}
+	pw := strings.TrimSpace(string(out))
+	if pw == "" {
+		return "", errors.New("the cluster has no Redis administrator password")
+	}
+	return pw, nil
 }
 
 // browseRedisAddrOverride lets tests point the client at a fake server.
@@ -81,6 +105,8 @@ func (e redisError) Error() string { return "Redis: " + string(e) }
 type redisConn struct {
 	c net.Conn
 	r *bufio.Reader
+	// allow is the set of commands this connection may send.
+	allow map[string]bool
 	// budget, when > 0, caps the bulk bytes kept from the replies still to
 	// be read: each element keeps at most browseRedisValueMax bytes and the
 	// whole reply at most budget, the rest is read and dropped. cut records
@@ -103,6 +129,30 @@ func dialRedis(ctx context.Context, cfg *opsConfig) (*redisConn, string, error) 
 	if err := validRedisPrefix(prefix); err != nil {
 		return nil, "", err
 	}
+	var auth []string
+	if cfg.Redis.Password != "" {
+		auth = []string{"AUTH", cfg.Redis.Password}
+		if user := redisUsername(cfg); user != "" {
+			auth = []string{"AUTH", user, cfg.Redis.Password}
+		}
+	}
+	rc, err := connectRedis(ctx, cfg, browseRedisCommands, auth)
+	if err != nil {
+		return nil, "", err
+	}
+	return rc, prefix, nil
+}
+
+// dialRedisAdmin connects as the administrator, to list keys only.
+func dialRedisAdmin(ctx context.Context, cfg *opsConfig) (*redisConn, error) {
+	pw, err := browseRedisAdminPassword(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return connectRedis(ctx, cfg, browseRedisAdminCommands, []string{"AUTH", "default", pw})
+}
+
+func connectRedis(ctx context.Context, cfg *opsConfig, allow map[string]bool, auth []string) (*redisConn, error) {
 	addr := browseRedisAddrOverride
 	if addr == "" {
 		addr = net.JoinHostPort(cfg.Redis.Service, strconv.Itoa(cfg.Redis.Port))
@@ -110,30 +160,26 @@ func dialRedis(ctx context.Context, cfg *opsConfig) (*redisConn, string, error) 
 	d := net.Dialer{Timeout: 5 * time.Second}
 	c, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if dl, ok := ctx.Deadline(); ok {
 		_ = c.SetDeadline(dl)
 	}
-	rc := &redisConn{c: c, r: bufio.NewReader(c)}
-	if cfg.Redis.Password != "" {
-		args := []string{"AUTH", cfg.Redis.Password}
-		if user := redisUsername(cfg); user != "" {
-			args = []string{"AUTH", user, cfg.Redis.Password}
-		}
-		if _, err := rc.do(args...); err != nil {
+	rc := &redisConn{c: c, r: bufio.NewReader(c), allow: allow}
+	if len(auth) > 0 {
+		if _, err := rc.do(auth...); err != nil {
 			c.Close()
-			return nil, "", err
+			return nil, err
 		}
 	}
-	return rc, prefix, nil
+	return rc, nil
 }
 
 func (rc *redisConn) Close() error { return rc.c.Close() }
 
 func (rc *redisConn) send(args ...string) error {
-	if len(args) == 0 || !browseRedisCommands[strings.ToUpper(args[0])] {
-		return fmt.Errorf("command %q is not allowed in the browser", args)
+	if len(args) == 0 || !rc.allow[strings.ToUpper(args[0])] {
+		return fmt.Errorf("command %q is not allowed in the browser", args[:min(1, len(args))])
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "*%d\r\n", len(args))
@@ -349,6 +395,75 @@ type redisExpireArgs struct {
 	TTL int64  `json:"ttl" jsonschema:"expiry in seconds; 0 or less removes the expiry"`
 }
 
+// redisInfo tells the view the app's prefix without connecting, so it can show
+// it also when Redis does not answer.
+func redisInfo(_ context.Context, cfg *opsConfig, _ struct{}) (map[string]any, error) {
+	if err := validRedisPrefix(cfg.Redis.Prefix); err != nil {
+		return nil, err
+	}
+	return map[string]any{"prefix": cfg.Redis.Prefix}, nil
+}
+
+var errRedisNoListing = errors.New("Listing keys is not available: this Redis does not let an app list keys, and Trustant could not use the administrator account.")
+
+func isRedisNoPerm(err error) bool {
+	var re redisError
+	return errors.As(err, &re) && strings.HasPrefix(string(re), "NOPERM")
+}
+
+// redisScanPage runs one SCAN MATCH and returns the next cursor and the keys.
+func redisScanPage(rc *redisConn, cursor, match string) (string, []any, error) {
+	v, err := rc.do("SCAN", cursor, "MATCH", match, "COUNT", strconv.Itoa(browseRedisScanCount))
+	if err != nil {
+		return "", nil, err
+	}
+	arr, ok := v.([]any)
+	if !ok || len(arr) != 2 {
+		return "", nil, errors.New("unexpected SCAN reply")
+	}
+	keys, _ := arr[1].([]any)
+	return redisStr(arr[0]), keys, nil
+}
+
+// redisListKeys lists the keys that match prefix+pattern. OpenServerless
+// refuses SCAN to an app's user, because Redis does not limit SCAN to the keys
+// a user may access. Only then the administrator lists them: the match always
+// starts with the app's prefix, and a key outside it is dropped.
+func redisListKeys(ctx context.Context, cfg *opsConfig, rc *redisConn, prefix, pattern, cursor string) (string, []string, error) {
+	// MATCH is anchored at the start, so the literal prefix (validated free of
+	// glob characters) keeps the scan inside the app's keys.
+	match := prefix + pattern
+	next, page, err := redisScanPage(rc, cursor, match)
+	if isRedisNoPerm(err) {
+		admin, aerr := dialRedisAdmin(ctx, cfg)
+		if aerr != nil {
+			log.Printf("redis browser: no administrator access to list keys: %v", aerr)
+			return "", nil, errRedisNoListing
+		}
+		defer admin.Close()
+		rc = admin
+		next, page, err = redisScanPage(rc, cursor, match)
+	}
+	var keys []string
+	seen := map[string]bool{} // SCAN may return a key twice
+	for round := 1; ; round++ {
+		if err != nil {
+			return "", nil, err
+		}
+		for _, k := range page {
+			key := redisStr(k)
+			if strings.HasPrefix(key, prefix) && !seen[key] {
+				seen[key] = true
+				keys = append(keys, key)
+			}
+		}
+		if next == "0" || len(keys) >= browseRedisPage || round >= browseRedisScanRounds {
+			return next, keys, nil
+		}
+		next, page, err = redisScanPage(rc, next, match)
+	}
+}
+
 func redisScan(ctx context.Context, cfg *opsConfig, a redisScanArgs) (map[string]any, error) {
 	rc, prefix, err := dialRedis(ctx, cfg)
 	if err != nil {
@@ -366,23 +481,15 @@ func redisScan(ctx context.Context, cfg *opsConfig, a redisScanArgs) (map[string
 	if _, err := strconv.ParseUint(cursor, 10, 64); err != nil {
 		return nil, errors.New("invalid cursor")
 	}
-	// MATCH is anchored at the start, so the literal prefix (validated free of
-	// glob characters) keeps the scan inside the app's keys.
-	v, err := rc.do("SCAN", cursor, "MATCH", prefix+pattern, "COUNT", strconv.Itoa(browseRedisScanCount))
+	next, keys, err := redisListKeys(ctx, cfg, rc, prefix, pattern, cursor)
+	if errors.Is(err, errRedisNoListing) {
+		return map[string]any{"prefix": prefix, "pattern": pattern, "keys": []map[string]any{}, "cursor": "0", "done": true, "listing_error": err.Error()}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	arr, ok := v.([]any)
-	if !ok || len(arr) != 2 {
-		return nil, errors.New("unexpected SCAN reply")
-	}
-	next := redisStr(arr[0])
-	rawKeys, _ := arr[1].([]any)
 	var cmds [][]string
-	keys := make([]string, 0, len(rawKeys))
-	for _, k := range rawKeys {
-		key := redisStr(k)
-		keys = append(keys, key)
+	for _, key := range keys {
 		cmds = append(cmds, []string{"TYPE", key}, []string{"PTTL", key})
 	}
 	replies, err := rc.pipeline(cmds)
@@ -606,6 +713,7 @@ func redisExpire(ctx context.Context, cfg *opsConfig, a redisExpireArgs) (map[st
 }
 
 func registerBrowseRedisTools() {
+	defineBrowseTool("redis_info", "The prefix of the app's Redis keys (for the Redis browser).", redisInfo)
 	defineBrowseTool("redis_scan", "Scan the app's Redis keys (inside its prefix), with type and TTL (for the Redis browser).", redisScan)
 	defineBrowseTool("redis_get", "Read one Redis key of the app: its type, TTL and a page of its value.", redisGet)
 	defineBrowseTool("redis_set", "Set a string key of the app's Redis, optionally with a TTL; with nx it only creates the key.", redisSet)
