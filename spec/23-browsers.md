@@ -158,9 +158,19 @@ commands of `browseRedisCommands` can be sent (`AUTH SCAN TYPE PTTL STRLEN
 GETRANGE HLEN HSCAN LLEN LRANGE SCARD SSCAN ZCARD ZRANGE XLEN XRANGE SET DEL
 EXPIRE PERSIST`).
 
+**Listing.** OpenServerless refuses `SCAN` and `KEYS` to an app's user, because
+Redis does not limit them to the keys a user may access. `redis_scan` runs
+`SCAN` as the app's user and, only on `NOPERM`, as the Redis administrator: the
+password comes from `ops util kubeget wsk/controller
+.spec.redis.default.password` for each call and is never stored, logged or sent
+to the view. That connection can send `AUTH` and `SCAN` only, `MATCH` always
+starts with the app's prefix, and a returned key outside it is dropped. Without
+administrator access the reply has no keys and a `listing_error`.
+
 | Tool | Args | Does |
 |---|---|---|
-| `redis_scan` | `pattern?, cursor?` | one SCAN page (COUNT 200) with `TYPE`/`PTTL` per key: `{prefix, keys: [{key,type,ttl_ms}], cursor, done?}` |
+| `redis_info` | — | `{prefix}`, without connecting |
+| `redis_scan` | `pattern?, cursor?` | SCAN pages (COUNT 200) until 200 keys, the end, or 100 pages, with `TYPE`/`PTTL` per key: `{prefix, keys: [{key,type,ttl_ms}], cursor, done?, listing_error?}` |
 | `redis_get` | `key, offset?, cursor?` | type, TTL, length, and a page of the value: string (256 KB), hash/set (one HSCAN/SSCAN page, COUNT 200), list/zset (200 from `offset`), stream (first 100). Non-UTF-8 values come as `{base64}`. The page is read under a byte budget: each element keeps at most 256 KB and the whole reply 8 MB; an element past either is cut, not failed (text ends with `… [truncated, N bytes]`, binary is `{base64, truncated, size}`), and the reply says `elements_truncated` |
 | `redis_set` | `key, value, ttl?, nx?` | `SET` a string (256 KB max), `EX ttl` when > 0; with `nx` (`SET … NX`) it only creates the key and fails with "key already exists" |
 | `redis_del` | `key` | `DEL` |
@@ -213,7 +223,9 @@ for destructive actions, responsive (side list above the content under
   header to sort), **Columns**, **SQL** (Ctrl+Enter runs; **Allow writes**
   checkbox, confirmed before running; shows command, rows, time, and whether it
   was rolled back or committed).
-- **Redis**: pattern + Scan, key list with type badge and TTL, **Load more**
+- **Redis**: the app's prefix as a fixed label before the pattern and key fields
+  (a typed prefix is removed once), also when Redis fails; with a
+  `listing_error`, a field that opens a key by its exact name; pattern + Scan, key list with type badge and TTL, **Load more**
   until the scan is done; value viewer per type with paging; string edit
   (disabled when truncated or binary), TTL set/remove, delete (confirmed);
   **New key** creates a string with `nx`, so it never replaces an existing
