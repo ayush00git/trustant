@@ -32,14 +32,19 @@ their own code on the server (`npm install`, `vite build`).
    - Claude Code: `claude mcp add --transport http trustant https://try.trustant.ai/mcp`, with a copy button.
    - ChatGPT: the URL to copy and the steps.
 2. Claude shows its own dialog (image 2), then opens our sign-in page.
-3. The page has *Create account* (email, user name, password) and *Sign in*.
-   The user name is proposed from the email: the part before `@`, letters and
+3. The page opens on *Sign in*: user name (or email) and password. A failed sign-in says
+   "wrong user name or password", without saying which, and offers *Create account*.
+   *Create account* (email, user name, password) is one click away and keeps what was
+   typed. The user name is proposed from the email: the part before `@`, letters and
    digits only, plus the first number that makes it free (`maria1`). It is editable.
 4. On confirmation the app is created and the mail is sent. The page says "check
    your email" and waits, with a *Resend* button.
 5. The mail link opens a page with an *Activate* button (a button, because mail
    scanners open links). The waiting page then returns to Claude, connected.
-6. `app_show`, file editing and function deploys work on that user's app.
+6. `app_show`, file editing and function deploys work on that user's one app; there is
+   no app list.
+7. `app_publish` puts the frontend, until then visible only through `app_show`, online at
+   `https://<user>.try.trustant.ai`.
 
 ## Architecture
 
@@ -97,12 +102,32 @@ created over HTTP (below), so it needs neither the `ops` CLI nor an admin kubeco
   skip `kubeget`/`adduser`. The clone step is factored out of `handleRepo` and reused.
 - Both workspace **and workbench** are on the volume: in the normal image the
   workbench is wiped at restart, which would lose unsaved work when a pod sleeps.
-- Tools left out: `apps_list` and the other app tools, Git push, publish. Kept:
-  `app_show`, `app_status`, `app_save`, files, actions, data browsers, proxied servers.
+- Tools left out: `apps_list` and the other app tools, Git push, and the publish **view**
+  with its tools (`license_set`, `publish_provision`, `publish_run`, ...). Kept:
+  `app_show`, `app_status`, `app_save`, `app_publish` (below), `publish_status`, files,
+  actions, data browsers, proxied servers.
+- The MCP instructions drop `apps_list` and the license text, and say that `app_publish`
+  makes the app public.
 - `miniops.me` resolves to `127.0.0.1` inside pods, so the pod gets host aliases sending
   `miniops.me`, `<user>.miniops.me`, `s3.` and `stream.` to Traefik.
 - Links shown to the user use the public name (`https://<user>.try.trustant.ai`).
 - `mcpNotReady` waits at most 200 s instead of 10 minutes: Claude cuts calls at 240 s.
+
+**Publish.** `app_publish` puts the frontend at `https://<user>.try.trustant.ai`, on the
+user's own OpenServerless space. The functions are already live there, because each one is
+deployed when written.
+
+- There is no license, host or password to ask for, so it takes no arguments, opens no
+  view and starts the publish itself. The result gives the public URL.
+- It runs `ops ide deploy` in the app's folder, as the app's user: functions, frontend
+  build, upload to the web bucket. It does not use `/api/publish/remote`, so the license
+  check does not apply on this server.
+- It reuses the background job `mcpPublishJob` (`mcppublish.go`) and `runOps`/`asMCPApp`
+  (`mcpdeploy.go`). `asMCPApp` refuses to run during a publish job, so its login and
+  locking part is split out for the job to call.
+- `ops ide deploy` ignores the exit code of the frontend build and uploads the old files.
+  The job reads `build process exited with code N` from the output and fails when N is not 0.
+- The tool waits up to 200 s, then answers "still running, call `publish_status`".
 
 ### 3. Isolation
 
@@ -186,7 +211,8 @@ One issue and one branch, a commit for each step:
 1. Checks on a real cluster, before writing code: an app reached over HTTPS through
    the proxy; the provisioning API answering; the firewall closing the
    cluster ports while SSH and 443 stay open; `ops ide login` and deploy from a pod
-   without kubeconfig; NetworkPolicy enforced. A surprise here updates this plan.
+   without kubeconfig, including the upload to the web bucket; the published page opening at
+   `https://<user>.<domain>` with `/api/my` working; NetworkPolicy enforced. A surprise here updates this plan.
 2. Hosted mode in `main/`.
 3. Gateway: OAuth and accounts, then pods and proxy, then home page and mail.
 4. `build.sh --k3s`, the `trugw` image, manifests, `setup-gateway.sh`, renewal job, and
@@ -196,7 +222,7 @@ One issue and one branch, a commit for each step:
 
 ## Out of scope
 
-Publishing and Git push from hosted accounts, more than one app per user, an admin
+Publishing to another server and Git push from hosted accounts, more than one app per user, an admin
 page, CAPTCHA, more than one server node. The default k3s storage does not enforce
 volume size, so disk use must be watched.
 
@@ -205,7 +231,9 @@ volume size, so disk use must be watched.
 - Go tests (`cmd/trugw`, `main`): the full OAuth flow with the SDK's own client;
   PKCE, redirect and refresh-reuse failures; name proposal and simultaneous sign-ups;
   no token before activation; token of user A never reaches pod B; undo on failure;
-  48-hour cleanup; hosted tool list and refused routes. Cluster and SMTP are faked.
+  48-hour cleanup; hosted tool list (no `apps_list`, no publish view tools) and refused routes; hosted
+  `app_publish` asks for no license, and a failed build is a failed publish; the normal
+  mode's tools are unchanged. Cluster and SMTP are faked.
 - Script tests, in the style of `main/setup_ssl_script_test.go`: `build.sh --k3s` leaves
   git and `opsroot.json` alone; `setup-gateway.sh` stops at each failed check; the renewal
   job restarts nothing when the certificate is unchanged.
@@ -217,4 +245,5 @@ volume size, so disk use must be watched.
   the gateway's files are unreachable; a sleeping pod wakes with unsaved files intact.
 - End to end on `try.trustant.ai`: home page, Add to Claude, sign-up, mail, activation,
   then "change the title and show the app" in claude.ai; the same from Claude Code.
+  Then "publish": the new title is at `https://<user>.try.trustant.ai` in a browser with no session.
 - Needed from the user for this: access to the server, and SMTP credentials.
