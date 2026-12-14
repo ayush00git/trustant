@@ -1582,6 +1582,9 @@ func managedAppAgentsContent() string {
 	return trustantAgentsBegin + "\n" + body + "\n" + trustantAgentsEnd + "\n"
 }
 
+// mergeManagedAppAgents refreshes the managed block, which always comes first,
+// and keeps everything else. Text written above the block in an editor moves
+// below it, into the App-local notes.
 func mergeManagedAppAgents(existing string) string {
 	managed := managedAppAgentsContent()
 	start := strings.Index(existing, trustantAgentsBegin)
@@ -1589,6 +1592,12 @@ func mergeManagedAppAgents(existing string) string {
 	if start >= 0 && end >= start {
 		end += len(trustantAgentsEnd)
 		rest := strings.TrimSpace(existing[end:])
+		if head := strings.TrimSpace(existing[:start]); head != "" {
+			const notes = "## App-local notes"
+			head = strings.TrimSpace(strings.TrimPrefix(head, notes))
+			rest = strings.TrimSpace(strings.TrimPrefix(rest, notes))
+			rest = strings.TrimSpace(head + "\n\n" + rest)
+		}
 		if rest == "" {
 			return managed
 		}

@@ -367,3 +367,21 @@ test('highlighting never changes the text', () => {
     }
     assert.deepEqual(JSON.parse(JSON.stringify(lines('return 1', 'a.js'))), [[['k', 'return'], ['', ' '], ['n', '1']]]);
 });
+
+test('Tab inserts the indentation of the file', () => {
+    const { $, context } = panel();
+    const inserted = [];
+    context.document.execCommand = (command, ui, text) => inserted.push(text);
+    const tab = (path, text) => {
+        context.selectFile(path);
+        context.fileEditorKey({ key: 'Tab', target: { value: text, readOnly: false }, preventDefault() {} });
+        return inserted.pop();
+    };
+    assert.equal(tab('Makefile', ''), '\t');
+    assert.equal(tab('src/main.go', ''), '\t');
+    assert.equal(tab('a.conf', 'a {\n\tb;\n\tc;\n}\n'), '\t');
+    assert.equal(tab('a.js', 'a {\n  b {\n    c\n  }\n}\n'), '  ');
+    assert.equal(tab('a.js', 'a {\n    b {\n        c\n    }\n}\n'), '    ');
+    assert.equal(tab('new.py', ''), '    ');
+    assert.equal(tab('new.css', ''), '  ');
+});

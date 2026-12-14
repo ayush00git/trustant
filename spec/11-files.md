@@ -98,7 +98,9 @@ and returns `{"content", "hash"}` as written. The file keeps its mode.
 - A missing file returns 404 (it is never created), a directory or a file that is
   not UTF-8 text 400, more than 1 MB 413, a managed file 403.
 - `AGENTS.md` and `.gitignore` are saved with their Trustant-managed block
-  restored, so the returned `content` can differ from the one sent.
+  restored, so the returned `content` can differ from the one sent. In `AGENTS.md`
+  the block comes first: text written above it moves under "App-local notes",
+  before the notes already there.
 
 A function changed under `packages/` is redeployed by the running
 `ops ide devel` watcher, as for any other edit; this endpoint deploys nothing.
@@ -189,7 +191,9 @@ Switching tab keeps them.
   reported under the header. CRLF line endings are kept.
 - When the file changed on disk since it was opened, Save asks before
   overwriting it. After a failed or refused save the text stays in the editor.
-- **Tab** indents by two spaces; Shift+Tab moves the focus out of the editor.
+- **Tab** inserts the indentation the file already uses (a tab, or 2, 4 or 8
+  spaces); always a tab in Makefiles and Go. A file with none gets two spaces,
+  four in Python. Shift+Tab moves the focus out of the editor.
 - A file that is not `editable` opens read-only, with no Save button.
 - A save, a creation or a delete refreshes the Changes badge.
 

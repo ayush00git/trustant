@@ -462,7 +462,7 @@ async function saveFileContent() {
         if (data.content.replace(/\r\n/g, '\n') !== text && editor.value === text) {
             setEditorText(data.content);
             file.saved = editor.value;
-            showFileMessage('Saved. The part managed by Trustant was kept as it was.');
+            showFileMessage('Saved. The part managed by Trustant was restored; your own text is kept.');
         }
     } catch (error) {
         if (seq === filesOpenSeq) showFileMessage(`Not saved: ${error.message}`);
@@ -472,6 +472,28 @@ async function saveFileContent() {
     }
 }
 
+// What Tab inserts: the indentation the file already uses. Makefiles and Go
+// take a real tab whatever they hold; with nothing to go by, two spaces, or four
+// in Python.
+function indentUnit(text, path) {
+    const name = path.split('/').pop().toLowerCase();
+    if (/^(gnu)?makefile$|\.(mk|go)$/.test(name)) return '\t';
+    let tabs = 0;
+    let previous = 0;
+    const steps = {}; // how often a line is indented by n spaces more than the one above
+    for (const line of text.split('\n')) {
+        if (!line.trim()) continue;
+        if (line[0] === '\t') { tabs++; continue; }
+        const spaces = line.length - line.trimStart().length;
+        const step = spaces - previous;
+        if (step === 2 || step === 4 || step === 8) steps[step] = (steps[step] || 0) + 1;
+        previous = spaces;
+    }
+    const [best] = Object.entries(steps).sort((a, b) => b[1] - a[1]);
+    if (tabs > Object.values(steps).reduce((sum, n) => sum + n, 0)) return '\t';
+    return ' '.repeat(best ? Number(best[0]) : name.endsWith('.py') ? 4 : 2);
+}
+
 function fileEditorKey(event) {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault(); // the browser's own Save page
@@ -479,7 +501,7 @@ function fileEditorKey(event) {
     } else if (event.key === 'Tab' && !event.shiftKey && !event.target.readOnly) {
         // Indent; Shift+Tab still moves the focus out. insertText keeps undo.
         event.preventDefault();
-        document.execCommand('insertText', false, '  ');
+        document.execCommand('insertText', false, indentUnit(event.target.value, filesSelected));
     }
 }
 
