@@ -51,6 +51,7 @@ type Config struct {
 	UserImage         string
 	PodCPU, PodMemory string
 	FastmailToken     string
+	FastmailSession   string
 	MailFrom          string
 	MailNotify        string
 	MaxAccounts       int
@@ -104,7 +105,7 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		TraefikURL:        str("TRAEFIK_URL", "http://traefik.kube-system.svc.cluster.local"),
 		ProvisioningToken: str("PROVISIONING_TOKEN", ""), UserImage: str("USER_IMAGE", ""),
 		PodCPU: str("POD_CPU", "1"), PodMemory: str("POD_MEMORY", "2Gi"),
-		FastmailToken: str("FASTMAIL_TOKEN", ""), MailFrom: str("MAIL_FROM", ""), MailNotify: str("MAIL_NOTIFY", "info@trustant.ai"),
+		FastmailToken: str("FASTMAIL_TOKEN", ""), FastmailSession: str("FASTMAIL_SESSION", fastmailSession), MailFrom: str("MAIL_FROM", ""), MailNotify: str("MAIL_NOTIFY", "info@trustant.ai"),
 		MaxAccounts: num("MAX_ACCOUNTS", 100), MaxPods: num("MAX_PODS", 20),
 		SignupsPerAddr: num("SIGNUPS_PER_ADDRESS", 3), SignupsPerHour: num("SIGNUPS_PER_HOUR", 20),
 		Lifetime: dur("LIFETIME", 24*time.Hour), Idle: dur("IDLE", 30*time.Minute),
@@ -207,7 +208,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	g := newGateway(cfg, store, cluster, newFastmail(cfg.FastmailToken, cfg.MailFrom), time.Now)
+	g := newGateway(cfg, store, cluster, newFastmail(cfg.FastmailToken, cfg.MailFrom, cfg.FastmailSession), time.Now)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	if err := g.pods.adopt(ctx); err != nil {

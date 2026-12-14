@@ -1,0 +1,45 @@
+#!/bin/bash
+# Copyright 2025-2026 Nuvolaris Inc
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+# Installed by util/setup-gateway.sh as /usr/local/sbin/trustant-renew-cert and
+# run every day from root's crontab. It renews the certificate when it is near
+# its end. The secret is compared with the file, not with what certbot did, so a
+# run that failed half way is completed by the next one. When nothing changed,
+# nothing is restarted: a restart cuts the users' MCP sessions.
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+HOST="${1:?usage: trustant-renew-cert <host> [--no-renew]}"
+LIVE="/etc/letsencrypt/live/$HOST"
+kube() { k3s kubectl -n trustant-gateway "$@"; }
+
+# --no-renew: only bring the secret up to date (first installation).
+failed=0
+if [ "${2:-}" != "--no-renew" ]; then
+  certbot renew --quiet --cert-name "$HOST" || failed=1
+fi
+
+new="$(sha256sum <"$LIVE/fullchain.pem")"
+old="$(kube get secret trugw-tls --ignore-not-found -o 'jsonpath={.data.tls\.crt}' | base64 -d | sha256sum)"
+[ "$new" != "$old" ] || exit "$failed"
+
+kube create secret tls trugw-tls --cert="$LIVE/fullchain.pem" --key="$LIVE/privkey.pem" \
+  --dry-run=client -o yaml | kube apply --server-side --force-conflicts -f - >/dev/null
+echo "New certificate for $HOST"
+if [ "${2:-}" != "--no-renew" ]; then
+  kube rollout restart deployment/trugw deployment/trugw-proxy
+fi
+exit "$failed"

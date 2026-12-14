@@ -963,8 +963,7 @@ func TestFastmail(t *testing.T) {
 		io.WriteString(w, `{"methodResponses":[["Email/set",{"created":{"m":{"id":"e"}}},"0"],["EmailSubmission/set",{"created":{"s":{"id":"s"}}},"1"],["Email/set",{"destroyed":["e"]},"1"]]}`)
 	}))
 	defer srv.Close()
-	f := newFastmail("tok", "noreply@example.com")
-	f.sessionURL = srv.URL
+	f := newFastmail("tok", "noreply@example.com", srv.URL)
 	m := Mail{To: "a@example.com", Subject: "s", Text: "t", HTML: "h"}
 	if err := f.Send(context.Background(), m); err != nil {
 		t.Fatal(err)

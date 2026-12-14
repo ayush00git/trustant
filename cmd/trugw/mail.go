@@ -52,8 +52,8 @@ type fastmail struct {
 	client      *http.Client
 }
 
-func newFastmail(token, from string) *fastmail {
-	return &fastmail{token: token, from: from, sessionURL: fastmailSession, client: &http.Client{Timeout: 30 * time.Second}}
+func newFastmail(token, from, sessionURL string) *fastmail {
+	return &fastmail{token: token, from: from, sessionURL: sessionURL, client: &http.Client{Timeout: 30 * time.Second}}
 }
 
 func (f *fastmail) do(ctx context.Context, method, url string, body, out any) error {
