@@ -1,0 +1,44 @@
+{{template "head" .}}
+<main>
+<p class="brand">Trustant</p>
+<div class="card">
+<section id="signin"{{if .Signup}} hidden{{end}}>
+<h1>Sign in</h1>
+{{if and .Error (not .Signup)}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+<form method="post" action="/oauth/signin">
+{{template "auth" .Auth}}
+<label>User name or email<input name="login" value="{{.Login}}" autocomplete="username" autocapitalize="none" required></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+<p><button>Sign in</button></p>
+</form>
+<p>No account yet? <button class="plain" data-show="signup">Create account</button></p>
+<p class="soft"><a href="/forgot" target="_blank" rel="noopener">Forgot password?</a></p>
+</section>
+<section id="signup"{{if not .Signup}} hidden{{end}}>
+<h1>Create your account</h1>
+{{if and .Error .Signup}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+<form method="post" action="/oauth/signup">
+{{template "auth" .Auth}}
+<label>Email<input name="email" type="email" value="{{.Email}}" autocomplete="email" required><small>We send you a link to activate the account.</small></label>
+<label>User name<input name="name" value="{{.Name}}" pattern="[a-z][a-z0-9]{5,19}" minlength="6" maxlength="20" autocomplete="username" autocapitalize="none" required title="6 to 20 lowercase letters or digits, starting with a letter"><small>Your app will be at https://<span id="preview">{{if .Name}}{{.Name}}{{else}}name{{end}}</span>.{{.Domain}}</small></label>
+<label>Password<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required><small>At least 10 characters.</small></label>
+{{template "oneday"}}
+<p><button>Create account</button></p>
+</form>
+<p>Already registered? <button class="plain" data-show="signin">Sign in</button></p>
+</section>
+</div>
+</main>
+<script nonce="{{.Nonce}}">
+const $=s=>document.querySelector(s),login=$('#signin [name=login]'),email=$('#signup [name=email]'),name=$('#signup [name=name]'),preview=$('#preview');
+let edited=name.value!=='';
+async function suggest(){if(edited||!email.value.includes('@'))return;const r=await fetch('/oauth/suggest?email='+encodeURIComponent(email.value));if(r.ok&&!edited){name.value=(await r.json()).name;preview.textContent=name.value||'name'}}
+name.oninput=()=>{edited=name.value!=='';name.value=name.value.toLowerCase();preview.textContent=name.value||'name'};
+email.onchange=suggest;
+for(const b of document.querySelectorAll('[data-show]'))b.onclick=()=>{const up=b.dataset.show==='signup';
+ if(up){if(!email.value&&login.value.includes('@'))email.value=login.value;else if(!name.value&&login.value&&!login.value.includes('@')){name.value=login.value.toLowerCase();name.oninput()}
+  const a=$('#signin [name=password]'),p=$('#signup [name=password]');if(!p.value)p.value=a.value;suggest()}
+ $('#signin').hidden=up;$('#signup').hidden=!up;$((up?'#signup':'#signin')+' input:not([type=hidden])').focus()};
+for(const f of document.forms)f.onsubmit=()=>{const b=f.querySelector('button');setTimeout(()=>b.disabled=true);setTimeout(()=>b.disabled=false,15000)};
+</script>
+{{template "foot"}}

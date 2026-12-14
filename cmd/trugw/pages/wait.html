@@ -1,0 +1,27 @@
+{{template "head" .}}
+<main>
+<p class="brand">Trustant</p>
+<div class="card">
+<h1>Check your email</h1>
+<div id="waiting">
+<p id="state" role="status">We are creating your application {{.Name}}. The email arrives in about half a minute.</p>
+{{if .Message}}<p class="note">{{.Message}}</p>{{end}}
+<p>Open the link we send to <b>{{.Email}}</b> and activate your account. Keep this page open: it continues by itself.</p>
+<form method="post" action="/oauth/resend" id="resend" hidden>{{template "auth" .Auth}}<p><button class="plain">Resend the email</button></p></form>
+<p class="note">Applications on this server are for testing only. Yours will be removed on {{.Removal}}.</p>
+</div>
+<p class="error" role="alert" id="failed" hidden></p>
+<form method="post" action="/oauth/continue" id="continue" hidden>{{template "auth" .Auth}}<p>Your account is active.</p><button>Continue</button></form>
+</div>
+</main>
+<script nonce="{{.Nonce}}">
+const $=s=>document.querySelector(s),who={{.Name}};
+async function poll(){
+ let s={};try{const r=await fetch('/oauth/status?name='+encodeURIComponent(who));if(r.ok)s=await r.json()}catch{}
+ if(s.state==='active'){$('#waiting').hidden=true;$('#continue').hidden=false;$('#continue').submit();return}
+ if(s.state==='failed'){$('#waiting').hidden=true;$('#failed').textContent=s.message;$('#failed').hidden=false;return}
+ if(s.state==='pending'){$('#state').textContent='Your application '+who+' is ready, and the email is on its way.';$('#resend').hidden=false}
+ setTimeout(poll,2500)}
+poll();
+</script>
+{{template "foot"}}

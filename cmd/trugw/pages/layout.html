@@ -1,0 +1,49 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} – Trustant</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16202c;--soft:#566374;--line:#d5dbe3;--act:#1d4ed8;--bad:#b42318;--badbg:#fef1f0;--note:#fff7e0;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#10151c;--card:#19212b;--ink:#e8edf3;--soft:#a3afbd;--line:#344050;--act:#3b6cf0;--bad:#ffb4ab;--badbg:#3a1d1b;--note:#33290f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:30rem;margin:0 auto;padding:3rem 1rem}
+main.wide{max-width:44rem}
+.brand{font-weight:700;margin:0 0 1.5rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1.75rem}
+h1{font-size:1.6rem;line-height:1.25;margin:0 0 .75rem;text-wrap:balance}
+p{margin:0 0 1rem}.soft{color:var(--soft);font-size:.925rem}
+label{display:block;font-weight:600;margin:0 0 1rem}
+input:not([type=hidden]){display:block;width:100%;margin-top:.3rem;padding:.6rem .7rem;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px}
+label small{display:block;font-weight:400;color:var(--soft);margin-top:.25rem}
+button,.button{display:inline-block;font:inherit;font-weight:600;color:#fff;background:var(--act);border:0;border-radius:6px;padding:.65rem 1.1rem;cursor:pointer;text-decoration:none}
+button.plain{background:none;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+a{color:var(--act)}a.button{color:#fff}
+@media (prefers-color-scheme:dark){a:not(.button){color:#8fb0ff}}
+.error{color:var(--bad);background:var(--badbg);border-radius:6px;padding:.6rem .8rem}
+.note{background:var(--note);border-radius:6px;padding:.6rem .8rem;font-size:.925rem}
+code{font-family:ui-monospace,monospace;font-size:.9em}
+.copy{display:flex;gap:.5rem;align-items:stretch;margin:0 0 1rem}
+.copy code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:.6rem .7rem}
+.tabs{display:flex;gap:.25rem;border-bottom:1px solid var(--line);margin:0 0 1.25rem}
+.tabs button{background:none;color:var(--soft);border-radius:0;padding:.6rem .8rem;border-bottom:3px solid transparent}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--act)}
+[hidden]{display:none!important}
+li{margin-bottom:.4rem}
+</style>
+</head>
+<body>{{end}}
+{{define "foot"}}</body>
+</html>{{end}}
+{{define "auth"}}<input type="hidden" name="response_type" value="code">
+<input type="hidden" name="client_id" value="{{.ClientID}}">
+<input type="hidden" name="redirect_uri" value="{{.Redirect}}">
+<input type="hidden" name="state" value="{{.State}}">
+<input type="hidden" name="code_challenge" value="{{.Challenge}}">
+<input type="hidden" name="code_challenge_method" value="S256">
+<input type="hidden" name="resource" value="{{.Resource}}">{{end}}
+{{define "oneday"}}<p class="note">Applications on this server are for testing only and are removed after one day. For unlimited apps, get your own local Trustant at <a href="https://trustant.ai">trustant.ai</a>.</p>{{end}}
