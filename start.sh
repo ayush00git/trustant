@@ -97,7 +97,8 @@ Usage: ./start.sh [-h | -n | -v | -s | -k | -c]
   -s      stop the VM, keeping it; ./start.sh restarts it (macOS only)
   -k      stop and DELETE the VM (macOS only)
   -c      remove every MCP installation: unregister trumcp from Claude Code,
-          Claude Desktop and Codex, and delete ~/.local/bin/trumcp
+          Claude Desktop and Codex (trumcp -C -D -X), and delete
+          ~/.local/bin/trumcp. trumcp -l shows where it is registered
   -h      this help
 
 The VM lives in ./data/lima, downloads are cached in ./dist.
@@ -115,7 +116,7 @@ case "${1:-}" in
       warn "$TRUMCP not found: no MCP installation to clean"
       exit 0
     fi
-    "$TRUMCP" --clean || warn "trumcp --clean reported errors"
+    "$TRUMCP" -C -D -X || warn "trumcp -C -D -X reported errors"
     rm -f "$TRUMCP"
     ok "MCP server removed from Claude Code, Claude Desktop and Codex, and $TRUMCP deleted"
     echo "  restart the agents to drop it; ./start.sh registers it again"
@@ -1842,20 +1843,29 @@ open_vscode() {
 # registration is done here and stays until ./start.sh -c.
 MCP_BIN=""
 MCP_FLAGS=()
+MCP_UNFLAGS=()
 MCP_NAMES=""
 MCP_UP_PID=""
 BROWSER_UP_PID=""
 MCP_FROM_START=0
 ensure_mcp() {
   [[ "${TRUSTANT_SKIP_MCP:-}" == 1 ]] && return 0
-  local flags=() names=() desktop_dir
+  # An agent counts only when its config file exists: trumcp registers only
+  # there (issue #320) and never creates one.
+  local flags=() unflags=() names=() desktop_dir
   if $NATIVE_LINUX; then desktop_dir="${XDG_CONFIG_HOME:-$HOME/.config}/Claude"
   else desktop_dir="$HOME/Library/Application Support/Claude"; fi
-  if command -v claude >/dev/null 2>&1; then flags+=(-c); names+=("Claude Code"); fi
-  if [[ -d "$desktop_dir" || -d /Applications/Claude.app ]]; then flags+=(-d); names+=("Claude Desktop"); fi
-  if command -v codex >/dev/null 2>&1 || [[ -d "${CODEX_HOME:-$HOME/.codex}" ]]; then flags+=(-x); names+=("Codex"); fi
+  if command -v claude >/dev/null 2>&1 && [[ -f "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" ]]; then
+    flags+=(-c); unflags+=(-C); names+=("Claude Code")
+  fi
+  if [[ -f "$desktop_dir/claude_desktop_config.json" ]]; then
+    flags+=(-d); unflags+=(-D); names+=("Claude Desktop")
+  fi
+  if [[ -f "${CODEX_HOME:-$HOME/.codex}/config.toml" ]]; then
+    flags+=(-x); unflags+=(-X); names+=("Codex")
+  fi
   if [[ ${#flags[@]} -eq 0 ]]; then
-    warn "no agent found (Claude Code, Claude Desktop, Codex): MCP server not registered"
+    warn "no agent config found (Claude Code, Claude Desktop, Codex): MCP server not registered"
     return 0
   fi
 
@@ -1881,6 +1891,7 @@ ensure_mcp() {
   if [[ "$RUN_APP" == 1 ]]; then
     MCP_BIN="$bin"
     MCP_FLAGS=("${flags[@]}")
+    MCP_UNFLAGS=("${unflags[@]}")
     MCP_NAMES="$(printf '%s, ' "${names[@]}")"; MCP_NAMES="${MCP_NAMES%, }"
     return 0
   fi
@@ -1985,7 +1996,7 @@ mcp_down() {
   MCP_UP_PID=""
   kill "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || rc=$?
-  "$MCP_BIN" --clean "${MCP_FLAGS[@]}" >/dev/null 2>&1 || true
+  "$MCP_BIN" "${MCP_UNFLAGS[@]}" >/dev/null 2>&1 || true
   if [[ "$rc" == 0 ]]; then ok "MCP server removed from $MCP_NAMES"; fi
 }
 

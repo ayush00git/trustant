@@ -487,7 +487,7 @@ next to `run.sh` (`mcp_up`), which is started with `TRUSTANT_FROM_START=1` and
 prints the URL only; `--up` then checks the MCP server and the current app,
 registers the agents and prints `Interrupt with ^C` / `Restart with ./start.sh`.
 When `run.sh` ends, Ctrl-C included, `mcp_down` removes the registration
-(`trumcp --clean`) and prints `MCP server removed from <agents>`.
+(`trumcp -C|-D|-X`) and prints `MCP server removed from <agents>`.
 
 **Browser (issue #298).** On the same default start a second background waiter
 (`browser_up`, stopped by `browser_down` when `run.sh` ends) first waits for
@@ -577,7 +577,7 @@ Use `./start.sh -k` first only when you want a clean rebuild.
 ./start.sh -s stops the VM without deleting it, so a later `./start.sh` restarts
 it (no reinstall) — the Stopped path above.
 ./start.sh -k stops and deletes the VM.
-./start.sh -c removes every MCP installation: `~/.local/bin/trumcp --clean`
+./start.sh -c removes every MCP installation: `~/.local/bin/trumcp -C -D -X`
 (unregisters it from Claude Code, Claude Desktop and Codex), then deletes the
 binary. It touches no VM and runs before any check; a missing binary is a
 warning, nothing to clean. `.\start.ps1 -c` (`-Clean`) does the same on Windows

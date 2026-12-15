@@ -29,3 +29,16 @@ installed side by side and stay distinct (`mcp__trumcp__*` vs
 
 The support dir (`…/trustant`, holding `current.ip` and `token.mcp`) is not
 renamed.
+
+## Addendum: register / deregister / list flags
+
+6. `trumcp -c -d -x` register in Claude Code, Claude Desktop, Codex;
+   `-C -D -X` deregister from them; `-l` lists the registrations (per agent:
+   `trumcp -> <command>`, `not registered`, or `no config`). `--all` and
+   `--clean` stay as shorthands for `-c -d -x` and `-C -D -X`.
+7. Registration succeeds only if the agent's config file already exists
+   (`~/.claude.json`, `claude_desktop_config.json`, `~/.codex/config.toml`);
+   trumcp never creates one.
+8. `start.sh` / `start.ps1` detect agents by those config files and use
+   `-c -d -x` / `-C -D -X` (`start.sh -c` runs `trumcp -C -D -X`).
+9. The Configure page MCP card shows the new commands.

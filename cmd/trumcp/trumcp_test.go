@@ -271,7 +271,23 @@ func TestArgs(t *testing.T) {
 	if err != nil || !o.claude || !o.desktop || !o.code || o.port != 8910 {
 		t.Fatalf("%+v %v", o, err)
 	}
-	for _, bad := range [][]string{{"start"}, {"--nope"}, {"--port", "0"}} {
+	o, err = parseArgs([]string{"-C", "-D", "-X", "-l"}, io.Discard)
+	if err != nil || !o.unClaude || !o.unDesktop || !o.unCode || !o.list || o.claude || !o.registering() {
+		t.Fatalf("%+v %v", o, err)
+	}
+	if o, _ = parseArgs([]string{"--clean"}, io.Discard); !o.unClaude || !o.unDesktop || !o.unCode || o.claude {
+		t.Fatalf("--clean: %+v", o)
+	}
+	if o, _ = parseArgs([]string{"--clean", "-x"}, io.Discard); o.unClaude || !o.unCode || o.code {
+		t.Fatalf("--clean -x: %+v", o)
+	}
+	if o, _ = parseArgs([]string{"--all"}, io.Discard); !o.claude || !o.desktop || !o.code {
+		t.Fatalf("--all: %+v", o)
+	}
+	if o, _ = parseArgs([]string{"-l"}, io.Discard); !o.list || o.registering() {
+		t.Fatalf("-l: %+v", o)
+	}
+	for _, bad := range [][]string{{"start"}, {"--nope"}, {"--port", "0"}, {"-c", "-C"}, {"--up", "-X"}, {"--up", "-l"}} {
 		if _, err := parseArgs(bad, io.Discard); err == nil {
 			t.Errorf("%v accepted", bad)
 		}
@@ -518,18 +534,33 @@ func TestRegister(t *testing.T) {
 	dp, cp := desktopConfig(), codexConfig()
 	os.MkdirAll(filepath.Dir(dp), 0755)
 	os.MkdirAll(filepath.Dir(cp), 0755)
+	read := func(p string) string { b, _ := os.ReadFile(p); return string(b) }
+
+	// No config file: registration fails and creates none (#320).
+	if err := registerAs(options{claude: true, desktop: true, code: true, port: 80}, "/x"); err == nil ||
+		!strings.Contains(err.Error(), "Claude Code") || !strings.Contains(err.Error(), "Claude Desktop") || !strings.Contains(err.Error(), "Codex") {
+		t.Errorf("missing configs must fail: %v", err)
+	}
+	for _, p := range []string{dp, cp, claudeCodeConfig()} {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("%s created", p)
+		}
+	}
+	if err := registerAs(options{unDesktop: true, unCode: true, port: 80}, ""); err != nil {
+		t.Errorf("deregistering without config: %v", err)
+	}
+	os.WriteFile(claudeCodeConfig(), []byte(`{"mcpServers":{"trustant":{"type":"stdio","command":"/old/trumcp","args":[]}}}`), 0644)
 	// Before #320 trumcp registered as "trustant": its own legacy entries go,
 	// a "trustant" one that is not trumcp (the #311 cloud gateway) stays.
 	os.WriteFile(dp, []byte(`{"keep":1,"mcpServers":{"other":{"command":"o"},"trustant":{"command":"/old/bin/trumcp","args":[]},"trumcp":{"command":"npx"}}}`), 0644)
 	os.WriteFile(cp, []byte("model = \"m\"\n\n"+codexBegin+"\n[mcp_servers.trustant]\ncommand = \"/old/trumcp\"\n"+codexEnd+"\n\n[mcp_servers.trustant.env]\nX = \"1\"\n\n[mcp_servers.trumcp]\nurl = \"http://127.0.0.1:8912/mcp\"\n\n[mcp_servers.other]\ncommand = \"o\"\n"), 0644)
-	read := func(p string) string { b, _ := os.ReadFile(p); return string(b) }
 
 	for range 2 { // idempotent
-		if err := registerAs(options{all: true, port: 8910}, "/opt/tru mcp"); err != nil {
+		if err := registerAs(options{claude: true, desktop: true, code: true, port: 8910}, "/opt/tru mcp"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if l := read(home + "/claude.log"); !strings.Contains(l, "mcp add --scope user trumcp -- /opt/tru mcp --port 8910") {
+	if l := read(home + "/claude.log"); !strings.Contains(l, "mcp add --scope user trumcp -- /opt/tru mcp --port 8910") || !strings.Contains(l, "mcp remove --scope user trustant") {
 		t.Error(l)
 	}
 	if d := read(dp); !strings.Contains(d, `"/opt/tru mcp"`) || !strings.Contains(d, "8910") || !strings.Contains(d, `"other"`) || !strings.Contains(d, `"keep"`) || strings.Contains(d, "npx") || strings.Contains(d, `"trustant"`) {
@@ -543,7 +574,12 @@ func TestRegister(t *testing.T) {
 	if c := read(cp); !strings.Contains(c, "args = []") {
 		t.Error(c)
 	}
-	if err := registerAs(options{clean: true, code: true, port: 80}, ""); err != nil {
+	var lst strings.Builder
+	listRegistrations(&lst)
+	if l := lst.String(); !strings.Contains(l, "Codex           trumcp -> /opt/x (") || !strings.Contains(l, `trumcp -> /opt/tru mcp --port 8910`) || !strings.Contains(l, "Claude Code     not registered") {
+		t.Error(l) // the claude stub does not write ~/.claude.json
+	}
+	if err := registerAs(options{unCode: true, port: 80}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if c := read(cp); strings.Contains(c, "trumcp") || !strings.Contains(c, "model = ") || !strings.Contains(c, "[mcp_servers.other]") {
@@ -552,7 +588,7 @@ func TestRegister(t *testing.T) {
 	if !strings.Contains(read(dp), "trumcp") {
 		t.Error("--clean -x must leave the others")
 	}
-	if err := registerAs(options{clean: true, port: 80}, ""); err != nil {
+	if err := registerAs(options{unClaude: true, unDesktop: true, unCode: true, port: 80}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if d := read(dp); strings.Contains(d, "trumcp") || !strings.Contains(d, "other") {

@@ -42,26 +42,32 @@ const (
 
 type options struct {
 	port                  int
-	claude, desktop, code bool // code: Codex
-	all, clean            bool
+	claude, desktop, code bool // -c -d -x: register (code: Codex)
+	unClaude, unDesktop   bool // -C -D: deregister
+	unCode                bool // -X
+	list                  bool // -l: show the registrations
+	all, clean            bool // --all = -c -d -x; --clean = -C -D -X
 	up                    bool // --up: check, register, closing lines
 }
 
 func (o options) registering() bool {
-	return !o.up && (o.claude || o.desktop || o.code || o.all || o.clean)
+	return !o.up && (o.claude || o.desktop || o.code || o.unClaude || o.unDesktop || o.unCode)
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintf(w, `Usage: trumcp [--port N] [-c|--claude-code] [-d|--claude-desktop] [-x|--codex] [--all] [--clean] [--up]
+	fmt.Fprintf(w, `Usage: trumcp [--port N] [-c] [-d] [-x] [-C] [-D] [-X] [-l] [--all] [--clean] [--up]
 
-Without registration flags it is the Trustant MCP server on stdin/stdout,
-launched by an agent.
+Without flags it is the Trustant MCP server on stdin/stdout, launched by an
+agent. It registers as "trumcp", next to the cloud "trustant" connector.
+Registering needs the agent's config file to exist already.
 
-  -c, --claude-code     register in Claude Code (user scope)
-  -d, --claude-desktop  register in Claude Desktop
-  -x, --codex           register in Codex
-      --all             register in all of them
-      --clean           deregister from all, or only from the ones given
+  -c, --claude-code     register in Claude Code (user scope, ~/.claude.json)
+  -d, --claude-desktop  register in Claude Desktop (claude_desktop_config.json)
+  -x, --codex           register in Codex (~/.codex/config.toml)
+  -C, -D, -X            deregister from Claude Code, Claude Desktop, Codex
+  -l, --list            show where it is registered
+      --all             register in all of them (-c -d -x)
+      --clean           deregister from all of them (-C -D -X)
       --up              wait for Trustant, check its MCP server and the current app,
                         then register in the ones given (run by start.sh/start.ps1)
       --port N          Trustant port (default %d; development uses 8910)
@@ -83,6 +89,12 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	for _, n := range []string{"x", "codex"} {
 		fs.BoolVar(&o.code, n, false, "")
 	}
+	fs.BoolVar(&o.unClaude, "C", false, "")
+	fs.BoolVar(&o.unDesktop, "D", false, "")
+	fs.BoolVar(&o.unCode, "X", false, "")
+	for _, n := range []string{"l", "list"} {
+		fs.BoolVar(&o.list, n, false, "")
+	}
 	fs.BoolVar(&o.all, "all", false, "")
 	fs.BoolVar(&o.clean, "clean", false, "")
 	fs.BoolVar(&o.up, "up", false, "")
@@ -96,8 +108,26 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 		usage(stderr)
 		return o, err
 	}
-	if o.up && o.clean {
-		err := errors.New("--up and --clean exclude each other")
+	if o.all {
+		o.claude, o.desktop, o.code = true, true, true
+	}
+	if o.clean {
+		// --clean with -c/-d/-x (as before #320) deregisters only those.
+		if !o.claude && !o.desktop && !o.code {
+			o.claude, o.desktop, o.code = true, true, true
+		}
+		o.unClaude, o.unDesktop, o.unCode = o.unClaude || o.claude, o.unDesktop || o.desktop, o.unCode || o.code
+		o.claude, o.desktop, o.code = false, false, false
+	}
+	bad := ""
+	switch {
+	case (o.claude && o.unClaude) || (o.desktop && o.unDesktop) || (o.code && o.unCode):
+		bad = "cannot register and deregister the same agent"
+	case o.up && (o.unClaude || o.unDesktop || o.unCode || o.list):
+		bad = "--up only takes -c, -d, -x"
+	}
+	if bad != "" {
+		err := errors.New(bad)
 		fmt.Fprintln(stderr, err)
 		return o, err
 	}
@@ -130,12 +160,18 @@ func main() {
 		stop()
 		os.Exit(code)
 	}
-	if o.registering() {
-		if err := register(o); err != nil {
-			fmt.Fprintf(os.Stderr, "✗ %v\n", err)
-			os.Exit(1)
+	if o.registering() || o.list {
+		code := 0
+		if o.registering() {
+			if err := register(o); err != nil {
+				fmt.Fprintf(os.Stderr, "✗ %v\n", err)
+				code = 1
+			}
 		}
-		return
+		if o.list {
+			listRegistrations(os.Stdout)
+		}
+		os.Exit(code)
 	}
 	if isTerminal(os.Stdin) {
 		usage(os.Stderr)
