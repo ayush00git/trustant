@@ -35,13 +35,6 @@
         <p id="initText" class="text-sm text-[color:var(--nu-muted)] mt-4 hidden"></p>
     </div>
 
-    <!-- Fixed, above the provider/config modals (z-40/50), so it is reachable
-         whatever the splash is showing. -->
-    <button id="mcpButton" onclick="McpConnect.open()"
-        class="fixed bottom-4 right-4 z-[55] nu-btn nu-btn-secondary inline-flex items-center gap-2 shadow">
-        <span data-mcp-icon="mcp"></span>Configure MCP
-    </button>
-
     <!-- Configure MCP (spec/1-index.md): how to connect the agents through the
          installer's menu (macOS menu bar, Windows tray) or trumcp on Linux. -->
     <div id="mcpModal" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-[60]">
@@ -71,9 +64,9 @@
 
     <!-- Provider Choice Modal -->
     <div id="providerModal" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-40">
-        <div class="nu-modal p-6 w-full max-w-4xl mx-4">
+        <div class="nu-modal p-6 w-full max-w-6xl mx-4">
             <h3 class="text-3xl font-light mb-2 text-center">Select your AI provider</h3>
-            <div id="providerGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-5 items-stretch">
+            <div id="providerGrid" class="grid grid-cols-1 md:grid-cols-4 gap-4 pt-5 items-stretch">
 
                 <button onclick="selectOllama()"
                     class="nu-card flex flex-col h-full text-left p-5 transition-colors">
@@ -102,6 +95,21 @@
                     <div class="text-sm text-[color:var(--nu-muted)] mt-1">Your own AI hardware.</div>
                     <div class="text-sm text-[color:var(--nu-muted)] mt-3">Connect your own OpenAI-compatible endpoint. Nothing leaves your infrastructure — models are discovered directly from the endpoint you provide.</div>
                     <img src="privateai-head.png" alt="Private AI" class="w-full h-auto mt-auto pt-5">
+                </button>
+
+                <!-- Not a provider: the MCP info card (issue #320), opening the
+                     Configure MCP modal. -->
+                <button id="mcpCard" onclick="McpConnect.open()"
+                    class="nu-card flex flex-col h-full text-left p-5 transition-colors border-dashed">
+                    <div class="font-medium text-2xl mb-1 flex items-center gap-2"><span data-mcp-icon="mcp" data-mcp-size="22"></span>MCP</div>
+                    <div class="text-sm text-[color:var(--nu-ink)]">Build apps from your agent.</div>
+                    <div class="text-sm text-[color:var(--nu-muted)] mt-1">Claude, Claude Code or Codex.</div>
+                    <div class="text-sm text-[color:var(--nu-muted)] mt-3">Connect your agent to this Trustant from the Trustant menu: it creates, edits, deploys and shows your apps. Click for the instructions.</div>
+                    <div class="flex flex-col gap-2 mt-auto pt-5 text-sm">
+                        <span class="inline-flex items-center gap-2"><span data-mcp-icon="claude" data-mcp-size="22"></span>Claude</span>
+                        <span class="inline-flex items-center gap-2"><span data-mcp-icon="claude" data-mcp-size="22"></span>Claude Code</span>
+                        <span class="inline-flex items-center gap-2"><span data-mcp-icon="codex" data-mcp-size="22"></span>Codex</span>
+                    </div>
                 </button>
 
             </div>
@@ -809,7 +817,7 @@
                 // let the two remaining providers share the row.
                 if (!data.regolo) {
                     document.getElementById('providerTrustant').remove();
-                    document.getElementById('providerGrid').classList.replace('md:grid-cols-3', 'md:grid-cols-2');
+                    document.getElementById('providerGrid').classList.replace('md:grid-cols-4', 'md:grid-cols-3');
                 }
             } catch (e) {
                 console.error('Failed to check version:', e);

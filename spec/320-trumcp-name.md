@@ -45,8 +45,8 @@ renamed.
 
 ## Addendum: Configure MCP on the splash
 
-10. The splash (`index.html`) has a **Configure MCP** button fixed at the
-    bottom right, above the provider/config modals, opening a modal
+10. The splash (`index.html`) provider choice has an **MCP card** after the
+    provider cards (Claude, Claude Code, Codex icons), opening a modal
     (`web/js/mcpconnect.js`) with macOS / Windows / Linux tabs, preselected
     from the browser platform:
     - macOS: menu bar Trustant icon → MCP → Claude / Claude Code / Codex;
@@ -58,5 +58,5 @@ renamed.
     the splash only documents them (each item: state from `trumcp -l`,
     toggled with `trumcp -c|-d|-x` / `-C|-D|-X`).
 12. `tests/mcpconnect.test.mjs` covers the OS detection and the texts.
-13. Icons (Simple Icons, CC0): MCP on the Configure MCP button and modal
+13. Icons (Simple Icons, CC0): MCP on the MCP card and modal
     title; Claude for Claude and Claude Code, OpenAI for Codex in the modal.
