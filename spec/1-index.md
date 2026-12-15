@@ -21,9 +21,10 @@ migration.
 
 ## Configure MCP
 
-Issue #320. The splash shows a **Configure MCP** button under the version, and
-the same button next to *Continue* when the configuration is done (the
-Configuring modal covers the splash). It opens a modal (`web/js/mcpconnect.js`)
+Issue #320. The splash shows a **Configure MCP** button fixed at the bottom
+right, above the provider and configuration modals (`z-[55]`; they are
+`z-40`/`z-50`, which cover the centre of the splash), so it is reachable
+whatever the splash is showing. It opens a modal (`web/js/mcpconnect.js`)
 explaining how to connect Claude (the desktop app), Claude Code and Codex to
 the local Trustant (`trumcp`, registered as `trumcp`):
 
@@ -39,7 +40,7 @@ the local Trustant (`trumcp`, registered as `trumcp`):
 - **Linux**: no installer menu; the `~/.local/bin/trumcp -d|-c|-x`, `-l` and
   `-C -D -X` commands.
 - Then: restart the agent and ask it to "list the Trustant apps".
-- **Icons** (inline SVG from Simple Icons, CC0, listed in `legal/deps.manual.txt`): the MCP icon on both buttons and in the title; a row Claude / Claude Code (Claude icon, brand colour `#D97757`) / Codex (OpenAI icon) under the subtitle. MCP and OpenAI icons follow the text colour.
+- **Icons** (inline SVG from Simple Icons, CC0, listed in `legal/deps.manual.txt`): the MCP icon on the button and in the title; a row Claude / Claude Code (Claude icon, brand colour `#D97757`) / Codex (OpenAI icon) under the subtitle. MCP and OpenAI icons follow the text colour.
 
 ## Workspace initialization gate
 

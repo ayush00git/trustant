@@ -33,8 +33,14 @@
         <h1 class="text-4xl font-light text-[color:var(--nu-ink)] mt-6">Trustant Desktop</h1>
         <h2 id="versionText" class="text-xl font-medium text-[color:var(--nu-muted)] mt-3"></h2>
         <p id="initText" class="text-sm text-[color:var(--nu-muted)] mt-4 hidden"></p>
-        <button onclick="McpConnect.open()" class="nu-btn nu-btn-secondary mt-6 inline-flex items-center gap-2"><span data-mcp-icon="mcp"></span>Configure MCP</button>
     </div>
+
+    <!-- Fixed, above the provider/config modals (z-40/50), so it is reachable
+         whatever the splash is showing. -->
+    <button id="mcpButton" onclick="McpConnect.open()"
+        class="fixed bottom-4 right-4 z-[55] nu-btn nu-btn-secondary inline-flex items-center gap-2 shadow">
+        <span data-mcp-icon="mcp"></span>Configure MCP
+    </button>
 
     <!-- Configure MCP (spec/1-index.md): how to connect the agents through the
          installer's menu (macOS menu bar, Windows tray) or trumcp on Linux. -->
@@ -157,9 +163,6 @@
             <div id="configDone" class="hidden flex gap-3 justify-center">
                 <button id="configRetryBtn" onclick="runConfiguration()" class="hidden nu-btn nu-btn-primary">
                     Retry
-                </button>
-                <button onclick="McpConnect.open()" class="nu-btn nu-btn-secondary inline-flex items-center gap-2">
-                    <span data-mcp-icon="mcp"></span>Configure MCP
                 </button>
                 <button onclick="hideConfigModal()"
                     class="nu-btn nu-btn-secondary">
