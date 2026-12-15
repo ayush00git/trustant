@@ -91,6 +91,12 @@ func registerAs(o options, exe string) error {
 }
 
 func claudeCode(clean bool, exe string, args []string) error {
+	// A legacy entry is removed only when it runs trumcp (see legacyName).
+	if out, err := exec.Command("claude", "mcp", "get", legacyName).CombinedOutput(); err == nil && isTrumcp(string(out)) {
+		if exec.Command("claude", "mcp", "remove", "--scope", "user", legacyName).Run() == nil {
+			done("Claude Code: legacy %s removed", legacyName)
+		}
+	}
 	out, err := exec.Command("claude", "mcp", "remove", "--scope", "user", serverName).CombinedOutput()
 	if clean {
 		if err != nil {
@@ -132,8 +138,18 @@ func desktop(clean bool, exe string, args []string) error {
 	if cfg == nil || servers == nil {
 		return fmt.Errorf("Claude Desktop: unexpected null in %s, left untouched", path)
 	}
+	legacy := false
+	if raw, ok := servers[legacyName]; ok {
+		var e struct {
+			Command string `json:"command"`
+		}
+		if json.Unmarshal(raw, &e) == nil && isTrumcp(filepath.Base(e.Command)) {
+			delete(servers, legacyName)
+			legacy = true
+		}
+	}
 	if clean {
-		if _, ok := servers[serverName]; !ok {
+		if _, ok := servers[serverName]; !ok && !legacy {
 			return nil
 		}
 		delete(servers, serverName)
@@ -157,6 +173,11 @@ func desktop(clean bool, exe string, args []string) error {
 		done("Claude Desktop: %s -> %s (restart Claude Desktop)", serverName, exe)
 	}
 	return nil
+}
+
+// isTrumcp tells whether a command (or `claude mcp get` output) runs trumcp.
+func isTrumcp(s string) bool {
+	return strings.Contains(strings.ToLower(s), "trumcp")
 }
 
 func backup(path string, old []byte) error {
@@ -204,7 +225,8 @@ func codexBlock(exe string, args []string) string {
 	return fmt.Sprintf("%s\n[mcp_servers.%s]\ncommand = %s\nargs = %s\n%s\n", codexBegin, serverName, command, list, codexEnd)
 }
 
-// codexStrip drops the managed block and any other [mcp_servers.trustant] table.
+// codexStrip drops the managed block (a legacy "trustant" one included) and any
+// other [mcp_servers.trumcp] table.
 func codexStrip(text string) string {
 	lines := strings.Split(text, "\n")
 	hasEnd := func(from int) bool {

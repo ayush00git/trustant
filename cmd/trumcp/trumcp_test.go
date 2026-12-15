@@ -359,7 +359,7 @@ func TestBridgeForwards(t *testing.T) {
 	s := agent(t, v, &mcp.ClientOptions{ProgressNotificationHandler: func(_ context.Context, r *mcp.ProgressNotificationClientRequest) {
 		progress <- fmt.Sprint(r.Params.ProgressToken, r.Params.Message)
 	}})
-	if in := s.InitializeResult().Instructions; in != "fake instructions" {
+	if in := s.InitializeResult().Instructions; in != localNote+"fake instructions" {
 		t.Errorf("instructions %q", in)
 	}
 	p := &mcp.CallToolParams{Name: "echo", Arguments: map[string]any{"k": 1}}
@@ -518,8 +518,10 @@ func TestRegister(t *testing.T) {
 	dp, cp := desktopConfig(), codexConfig()
 	os.MkdirAll(filepath.Dir(dp), 0755)
 	os.MkdirAll(filepath.Dir(cp), 0755)
-	os.WriteFile(dp, []byte(`{"keep":1,"mcpServers":{"other":{"command":"o"},"trustant":{"command":"npx"}}}`), 0644)
-	os.WriteFile(cp, []byte("model = \"m\"\n\n[mcp_servers.trustant]\nurl = \"http://127.0.0.1:8912/mcp\"\n\n[mcp_servers.other]\ncommand = \"o\"\n"), 0644)
+	// Before #320 trumcp registered as "trustant": its own legacy entries go,
+	// a "trustant" one that is not trumcp (the #311 cloud gateway) stays.
+	os.WriteFile(dp, []byte(`{"keep":1,"mcpServers":{"other":{"command":"o"},"trustant":{"command":"/old/bin/trumcp","args":[]},"trumcp":{"command":"npx"}}}`), 0644)
+	os.WriteFile(cp, []byte("model = \"m\"\n\n"+codexBegin+"\n[mcp_servers.trustant]\ncommand = \"/old/trumcp\"\n"+codexEnd+"\n\n[mcp_servers.trustant.env]\nX = \"1\"\n\n[mcp_servers.trumcp]\nurl = \"http://127.0.0.1:8912/mcp\"\n\n[mcp_servers.other]\ncommand = \"o\"\n"), 0644)
 	read := func(p string) string { b, _ := os.ReadFile(p); return string(b) }
 
 	for range 2 { // idempotent
@@ -527,14 +529,14 @@ func TestRegister(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if l := read(home + "/claude.log"); !strings.Contains(l, "mcp add --scope user trustant -- /opt/tru mcp --port 8910") {
+	if l := read(home + "/claude.log"); !strings.Contains(l, "mcp add --scope user trumcp -- /opt/tru mcp --port 8910") {
 		t.Error(l)
 	}
-	if d := read(dp); !strings.Contains(d, `"/opt/tru mcp"`) || !strings.Contains(d, "8910") || !strings.Contains(d, `"other"`) || !strings.Contains(d, `"keep"`) || strings.Contains(d, "npx") {
+	if d := read(dp); !strings.Contains(d, `"/opt/tru mcp"`) || !strings.Contains(d, "8910") || !strings.Contains(d, `"other"`) || !strings.Contains(d, `"keep"`) || strings.Contains(d, "npx") || strings.Contains(d, `"trustant"`) {
 		t.Error(d)
 	}
 	c := read(cp)
-	if strings.Count(c, "[mcp_servers.trustant]") != 1 || strings.Contains(c, "8912") || !strings.Contains(c, "[mcp_servers.other]") || !strings.Contains(c, `args = ["--port","8910"]`) {
+	if strings.Count(c, "[mcp_servers.trumcp]") != 1 || strings.Contains(c, "8912") || strings.Contains(c, "/old/trumcp") || !strings.Contains(c, "[mcp_servers.trustant.env]") || !strings.Contains(c, "[mcp_servers.other]") || !strings.Contains(c, `args = ["--port","8910"]`) {
 		t.Error(c)
 	}
 	registerAs(options{code: true, port: 80}, "/opt/x")
@@ -544,17 +546,24 @@ func TestRegister(t *testing.T) {
 	if err := registerAs(options{clean: true, code: true, port: 80}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if c := read(cp); strings.Contains(c, "trustant") || !strings.Contains(c, "model = ") || !strings.Contains(c, "[mcp_servers.other]") {
+	if c := read(cp); strings.Contains(c, "trumcp") || !strings.Contains(c, "model = ") || !strings.Contains(c, "[mcp_servers.other]") {
 		t.Error(c)
 	}
-	if !strings.Contains(read(dp), "trustant") {
+	if !strings.Contains(read(dp), "trumcp") {
 		t.Error("--clean -x must leave the others")
 	}
 	if err := registerAs(options{clean: true, port: 80}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if d := read(dp); strings.Contains(d, "trustant") || !strings.Contains(d, "other") {
+	if d := read(dp); strings.Contains(d, "trumcp") || !strings.Contains(d, "other") {
 		t.Error(d)
+	}
+	os.WriteFile(dp, []byte(`{"mcpServers":{"trustant":{"command":"npx","args":["mcp-remote","https://try.trustant.ai/mcp"]}}}`), 0644)
+	if err := registerAs(options{desktop: true, port: 80}, "/x"); err != nil {
+		t.Fatal(err)
+	}
+	if d := read(dp); !strings.Contains(d, "try.trustant.ai") {
+		t.Error("a trustant entry that is not trumcp must stay:", d)
 	}
 	os.WriteFile(dp, []byte("{bad"), 0644)
 	if err := registerAs(options{desktop: true, port: 80}, "/x"); err == nil || read(dp) != "{bad" {

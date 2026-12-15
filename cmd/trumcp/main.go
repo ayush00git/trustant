@@ -32,7 +32,11 @@ import (
 )
 
 const (
-	serverName  = "trustant"
+	serverName = "trumcp"
+	// legacyName is what trumcp registered before issue #320. The cloud
+	// gateway (#311) is added as "trustant" too, so only an entry whose
+	// command is a trumcp binary is removed.
+	legacyName  = "trustant"
 	defaultPort = 80
 )
 

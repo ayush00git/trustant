@@ -1893,7 +1893,7 @@ ensure_mcp() {
   if [[ ${#done_names[@]} -gt 0 ]]; then
     local list
     list="$(printf '%s, ' "${done_names[@]}")"; list="${list%, }"
-    ok "MCP server \"trustant\" registered in: $list"
+    ok "MCP server \"trumcp\" registered in: $list"
     echo "  restart ${list//, / \/ } to see it, then start by asking to list the MCP apps"
     echo "  (to remove it: ./start.sh -c)"
   fi
