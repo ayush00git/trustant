@@ -19,6 +19,27 @@ compact modal/card geometry, and restrained professional SaaS controls. Provider
 selection behavior and iframe recovery flows must remain unchanged during visual
 migration.
 
+## Configure MCP
+
+Issue #320. The splash shows a **Configure MCP** button under the version, and
+the same button next to *Continue* when the configuration is done (the
+Configuring modal covers the splash). It opens a modal (`web/js/mcpconnect.js`)
+explaining how to connect Claude (the desktop app), Claude Code and Codex to
+the local Trustant (`trumcp`, registered as `trumcp`):
+
+- Tabs **macOS / Windows / Linux**, preselected from the browser's platform
+  (the browser runs on the host; on Windows Trustant runs in WSL).
+- **macOS**: click the Trustant icon in the menu bar → **MCP** → check
+  **Claude**, **Claude Code**, **Codex**. **Windows**: the same from the
+  Trustant icon in the system tray. A checkmark means connected; clicking
+  again disconnects; an item is greyed out when the agent's configuration
+  file is missing (start the agent once). These menus belong to the
+  installer (implemented there separately: each item reads `trumcp -l` and
+  runs `trumcp -c|-d|-x` / `-C|-D|-X`).
+- **Linux**: no installer menu; the `~/.local/bin/trumcp -d|-c|-x`, `-l` and
+  `-C -D -X` commands.
+- Then: restart the agent and ask it to "list the Trustant apps".
+
 ## Workspace initialization gate
 
 The container entrypoint chowns the mounted workspace in the background so the

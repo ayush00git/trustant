@@ -42,3 +42,19 @@ renamed.
 8. `start.sh` / `start.ps1` detect agents by those config files and use
    `-c -d -x` / `-C -D -X` (`start.sh -c` runs `trumcp -C -D -X`).
 9. The Configure page MCP card shows the new commands.
+
+## Addendum: Configure MCP on the splash
+
+10. The splash (`index.html`) has a **Configure MCP** button (under the
+    version, and next to *Continue* in the Configuring modal) opening a modal
+    (`web/js/mcpconnect.js`) with macOS / Windows / Linux tabs, preselected
+    from the browser platform:
+    - macOS: menu bar Trustant icon → MCP → Claude / Claude Code / Codex;
+      Windows: the same from the tray icon. Checkmark = connected, click to
+      toggle, greyed out when the agent's config file is missing.
+    - Linux: the `trumcp` commands.
+    - Then restart the agent and ask it to "list the Trustant apps".
+11. The menus are part of the installer and are **not** implemented here:
+    the splash only documents them (each item: state from `trumcp -l`,
+    toggled with `trumcp -c|-d|-x` / `-C|-D|-X`).
+12. `tests/mcpconnect.test.mjs` covers the OS detection and the texts.
