@@ -39,6 +39,7 @@ the local Trustant (`trumcp`, registered as `trumcp`):
 - **Linux**: no installer menu; the `~/.local/bin/trumcp -d|-c|-x`, `-l` and
   `-C -D -X` commands.
 - Then: restart the agent and ask it to "list the Trustant apps".
+- **Icons** (inline SVG from Simple Icons, CC0, listed in `legal/deps.manual.txt`): the MCP icon on both buttons and in the title; a row Claude / Claude Code (Claude icon, brand colour `#D97757`) / Codex (OpenAI icon) under the subtitle. MCP and OpenAI icons follow the text colour.
 
 ## Workspace initialization gate
 

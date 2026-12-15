@@ -33,3 +33,12 @@ test('linux shows the trumcp commands', () => {
     const s = M.steps('linux');
     for (const f of ['-d', '-c', '-x', '-l', '-C -D -X']) assert.ok(s.code.includes('trumcp ' + f), f);
 });
+
+test('icons: MCP, Claude, Codex as inline SVG', () => {
+    for (const n of ['mcp', 'claude', 'codex']) {
+        const svg = M.icon(n, 20);
+        assert.match(svg, /^<svg [^>]*width="20"[^>]*><path d="[^"]+"\/><\/svg>$/, n);
+    }
+    assert.match(M.icon('claude'), /#D97757/);
+    assert.deepEqual([...M.AGENTS].map((a) => a.icon), ['claude', 'claude', 'codex']);
+});

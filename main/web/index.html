@@ -33,17 +33,22 @@
         <h1 class="text-4xl font-light text-[color:var(--nu-ink)] mt-6">Trustant Desktop</h1>
         <h2 id="versionText" class="text-xl font-medium text-[color:var(--nu-muted)] mt-3"></h2>
         <p id="initText" class="text-sm text-[color:var(--nu-muted)] mt-4 hidden"></p>
-        <button onclick="McpConnect.open()" class="nu-btn nu-btn-secondary mt-6">Configure MCP</button>
+        <button onclick="McpConnect.open()" class="nu-btn nu-btn-secondary mt-6 inline-flex items-center gap-2"><span data-mcp-icon="mcp"></span>Configure MCP</button>
     </div>
 
     <!-- Configure MCP (spec/1-index.md): how to connect the agents through the
          installer's menu (macOS menu bar, Windows tray) or trumcp on Linux. -->
     <div id="mcpModal" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-[60]">
         <div class="nu-modal p-6 w-full max-w-lg mx-4 text-left">
-            <h3 class="text-lg font-medium mb-1">Configure MCP</h3>
-            <p class="text-sm text-[color:var(--nu-muted)] mb-4">
+            <h3 class="text-lg font-medium mb-1 flex items-center gap-2"><span data-mcp-icon="mcp" data-mcp-size="20"></span>Configure MCP</h3>
+            <p class="text-sm text-[color:var(--nu-muted)] mb-3">
                 Build your Trustant apps from Claude, Claude Code or Codex.
             </p>
+            <div class="flex flex-wrap gap-4 mb-4 text-sm">
+                <span class="inline-flex items-center gap-1.5"><span data-mcp-icon="claude" data-mcp-size="20"></span>Claude</span>
+                <span class="inline-flex items-center gap-1.5"><span data-mcp-icon="claude" data-mcp-size="20"></span>Claude Code</span>
+                <span class="inline-flex items-center gap-1.5"><span data-mcp-icon="codex" data-mcp-size="20"></span>Codex</span>
+            </div>
             <div class="flex gap-2 mb-4">
                 <button data-mcp-os="mac" onclick="McpConnect.render('mac')" class="nu-btn nu-btn-secondary">macOS</button>
                 <button data-mcp-os="windows" onclick="McpConnect.render('windows')" class="nu-btn nu-btn-secondary">Windows</button>
@@ -153,8 +158,8 @@
                 <button id="configRetryBtn" onclick="runConfiguration()" class="hidden nu-btn nu-btn-primary">
                     Retry
                 </button>
-                <button onclick="McpConnect.open()" class="nu-btn nu-btn-secondary">
-                    Configure MCP
+                <button onclick="McpConnect.open()" class="nu-btn nu-btn-secondary inline-flex items-center gap-2">
+                    <span data-mcp-icon="mcp"></span>Configure MCP
                 </button>
                 <button onclick="hideConfigModal()"
                     class="nu-btn nu-btn-secondary">

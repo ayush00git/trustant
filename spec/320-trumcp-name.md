@@ -58,3 +58,5 @@ renamed.
     the splash only documents them (each item: state from `trumcp -l`,
     toggled with `trumcp -c|-d|-x` / `-C|-D|-X`).
 12. `tests/mcpconnect.test.mjs` covers the OS detection and the texts.
+13. Icons (Simple Icons, CC0): MCP on the Configure MCP buttons and modal
+    title; Claude for Claude and Claude Code, OpenAI for Codex in the modal.
