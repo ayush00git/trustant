@@ -63,8 +63,8 @@ cd trustant
 
 `./start.sh` provisions the `trudev` VM, installs the toolchain inside it, registers the MCP server (see [MCP server](#mcp-server)) and starts the dev loop, which prints the URL to open. Press **^C** to stop it.
 
-- `./start.sh -n` does everything except starting the dev loop
-- `./start.sh -v` opens VS Code on the folder in the VM
+- `./start.sh -m` does everything except starting the dev loop, and registers the MCP server until `-c`
+- `./start.sh -v` opens VS Code on the folder in the VM, without registering the MCP server
 - `./start.sh -s` stops the VM
 - `./start.sh -k` destroys the VM
 - `./start.sh -c` removes the MCP server from Claude Code, Claude Desktop and Codex (each start registers it again)
@@ -83,8 +83,8 @@ Clone the repository (with `--recurse-submodules`) and run from PowerShell:
 
 It creates the `trudev` WSL distribution, runs the Linux provisioning inside it, registers the MCP server in the Windows agents (see [MCP server](#mcp-server)) and starts the dev loop, which prints the URL to open.
 
-- `.\start.ps1 -n` does everything except starting the dev loop
-- `.\start.ps1 -v` opens VS Code on the folder in the distribution
+- `.\start.ps1 -m` does everything except starting the dev loop, and registers the MCP server until `-c`
+- `.\start.ps1 -v` opens VS Code on the folder in the distribution, without registering the MCP server
 - `.\start.ps1 -s` stops the distribution
 - `.\start.ps1 -k` destroys the distribution
 - `.\start.ps1 -c` removes the MCP server from Claude Code, Claude Desktop and Codex
@@ -102,7 +102,7 @@ cd trustant
 
 There is no VM: `./start.sh` prepares this host, runs `./setup.sh` to install the toolchain, registers the MCP server (see [MCP server](#mcp-server)) and starts the dev loop with `./run.sh`, which prints the URL to open. Press **^C** to stop it.
 
-- `./start.sh -n` prepares the host without starting the dev loop
+- `./start.sh -m` prepares the host and registers the MCP server (until `-c`) without starting the dev loop
 - `./start.sh -c` removes the MCP server from Claude Code, Claude Desktop and Codex
 - `./start.sh -h` lists all the options
 - `./run.sh` restarts just the dev loop
@@ -242,7 +242,7 @@ Licenses are issued by `trulicense` in the **trustant-installer** repo; this rep
 
 ```bash
 ./install             # installer: checks requirements, clones into <target>/trustant, preloads downloads (spec/install.md)
-./start.sh            # macOS: provision the VM and run setup.sh + run.sh in it (-n, -v, -s, -k, -c, -h); Linux: prepare the host; both register the MCP server
+./start.sh            # macOS: provision the VM and run setup.sh + run.sh in it (-m, -v, -s, -k, -c, -h); Linux: prepare the host; both register the MCP server
 .\start.ps1           # Windows: create the WSL2 distro and run start.sh in it (-v, -n, -s, -k, -c, -h)
 ./setup.sh            # inside the VM: install/verify the toolchain
 ./run.sh              # dev loop, inside the VM or on the Linux host; air rebuilds on every .go change

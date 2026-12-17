@@ -31,8 +31,9 @@
 # preflight (Ubuntu/Debian, amd64/arm64, passwordless sudo, systemd).
 #
 #   .\start.ps1                 provision, run ./start.sh, then ./run.sh in it
-#   .\start.ps1 -v              ... but open VS Code on the mount instead of run.sh
-#   .\start.ps1 -n              ... but finish without run.sh and without VS Code
+#   .\start.ps1 -v              ... but open VS Code on the mount instead of run.sh (no MCP)
+#   .\start.ps1 -m              ... but finish without run.sh and without VS Code,
+#                               registering the MCP server (kept until -c)
 #   .\start.ps1 -NoStart        provision only, do not run ./start.sh
 #   .\start.ps1 -s / -Stop      terminate the distro (keeps it; re-run to restart)
 #   .\start.ps1 -k / -Destroy   unregister the distro - DELETES its filesystem
@@ -47,10 +48,10 @@
 #
 #Requires -Version 5.1
 # Every flag carries start.sh's short form as an alias, so the same muscle
-# memory works on both hosts: -v, -n, -s, -k, -c, -h. The script has no
+# memory works on both hosts: -v, -m, -s, -k, -c, -h. The script has no
 # [CmdletBinding()], so there are no common parameters and -v cannot collide
 # with -Verbose. All six bind by exact alias match, which PowerShell resolves
-# ahead of any prefix match - so -n is -NoRun (not the -NoStart prefix) and -s
+# ahead of any prefix match - so -m is -Mcp and -s
 # is -Stop.
 #
 # $Distro is the INSTANCE name and $BaseDistro the IMAGE it is installed from -
@@ -63,7 +64,7 @@ param(
     [string]$BaseDistro = 'Ubuntu-24.04',
     [string]$User = '',
     [Alias('v')][switch]$VSCode,
-    [Alias('n')][switch]$NoRun,
+    [Alias('m')][switch]$Mcp,
     [switch]$NoStart,
     [Alias('s')][switch]$Stop,
     [Alias('k')][switch]$Destroy,
@@ -239,9 +240,10 @@ Usage: .\start.ps1 [options]
                     ./run.sh, then check the MCP server and register it in
                     the agents found; Ctrl-C stops the dev server and removes
                     the MCP server from the agents
-  -n, -NoRun        provision and register the MCP server (kept until -c), but
+  -m, -Mcp          provision and register the MCP server (kept until -c), but
                     finish without ./run.sh and without VS Code
-  -v, -VSCode       same, but open VS Code on the mount instead of ./run.sh
+  -v, -VSCode       provision and open VS Code on the mount instead of
+                    ./run.sh, without registering the MCP server
   -NoStart          provision the distro only, do not run ./start.sh
   -s, -Stop         terminate the distro, keeping it (re-run to restart)
   -k, -Destroy      unregister the distro - DELETES its Linux filesystem
@@ -356,9 +358,9 @@ if ($Destroy) {
 # not end by discovering the editor is missing. It sits after -Stop/-Destroy,
 # which exit above - tearing a distro down never needs VS Code.
 if ($VSCode) {
-    if ($NoRun) { Write-Warn '-v and -n given together: opening VS Code (-v wins)' }
+    if ($Mcp) { Write-Warn '-v and -m given together: opening VS Code, no MCP (-v wins)' }
     if (-not (Get-Command code -ErrorAction SilentlyContinue)) {
-        Fail "'code' not found on the Windows PATH. Install VS Code on Windows (not inside the distro) with the WSL extension, or re-run with -n."
+        Fail "'code' not found on the Windows PATH. Install VS Code on Windows (not inside the distro) with the WSL extension, or re-run with -m."
     }
 }
 
@@ -644,8 +646,8 @@ function Show-NextSteps {
     Write-Host "  stop:    .\start.ps1 -s        destroy: .\start.ps1 -k"
 }
 
-# --- final step: ./run.sh (default), VS Code (-v), or neither (-n) ------------
-# The Windows counterpart of start.sh's finish block. start.sh is run with -n,
+# --- final step: ./run.sh (default), VS Code (-v), or neither (-m) ------------
+# The Windows counterpart of start.sh's finish block. start.sh is run with -m,
 # so its native-Linux path - the one WSL takes - stops before run.sh: the agents
 # and trumcp live on the Windows side, so the step is taken here instead, and
 # start.sh stays Windows-unaware.
@@ -687,8 +689,8 @@ Write-Warn 'both are cached in dist\ on this drive - later runs reuse them and d
 # TRUSTANT_SKIP_MCP: the agents to register trumcp in are on the Windows side,
 # so start.sh (Windows-unaware) must not register the ones inside WSL;
 # Register-Mcp below does it for Windows.
-# -n: the final step (run.sh, VS Code or neither) is taken below, not by start.sh.
-& wsl.exe -d $Distro -u $User --cd $RepoWsl -- env TRUSTANT_SKIP_MCP=1 bash ./start.sh -n
+# -m: the final step (run.sh, VS Code or neither) is taken below, not by start.sh.
+& wsl.exe -d $Distro -u $User --cd $RepoWsl -- env TRUSTANT_SKIP_MCP=1 bash ./start.sh -m
 $startExit = $LASTEXITCODE
 if ($startExit -ne 0) {
     Restore-Console
@@ -704,12 +706,14 @@ if ($startExit -ne 0) {
 #
 # When run.sh follows (the default, issue #281) this only builds and installs:
 # `trumcp --up` registers once the server is up and the registration is removed
-# when run.sh ends (see the final step). With -v/-n nothing owns that lifetime,
+# when run.sh ends (see the final step). With -v there is no MCP step at all.
+# With -m nothing owns that lifetime,
 # so the registration is done here and stays until .\start.ps1 -c.
 $script:McpBin = $null
 $script:McpFlags = @()
 $script:McpNames = ''
 function Register-Mcp {
+    if ($VSCode) { return }
     $flags = @(); $names = @()
     $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
     if (Get-Command claude -ErrorAction SilentlyContinue) { $flags += '-c'; $names += 'Claude Code' }
@@ -736,7 +740,7 @@ function Register-Mcp {
     $state = Install-Trumcp $built $bin
     if (-not $state) { return }
     if ($state -eq 'updated') { Write-Host '  trumcp.exe updated: restart Claude Code / Claude Desktop / Codex to use the new one' }
-    if (-not ($VSCode -or $NoRun)) {
+    if (-not $Mcp) {
         $script:McpBin = $bin
         $script:McpFlags = $flags
         $script:McpNames = $names -join ', '
@@ -763,7 +767,7 @@ if ($VSCode) {
     exit 0
 }
 
-if ($NoRun) {
+if ($Mcp) {
     Show-NextSteps 'Trustant development environment ready'
     Restore-Console
     exit 0

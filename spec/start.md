@@ -476,13 +476,15 @@ GitHub token and performs no `gh` login or git credential-helper setup. The
 default final step is `./run.sh`
 inside the VM (foreground, `limactl shell` in the mounted repo dir, as the
 mirrored user); `./start.sh -v` opens VS Code over Remote-SSH instead, and
-`./start.sh -n` finishes without either.
+`./start.sh -m` finishes without either and keeps the MCP server registered
+(until `./start.sh -c`).
 
 Just before the final step (VM, existing-VM and native paths alike, also with
-`-n`/`-v`), `start.sh` runs `ensure_mcp`: it builds `trumcp` **in the VM**
+`-m`; **never with `-v`**, which skips the MCP step entirely through `SKIP_MCP`),
+`start.sh` runs `ensure_mcp`: it builds `trumcp` **in the VM**
 (`util/trumcp-build.sh`, so the host needs no Go), installs it as
 `~/.local/bin/trumcp`, for the agents found on the host (Claude Code, Claude
-Desktop, Codex). With `-n`/`-v` it registers them at once and says which agents
+Desktop, Codex). With `-m` it registers them at once and says which agents
 got it and that they must be restarted. On a default start (issue #281) the
 registration follows the server instead: `trumcp --up` runs in the background
 next to `run.sh` (`mcp_up`), which is started with `TRUSTANT_FROM_START=1` and
@@ -502,7 +504,7 @@ Linux only when it exists and `DISPLAY`/`WAYLAND_DISPLAY` is set (a headless
 server is left alone). `start.ps1` does the same with a `Start-Job` that
 `Wait-Process`es on `trumcp --up`, then polls
 `http://trustant.127.0.0.1.nip.io:8910/` (WSL localhost forwarding) and
-`Start-Process`. Not with `-n`/`-v`; `TRUSTANT_NO_BROWSER=1` skips it.
+`Start-Process`. Not with `-m`/`-v`; `TRUSTANT_NO_BROWSER=1` skips it.
 
 **Installing over a running `trumcp` (issue #296).** `trumcp` is the stdio MCP
 server of every open Claude Code, Claude Desktop or Codex session, so it is
@@ -532,7 +534,7 @@ of a start, after `-s` and `-k`, and when a start is interrupted. It warns with
 the pids, is silent when there is none and never fails the start.
 
 `start.ps1` does the same for the Windows agents (`Register-Mcp` and its final
-step, built in the WSL distro) and runs `start.sh -n` with `TRUSTANT_SKIP_MCP=1`.
+step, built in the WSL distro) and runs `start.sh -m` with `TRUSTANT_SKIP_MCP=1`.
 Its native calls (`wsl.exe`, `trumcp.exe`) pipe to `Out-Null` and never redirect
 stderr (`*>`, `2>&1`): Windows PowerShell 5.1 turns a redirected stderr line of a
 native command into a terminating error under `$ErrorActionPreference = 'Stop'`,
@@ -569,7 +571,7 @@ exist yet at this point.
 - Running: skip provisioning/setup, refresh support files, wait until a command
 	can be executed in the VM over ssh (bounded retries + logind self-heal, see
 	above), then take the selected final step (`run.sh`
-	by default, VS Code with `-v`, neither with `-n`).
+	by default, VS Code with `-v`, neither with `-m`).
 - Stopped: `limactl start` the existing instance, skip provisioning/setup,
 	refresh support files, wait for SSH readiness, then take the same final step.
 
@@ -760,8 +762,9 @@ directly (not through `limactl shell`), and verify the pinned `gh` runtime versi
   "stop or destroy this machine's k3s".
 - `-v` is accepted but never opens VS Code on this path (the sources are already
   local); because there is no hop to take, it means "prepare only" and stops
-  before the dev loop, like `-n`.
-- `-n` finishes after provisioning without starting the dev loop.
+  before the dev loop, like `-m` but without registering the MCP server.
+- `-m` finishes after provisioning without starting the dev loop, and registers
+  the MCP server until `-c`.
 
 ## Final step
 
@@ -769,7 +772,7 @@ A plain `./start.sh` finishes by running `./run.sh` on this host, in the
 foreground, after `setup.sh` has installed the toolchain — the native
 counterpart of the VM path's `run.sh`-inside-the-VM finish, so one command takes
 a fresh Ubuntu host to a running dev server. `run.sh` owns `kubefwd` and `air`,
-so Ctrl-C is how the dev server is stopped. `-n` and `-v` stop before this step
+so Ctrl-C is how the dev server is stopped. `-m` and `-v` stop before this step
 and print `./run.sh` as the next step instead.
 
 ## Summary
@@ -906,7 +909,7 @@ which fetches `mcp`, `acp` and `acp/pi-acp` at their pinned commits itself).
 for a reason that cannot be worked around from the shell side: WSL reaches
 `start.sh` through its **native-Linux** path, and that path deliberately
 disables both final steps (`if $NATIVE_LINUX; then OPEN_VSCODE=0; RUN_APP=0;
-fi`) because a native host has no VM to shell into. `-v`/`-n` handed to
+fi`) because a native host has no VM to shell into. `-v`/`-m` handed to
 `start.sh` from here would therefore be swallowed. The choice is made in
 `start.ps1` after `start.sh` returns 0, and `start.sh` stays Windows-unaware:
 
@@ -923,7 +926,9 @@ fi`) because a native host has no VM to shell into. `-v`/`-n` handed to
   typed inside the distribution, because `[interop] appendWindowsPath=false`
   keeps `code` off the PATH in there. The user then runs `./run.sh` in the
   integrated terminal, which is already the mirrored user's bash on the mount.
-- **`-n`** — finish with neither.
+- **`-m`** — finish with neither; the Windows agents keep the MCP server
+  registered until `.\start.ps1 -c`. `-v` never registers it (`Register-Mcp`
+  returns at once).
 
 `code` must be on the **Windows** PATH for `-v`, with the WSL extension
 (`ms-vscode-remote.remote-wsl`) installed. This is checked **before any
@@ -970,12 +975,11 @@ the middle of a run.
 ## Flags
 
 - `-v` (`-VSCode`) — open VS Code on the mount instead of running `./run.sh`
-  (see "The final step"). Given together with `-n`, `-v` wins, with a warning.
-- `-n` (`-NoRun`) — finish after `start.sh`, running neither `./run.sh` nor
-  VS Code. The short forms match `start.sh`'s. The script has no
+  (see "The final step"). Given together with `-m`, `-v` wins (no MCP), with a warning.
+- `-m` (`-Mcp`) — finish after `start.sh`, running neither `./run.sh` nor
+  VS Code, with the MCP server registered until `-c`. The short forms match `start.sh`'s. The script has no
   `[CmdletBinding()]`, so there are no common parameters and `-v` cannot collide
-  with `-Verbose`; `-n` binds by exact alias match, ahead of any prefix match
-  against `-NoStart`.
+  with `-Verbose`; `-m` binds by exact alias match.
 - `-NoStart` — provision only; print the `wsl … -- ./start.sh` command instead
   of running it.
 - `-s` (`-Stop`) — `wsl --terminate <distro>`. The counterpart of
@@ -990,10 +994,10 @@ the middle of a run.
 - `-BaseDistro` — override the **image** the instance is installed from
   (default `Ubuntu-24.04`).
 
-Every flag carries `start.sh`'s short form as an alias — `-v`, `-n`, `-s`, `-k`
+Every flag carries `start.sh`'s short form as an alias — `-v`, `-m`, `-s`, `-k`
 — so the same muscle memory works on both hosts. They bind by exact alias match,
-which PowerShell resolves ahead of prefix matching, so `-n` is `-NoRun` rather
-than an ambiguous prefix of `-NoStart`, and `-s` is `-Stop`.
+which PowerShell resolves ahead of prefix matching, so `-m` is `-Mcp` and `-s`
+is `-Stop`.
 
 `-s` and `-k` act only on the WSL distribution and must never be extended to
 touch the Windows host. Both are handled before the `-v` preflight and before

@@ -31,13 +31,16 @@ func TestStartScriptsOwnMCPRegistrationLifetime(t *testing.T) {
 			`trap 'restore_tty; mcp_down; exit 130' INT TERM`,
 			`env TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh`,
 			`TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh || rc=$?`,
+			`-v) OPEN_VSCODE=1; RUN_APP=0; SKIP_MCP=1; shift ;;`,
+			`[[ "${TRUSTANT_SKIP_MCP:-}" == 1 || "$SKIP_MCP" == 1 ]] && return 0`,
 		},
 		"../start.ps1": {
 			`@('--up') + $script:McpFlags + @('--port', '8910')`,
 			`} finally {`,
 			`& $script:McpBin --clean @cleanFlags`,
 			`env "TRUSTANT_FROM_START=$fromStart" bash ./run.sh`,
-			`TRUSTANT_SKIP_MCP=1 bash ./start.sh -n`,
+			`TRUSTANT_SKIP_MCP=1 bash ./start.sh -m`,
+			`if ($VSCode) { return }`,
 		},
 		"../run.sh": {`if [[ "${TRUSTANT_FROM_START:-}" != 1 ]]; then`},
 	} {
