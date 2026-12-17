@@ -182,7 +182,10 @@ dependency state.
 
 1. Inspect existing `src/`, `packages/`, `public/`, `.agents/skills`, and
    available MCP servers before changing files.
-2. Build frontend behavior in `src/` using the existing React/Tailwind style.
+2. Build the frontend in `src/` with React, TypeScript and Tailwind. Treat the
+   starter's look as a starting point, not a constraint: evolve the design,
+   add pages, components, design tokens and frontend dependencies whenever the
+   result is better for the user (see Frontend Design And Quality).
 3. For backend behavior, create or update OpenServerless actions instead of
    starting a server process.
 4. Add platform services with the action/service tools before writing code that
@@ -199,6 +202,68 @@ For frontend behavior, validate against the Trustant-managed
 declaring a UI bug fixed. Check the external `vite.<domain>` ingress only after
 the managed watcher has deployed the current sources and only when that
 ingress behavior is in scope. Do not start another Vite server.
+
+## Frontend Design And Quality
+
+Frontend quality is a primary goal, not polish for the end. Every screen must
+look and behave like a finished, production product. You own the design
+decisions: choose layout, palette, typography and interaction patterns that fit
+the app's domain and audience without asking the user to choose. Ask only when
+the request is genuinely ambiguous about what to build, not about how it looks.
+
+- Design system first: define a small set of tokens (color palette with
+  primary/accent/neutral/semantic colors, spacing scale, type scale, radius,
+  shadow) in `tailwind.config` and/or CSS variables, and use them everywhere
+  instead of ad-hoc values. Support dark mode when it fits the app.
+- Hierarchy and layout: one clear focal point per screen, purposeful
+  whitespace, aligned grids, consistent spacing rhythm, readable line lengths.
+  Pick the layout that fits the content (split views, tables, timelines,
+  dashboards, editorial layouts, sidebars); do not default to a grid of
+  identical cards.
+- Typography: a deliberate type scale, weight contrast between headings and
+  body, comfortable line height; a web font is fine when it suits the brand.
+- Responsive: design mobile-first and verify phone, tablet and desktop widths;
+  navigation, tables and forms must remain usable on small screens.
+- Components: split the UI into reusable components (`src/components/`), pages
+  (`src/pages/`) and hooks/utilities (`src/lib/`, `src/hooks/`); reuse and
+  extend existing components before creating parallel ones, and keep their
+  API and styling consistent across the app.
+- Motion: use transitions and animations (CSS, Tailwind, or a library such as
+  `framer-motion`) for feedback, state changes and page transitions; keep them
+  short and respect `prefers-reduced-motion`.
+- Complete states: every data view has loading (skeletons), empty, error and
+  success states; actions give visible feedback; destructive actions confirm.
+- Accessibility: semantic HTML, visible focus, keyboard navigation, sufficient
+  contrast, `alt` text, `aria-label` on icon-only controls (plus the form rules
+  below).
+- Content: realistic copy and sample data that fit the domain; never lorem
+  ipsum, "Item 1", or placeholder screens left from the starter.
+- Code: typed props, no dead code, no inline style soup; keep files focused,
+  and split large pages into components.
+
+Frontend files under `src/` and `public/` may be created, edited, renamed and
+deleted freely, and frontend npm packages (UI kits, icons, animation, charts,
+forms, date handling) may be added when they improve the result.
+
+Use this execution loop for frontend work, end to end, without stopping for
+confirmation between steps:
+
+1. Analyze the request: users, primary tasks, screens and data.
+2. Inspect `src/` (routes, components, styles, tokens) and the actions the
+   frontend will call; reuse what exists.
+3. Plan the screens, components, design tokens and states before writing code.
+4. Implement, keeping long-task requirements in view: re-check the original
+   request before declaring completion.
+5. Install new dependencies with `npm install` after adding them to
+   `package.json`.
+6. Validate: `npm run typecheck` (when defined), `npm run build`, and
+   `react_validate`; fix every error.
+7. Inspect visually when a browser, screenshot or preview tool is available
+   (for MCP agents, `app_show`): check layout at several widths, states and
+   contrast.
+8. Refine what looks unfinished, inconsistent or generic, then validate again.
+
+## Backend Workflow
 
 Use this execution loop for backend work:
 
@@ -802,7 +867,9 @@ Examples of idempotent setup:
 
 ## Dependencies
 
-- Add frontend dependencies to `package.json`, then run `npm install`.
+- Add frontend dependencies to `package.json`, then run `npm install`. Frontend
+  packages are allowed whenever they improve the result; the restrictions below
+  apply to Python actions only.
 - Python actions may import only the standard library and the libraries the
   OpenServerless Python 3.12 runtime already ships
   ([requirements.txt](https://raw.githubusercontent.com/trustable-ai/openserverless-runtimes/refs/heads/0.9.0/runtime/python/v3.12/requirements.txt)):
