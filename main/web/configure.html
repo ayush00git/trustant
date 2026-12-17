@@ -330,8 +330,9 @@
                     <span id="mcpUrl" class="nu-mono text-xs break-all"></span></div>
                 <div><span class="text-[color:var(--nu-muted)]">Token fingerprint</span>
                     <span id="mcpFingerprint" class="nu-mono text-xs"></span></div>
-                <pre class="nu-mono text-xs bg-[color:var(--nu-rule)] rounded p-2 overflow-x-auto">trumcp --all      # register in the agents (-c|-d|-x to pick)
-trumcp --clean    # deregister</pre>
+                <pre class="nu-mono text-xs bg-[color:var(--nu-rule)] rounded p-2 overflow-x-auto">trumcp -c -d -x   # register in Claude Code, Claude Desktop, Codex
+trumcp -C -D -X   # deregister
+trumcp -l         # show where it is registered</pre>
             </div>
         </div>
 

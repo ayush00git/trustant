@@ -260,7 +260,7 @@ Usage: .\start.ps1 [options]
 
 # --- -c / -Clean: remove the MCP installations --------------------------------
 # The counterpart of ./start.sh -c. Touches no distro, so it runs before any
-# WSL check. trumcp --clean with no agent flag deregisters from all of them.
+# WSL check. trumcp -C -D -X deregisters from all of them.
 if ($Clean) {
     $bin = Get-TrumcpBin
     Remove-OldTrumcp $bin
@@ -269,8 +269,8 @@ if ($Clean) {
         Restore-Console
         exit 0
     }
-    & $bin --clean
-    if ($LASTEXITCODE -ne 0) { Write-Warn 'trumcp --clean reported errors' }
+    & $bin -C -D -X
+    if ($LASTEXITCODE -ne 0) { Write-Warn 'trumcp -C -D -X reported errors' }
     # A running agent holds the exe: it cannot be deleted, only renamed aside
     # (issue #296); the next start deletes it once the agents have restarted.
     try {
@@ -716,16 +716,19 @@ function Register-Mcp {
     if ($VSCode) { return }
     $flags = @(); $names = @()
     $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
-    if (Get-Command claude -ErrorAction SilentlyContinue) { $flags += '-c'; $names += 'Claude Code' }
-    # Classic installer (%APPDATA%\Claude, %LOCALAPPDATA%\AnthropicClaude) or the
-    # Microsoft Store build (package Claude_<id>, data in Claude-Data) — issue #292.
-    if ((Test-Path (Join-Path $env:APPDATA 'Claude')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'AnthropicClaude')) -or
-        (Test-Path (Join-Path $env:LOCALAPPDATA 'Packages\Claude_*')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Claude-Data\claude_*'))) {
+    # An agent counts only when its config file exists: trumcp registers only
+    # there (issue #320) and never creates one.
+    $claudeDir = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { $env:USERPROFILE }
+    if ((Get-Command claude -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $claudeDir '.claude.json'))) { $flags += '-c'; $names += 'Claude Code' }
+    # Classic installer (%APPDATA%\Claude) or the Microsoft Store build (data in
+    # %LOCALAPPDATA%\Claude-Data\claude_<id>) — issue #292.
+    if ((Test-Path (Join-Path $env:APPDATA 'Claude\claude_desktop_config.json')) -or
+        (Test-Path (Join-Path $env:LOCALAPPDATA 'Claude-Data\claude_*\claude_desktop_config.json'))) {
         $flags += '-d'; $names += 'Claude Desktop'
     }
-    if ((Get-Command codex -ErrorAction SilentlyContinue) -or (Test-Path $codexHome)) { $flags += '-x'; $names += 'Codex' }
+    if (Test-Path (Join-Path $codexHome 'config.toml')) { $flags += '-x'; $names += 'Codex' }
     if ($flags.Count -eq 0) {
-        Write-Warn 'no agent found (Claude Code, Claude Desktop, Codex): MCP server not registered'
+        Write-Warn 'no agent config found (Claude Code, Claude Desktop, Codex): MCP server not registered'
         return
     }
     $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
@@ -823,11 +826,11 @@ try {
     if ($up) {
         $registered = $up.HasExited -and ($up.ExitCode -eq 0)
         if (-not $up.HasExited) { try { $up.Kill() } catch { } }
-        $cleanFlags = $script:McpFlags
+        $cleanFlags = @($script:McpFlags | ForEach-Object { $_.ToUpper() })  # -c -> -C ...
         # `| Out-Null`, never `*> $null` or `2>&1`: Windows PowerShell 5.1 turns a
         # redirected stderr line of a native command into a terminating error
         # under $ErrorActionPreference = 'Stop', and this is a finally block.
-        & $script:McpBin --clean @cleanFlags | Out-Null
+        & $script:McpBin @cleanFlags | Out-Null
         if ($registered) { Write-Ok "MCP server removed from $($script:McpNames)" }
     }
 }

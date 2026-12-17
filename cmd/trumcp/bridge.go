@@ -51,6 +51,13 @@ do. Once it is up, read the resources trustant://instructions/openserverless and
 trustant://instructions/contract before writing code.`
 )
 
+// localNote opens the instructions so the model can tell this server from the
+// Trustant cloud connector (try.trustant.ai), which exposes the same tools.
+const localNote = `This is trumcp, the user's LOCAL Trustant: their own Trustant VM on this machine, not
+the Trustant cloud connector (try.trustant.ai). When the user says "local", "trustant-desktop" or "trumcp", use these tools.
+
+`
+
 var retryInterval = 10 * time.Second // test seam
 
 // progressGrace is how long a finished call still relays its progress.
@@ -140,8 +147,8 @@ func (b *bridge) newServer(instructions string) {
 		Prompts:   &mcp.PromptCapabilities{ListChanged: true},
 		Resources: &mcp.ResourceCapabilities{ListChanged: true, Subscribe: true},
 	}
-	b.server = mcp.NewServer(&mcp.Implementation{Name: serverName, Title: "Trustant", Version: "1.0.0"},
-		&mcp.ServerOptions{Instructions: instructions, Capabilities: caps, Logger: quietLogger(),
+	b.server = mcp.NewServer(&mcp.Implementation{Name: serverName, Title: "Trustant Local", Version: "1.0.0"},
+		&mcp.ServerOptions{Instructions: localNote + instructions, Capabilities: caps, Logger: quietLogger(),
 			SubscribeHandler: b.subscribe, UnsubscribeHandler: b.unsubscribe})
 	b.server.AddTool(&mcp.Tool{
 		Name:        statusTool,
