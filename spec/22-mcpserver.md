@@ -199,8 +199,8 @@ This uses the MCP Apps extension (`@modelcontextprotocol/ext-apps`, protocol `20
 
 | Tool / resource | Visible to | Does |
 |---|---|---|
-| `app_show` | model | `_meta.ui.resourceUri` and the legacy `_meta["ui/resourceUri"]` = `ui://trustant/app.html`. Builds when stale; returns `{version, bytes, build_time, warnings?}` or the build error (`isError`) |
-| `ui://trustant/app.html` | — | MIME `text/html;profile=mcp-app`; the current bundle, or a placeholder page. `_meta.ui.csp.resourceDomains` = `["data:", "blob:"]` on the resource and its contents: hosts default `img-src`/`font-src` to `'none'` (MCP Inspector 2.x), which would block the inlined images |
+| `app_show` | model | `_meta.ui.resourceUri` and the legacy `_meta["ui/resourceUri"]` = `ui://trustant/workbench.html` (§6a), opened on the APP tab. Builds when stale; returns `{version, bytes, build_time, warnings?}` or the build error (`isError`), each with `view: "app"` |
+| `view_page {id: "app"}` | app | the APP tab's page: the current bundle, or a placeholder page whose shim swaps in the bundle once built. The workbench resource carries `_meta.ui.csp.resourceDomains` = `["data:", "blob:"]`: hosts default `img-src`/`font-src` to `'none'` (MCP Inspector 2.x), which would block the inlined images |
 | `app_version` | app | `{version, stale, error?}`; starts a background rebuild when stale |
 | `app_bundle` | app | the page as text, for live reload |
 | `app_fetch` | app | one HTTP request on the app's behalf (§6.4) |
@@ -224,7 +224,7 @@ This uses the MCP Apps extension (`@modelcontextprotocol/ext-apps`, protocol `20
 ### 6.3 Staleness and notifying the client
 
 - **Staleness.** The bundle is stale when a source is newer than the newest one the build saw. The check skips `packages/`, `.git`, `.trustant`, `dist`, `.acp-data`, every `node_modules`, and the app root's own mtime. The root `node_modules` is checked shallowly: `.package-lock.json` and its top-level non-dot entries. So an `npm install` triggers a rebuild.
-- **Notifying.** `resources/subscribe` is supported, and `notifications/resources/updated` is sent once per new version. While any session is subscribed, a watcher polls every 2 s and rebuilds once the sources have been quiet for 1 s.
+- **Notifying.** `resources/subscribe` on `ui://trustant/workbench.html` is supported, and `notifications/resources/updated` for it is sent once per new version (the APP tab's shim also polls `app_version` and swaps the page itself). While any session is subscribed, a watcher polls every 2 s and rebuilds once the sources have been quiet for 1 s.
 - **Telling the agent.**
   - The instructions and the `app_show` description tell the agent to call `app_show` after every frontend change.
   - `files_write` and `files_delete` on a frontend path end with `Frontend changed: call app_show to update the view.` This covers `package.json` and the lockfiles; it does not cover `packages/`.
@@ -272,6 +272,28 @@ The servers listed in the private launch config (`~/.config/trustant/runtime/<ap
   - Until init is `ready`, or while a server is down, its tools stay listed as stubs that return an error.
   - So the tool list never shrinks, which matters for Codex because it ignores `list_changed`.
 
+## 6a. The workbench view (`mcpview.go`, `mcpview-workbench.html`, `mcpview-code.html`)
+
+Issue #322. Every view of the current app is a tab of **one** MCP App, `ui://trustant/workbench.html`:
+
+**APP · PUBLISH · POSTGRESQL · REDIS · MILVUS · WEB · DATA · CODE**
+
+| Tool | Tab |
+|---|---|
+| `app_show` | APP (§6) |
+| `app_publish` | PUBLISH (§7a) |
+| `db_postgres`, `db_redis`, `db_milvus` | POSTGRESQL, REDIS, MILVUS (§7b) |
+| `bucket_web`, `bucket_data` | WEB, DATA (§7b) |
+| `app_code` | CODE: the app's files over `files_list`/`files_read`/`files_write`/`files_delete` (same rules as for the agent: managed files read-only, credentials never read, a write under `packages/` deploys; a new file is written with `deploy:false`) |
+
+There is no other `ui://` resource but the apps view (§3a): `ui://trustant/app.html`, `publish.html` and `<browser>.html` are gone.
+
+- **Which tab.** Every view tool's result carries `view: "<tab>"` in `structuredContent` (an error result gets `{view, error}`) and `_meta["trustant/view"]`. The shell opens the tab named by `hostContext.toolInfo.tool.name` in its `ui/initialize` answer, then by the first `ui/notifications/tool-result`; with neither within 4 s, APP. It loads nothing before it knows.
+- **Tabs.** A tab is a sandboxed (`allow-scripts allow-forms allow-popups allow-downloads`, never `allow-same-origin`) `srcdoc` iframe holding the page the app-only `view_page {id}` returns (the views of §6, §7a, §7b with the bridge inlined, or the code view). A tab loads on first open and stays alive, so switching keeps its state. Iframes are never moved in the DOM (that reloads them): they are absolutely positioned over the panes.
+- **Docking.** Dragging a tab to the right third or bottom third of the view docks it in a second pane next to the main one (a draggable divider, 15–85%); the dock header swaps it with the main pane (⇄), flips side (⟲) or undocks it (✕). Dropping it in the middle or on the tab strip opens it in the main pane. The layout lives only as long as the view (the sandbox has no storage).
+- **The shell is the tabs' host.** It answers their `ui/initialize` with the real host's capabilities and context (minus `toolInfo`) and the current theme, forwards `host-context-changed` to every tab, and relays every other request (`tools/call`, `ui/message`, `ui/open-link`, `ui/request-display-mode`, …) to the real host with `TV.rpc`, answering the host's result or its error code and message unchanged — so a tab's own unsupported-host detection still works. Notifications from a tab (`size-changed`, `initialized`) are dropped: the pane sizes it. The shell advertises `inline` and `fullscreen` (`window.TV_MODES`); the APP tab's shim asks for fullscreen as before.
+- **Bridge.** `mcpview-bridge.js` gained `TV.rpc(method, params)` (raw result, `Error` with the host's `code`) and `TV.on(notification, fn)`.
+
 ## 7. Lifecycle tools
 
 - **`app_status`**: init state, apihost and `OPS_HOST`, the actions with their deploy state, the bundle `{version, stale, error?}`, the state of the MCP servers, and git status.
@@ -286,7 +308,7 @@ The servers listed in the private launch config (`~/.config/trustant/runtime/<ap
 
 | Tool / resource | Visible to | Does |
 |---|---|---|
-| `app_publish` | model | `_meta.ui.resourceUri = ui://trustant/publish.html`; waits for init; returns the current state (license validity, production target without password) and "the user completes publishing in the view" |
+| `app_publish` | model | `_meta.ui.resourceUri = ui://trustant/workbench.html`, opened on the PUBLISH tab (§6a); waits for init; returns the current state (license validity, production target without password), `view: "publish"` and "the user completes publishing in the PUBLISH tab" |
 | `publish_status` | model | the last job: `{app, kind, state: none\|running\|done\|failed, stage, total, message, result?, error?, production_url?}` |
 | `publish_state` | app | `{app, license: {present, valid, reason, sub, exp, hosts, license_host}, provisioning_token_set, production: {apihost, user, password_set, configured, url}, job}` |
 | `license_set {license}` | app | `POST /api/license`; an invalid license is the tool error (`Invalid license: …`) |
@@ -304,7 +326,7 @@ The servers listed in the private launch config (`~/.config/trustant/runtime/<ap
 
 ## 7b. Data browsers (`browse*.go`, `mcpview-{postgres,redis,milvus,bucket}.html`)
 
-Issue #286. Five model-visible view tools — `db_postgres`, `db_redis`, `db_milvus`, `bucket_web`, `bucket_data` — open `ui://trustant/{postgres,redis,milvus,web,data}.html`, browsers of the current app's services. Their data tools (`pg_*`, `redis_*`, `milvus_*`, `s3_*`) are app-only. The views reuse `mcpview-bridge.js` unchanged, and the same HTML is also a tab of the workbench Chat panel, where `app.html` is the MCP Apps host. Credentials come from the app's service snapshot, never from the model. See [23-browsers.md](23-browsers.md).
+Issue #286. Five model-visible view tools — `db_postgres`, `db_redis`, `db_milvus`, `bucket_web`, `bucket_data` — open the matching tab of the workbench view (§6a), browsers of the current app's services. Their data tools (`pg_*`, `redis_*`, `milvus_*`, `s3_*`) are app-only. The views reuse `mcpview-bridge.js` unchanged, and the same HTML is also a tab of the workbench Chat panel, where `app.html` is the MCP Apps host. Credentials come from the app's service snapshot, never from the model. See [23-browsers.md](23-browsers.md).
 
 ## 8. Instructions and resources
 

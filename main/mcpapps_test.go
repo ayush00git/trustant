@@ -335,7 +335,7 @@ func TestMCPAppCreateMakesItCurrent(t *testing.T) {
 func TestMCPViewsAreServed(t *testing.T) {
 	mcpTestEnv(t)
 	cs := connectTestMCP(t)
-	for _, uri := range []string{mcpAppsURI, mcpPublishURI} {
+	for _, uri := range []string{mcpAppsURI, mcpWorkbenchURI} {
 		res, err := cs.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: uri})
 		if err != nil {
 			t.Fatalf("%s: %s", uri, err)
@@ -348,7 +348,7 @@ func TestMCPViewsAreServed(t *testing.T) {
 			t.Errorf("%s: no CSP meta", uri)
 		}
 	}
-	for tool, uri := range map[string]string{"apps_list": mcpAppsURI, "app_publish": mcpPublishURI} {
+	for tool, uri := range map[string]string{"apps_list": mcpAppsURI, "app_publish": mcpWorkbenchURI} {
 		for tl, err := range cs.Tools(context.Background(), nil) {
 			if err != nil {
 				t.Fatal(err)

@@ -213,13 +213,13 @@ func TestMCPBrowseViewsAndAppOnlyTools(t *testing.T) {
 			t.Fatalf("missing view tool %s", b.Tool)
 		}
 		ui, _ := tool.Meta["ui"].(map[string]any)
-		if ui == nil || ui["resourceUri"] != b.uri() {
-			t.Errorf("%s must point to %s: %v", b.Tool, b.uri(), tool.Meta)
+		if ui == nil || ui["resourceUri"] != mcpWorkbenchURI {
+			t.Errorf("%s must open the workbench view: %v", b.Tool, tool.Meta)
 		}
-		res, err := cs.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: b.uri()})
-		if err != nil || len(res.Contents) != 1 || res.Contents[0].MIMEType != "text/html;profile=mcp-app" ||
-			!strings.Contains(res.Contents[0].Text, "window.TV") {
-			t.Errorf("resource %s: %v", b.uri(), err)
+		// Its page is a tab of the workbench view, served by view_page.
+		page, isErr := callText(t, cs, "view_page", map[string]any{"id": b.ID})
+		if isErr || !strings.Contains(page, "window.TV") || strings.Contains(page, mcpViewBridgeMark) {
+			t.Errorf("view_page %s: %.200s", b.ID, page)
 		}
 	}
 	for name := range browseTools() {

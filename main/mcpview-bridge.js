@@ -1,10 +1,12 @@
 // Trustant view bridge (spec/22-mcpserver.md §3a, §7). Inlined into the apps
 // and publish views. It speaks the MCP Apps ui/* protocol over postMessage:
 // handshake, tool calls, messages to the agent, links and size reports.
-// window.TV = { ready, call, data, say, open, unsupported, notice }.
+// window.TV = { ready, call, data, say, open, unsupported, notice, rpc, on }.
+// rpc/on let the workbench view (mcpview-workbench.html) relay its tabs' ui/*
+// traffic to the host: rpc keeps the host's error code, on hears notifications.
 (function () {
   var PROTOCOL = "2026-01-26";
-  var seq = 0, pending = {};
+  var seq = 0, pending = {}, listeners = {};
   var embedded = window.parent && window.parent !== window;
 
   // Some hosts mount the view but refuse its tools/call: the Claude Desktop
@@ -22,11 +24,11 @@
 
   function send(msg) { window.parent.postMessage(msg, "*"); }
   function notify(method, params) { send({ jsonrpc: "2.0", method: method, params: params || {} }); }
-  function request(method, params) {
+  function request(method, params, raw) {
     if (!embedded) return Promise.reject(new Error("open this page through the Trustant MCP server"));
     return new Promise(function (resolve, reject) {
       var id = "trustant-view-" + (++seq);
-      pending[id] = { resolve: resolve, reject: reject, method: method };
+      pending[id] = { resolve: resolve, reject: reject, method: method, raw: raw };
       send({ jsonrpc: "2.0", id: id, method: method, params: params || {} });
     });
   }
@@ -49,13 +51,17 @@
       var p = pending[m.id];
       if (!p) return;
       delete pending[m.id];
-      if (m.error && refused(p.method, m.error)) { TV.unsupported = true; p.reject(unsupportedError()); }
-      else if (m.error) p.reject(new Error(m.error.message || "MCP host error"));
-      else p.resolve(m.result);
+      if (m.error && !p.raw && refused(p.method, m.error)) { TV.unsupported = true; p.reject(unsupportedError()); }
+      else if (m.error) {
+        var err = new Error(m.error.message || "MCP host error");
+        err.code = m.error.code;
+        p.reject(err);
+      } else p.resolve(m.result);
       return;
     }
-    if (m.method === "ui/notifications/host-context-changed") {
-      applyHostContext(m.params);
+    if (m.method && (m.id === undefined || m.id === null)) {
+      if (m.method === "ui/notifications/host-context-changed") applyHostContext(m.params);
+      (listeners[m.method] || []).forEach(function (fn) { try { fn(m.params || {}); } catch (e) { /* listener bug */ } });
       return;
     }
     if (m.method && m.id !== undefined && m.id !== null) {
@@ -66,7 +72,7 @@
   var ready = request("ui/initialize", {
     protocolVersion: PROTOCOL,
     appInfo: { name: "trustant-view", version: "1" },
-    appCapabilities: { availableDisplayModes: ["inline"] }
+    appCapabilities: { availableDisplayModes: window.TV_MODES || ["inline"] }
   }).then(function (r) {
     applyHostContext(r && r.hostContext);
     notify("ui/notifications/initialized", {});
@@ -128,5 +134,12 @@
     }
   }, 300);
 
-  var TV = window.TV = { ready: ready, call: call, data: data, say: say, open: open, unsupported: false, notice: notice };
+  // rpc sends any request to the host once initialized and answers its raw
+  // result, or rejects with an Error carrying the host's code.
+  function rpc(method, params) {
+    return ready.then(function () { return request(method, params, true); });
+  }
+  function on(method, fn) { (listeners[method] = listeners[method] || []).push(fn); }
+
+  var TV = window.TV = { ready: ready, call: call, data: data, say: say, open: open, unsupported: false, notice: notice, rpc: rpc, on: on };
 })();

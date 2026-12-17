@@ -20,8 +20,8 @@ package main
 // Five single-file HTML views — PostgreSQL, Redis, Milvus, and the Web and
 // Data S3 buckets — each served twice from the same page:
 //
-//   - as an MCP App (ui://trustant/<name>.html) by the /mcp server, where the
-//     host relays the view's tools/call to the app-only tools below;
+//   - as a tab of the MCP workbench view (ui://trustant/workbench.html,
+//     mcpview.go), which relays the view's tools/call to the app-only tools below;
 //   - as a workbench Chat tab, where app.html (js/viewhost.js) plays the MCP Apps
 //     host and relays tools/call to POST /api/browse/call.
 //
@@ -106,8 +106,6 @@ func browserByID(id string) (browser, bool) {
 	}
 	return browser{}, false
 }
-
-func (b browser) uri() string { return "ui://trustant/" + b.ID + ".html" }
 
 // page is the view's HTML with the bridge inlined.
 func (b browser) page() string {
@@ -392,11 +390,10 @@ func registerMCPBrowseTools(s *mcp.Server) {
 	}
 	for _, b := range browsers {
 		b := b
-		mcp.AddTool(s, &mcp.Tool{Name: b.Tool, Description: b.Desc + " Shows an interactive browser to the user.", Meta: viewMeta(b.uri())},
+		mcp.AddTool(s, &mcp.Tool{Name: b.Tool, Description: b.Desc + " Shows an interactive browser to the user in the "+strings.ToUpper(b.Title)+" tab of the Trustant view.", Meta: viewMeta(mcpWorkbenchURI)},
 			func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
-				return browseResultToMCP(browseSummary(ctx, mcpApp(), b)), nil, nil
+				return withView(browseResultToMCP(browseSummary(ctx, mcpApp(), b)), b.ID), nil, nil
 			})
-		s.AddResource(viewResource(b.uri(), b.ID+"-browser", "Trustant "+b.Title+" browser", b.Desc, b.page()))
 	}
 }
 

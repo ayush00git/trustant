@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trustant</title>
+<!-- Trustant workbench view (spec/22-mcpserver.md §6a, issue #322). One MCP App
+     with the tabs APP PUBLISH POSTGRESQL REDIS MILVUS WEB DATA CODE. Each tab is
+     a sandboxed srcdoc iframe holding the page view_page returns; this page
+     plays the MCP Apps host for it and relays its ui/* requests to the real
+     host. Tabs can be docked in a second pane (drag a tab to the right or
+     bottom of the view). Iframes are never moved in the DOM (that reloads
+     them): they are positioned over the panes. -->
+<style>
+  :root { --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --accent:#0284c7; --accent-ink:#0369a1; --soft:#f9fafb; --bg:#fff; --err:#b91c1c; --drop:rgba(2,132,199,.14); }
+  html[data-theme="light"] { color-scheme:light; --bg:#fff; --fg:#191919; --muted:#555555; --line:#e5e5e5; --soft:#f5f5f5; --accent:#0284c7; --accent-ink:#0369a1; --err:#d32f2f; }
+  html[data-theme="dark"] { color-scheme:dark; --bg:#1c1c1c; --fg:#fff; --muted:#b3b3b3; --line:#363636; --soft:#222222; --accent:#38bdf8; --accent-ink:#38bdf8; --err:#ff5c5c; --drop:rgba(56,189,248,.16); }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; }
+  body { font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--fg); background:var(--bg); display:flex; flex-direction:column; min-height:640px; }
+  .strip { display:flex; align-items:stretch; gap:0; padding:0 8px; border-bottom:1px solid var(--line); flex-shrink:0; overflow-x:auto; scrollbar-width:none; }
+  .strip button { font:inherit; font-size:12px; letter-spacing:.06em; text-transform:uppercase; background:none; border:0; border-bottom:2px solid transparent;
+    color:var(--muted); padding:10px 12px 8px; cursor:pointer; white-space:nowrap; user-select:none; }
+  .strip button:hover { color:var(--fg); }
+  .strip button.on { color:var(--accent-ink); border-bottom-color:var(--accent); }
+  .strip button.docked { color:var(--accent-ink); }
+  .strip button.docked::after { content:"◧"; margin-left:5px; font-size:10px; }
+  .strip button.docked.bottom::after { content:"⬓"; }
+  .strip .grow { flex:1; }
+  .strip .hint { align-self:center; color:var(--muted); font-size:11px; white-space:nowrap; padding-left:12px; }
+  #stage { position:relative; flex:1; min-height:0; overflow:hidden; }
+  #stage iframe { position:absolute; border:0; display:block; background:var(--bg); }
+  #stage iframe.off { visibility:hidden; pointer-events:none; }
+  #divider { position:absolute; background:var(--line); z-index:2; }
+  #divider.right { cursor:col-resize; }
+  #divider.bottom { cursor:row-resize; }
+  #divider:hover, #divider.drag { background:var(--accent); }
+  #dockHead { position:absolute; display:flex; align-items:center; gap:6px; padding:0 6px 0 10px; height:28px; border-bottom:1px solid var(--line);
+    background:var(--soft); font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); z-index:2; }
+  #dockHead span { flex:1; color:var(--accent-ink); }
+  #dockHead button { font:inherit; font-size:12px; background:none; border:1px solid transparent; border-radius:4px; color:var(--muted); cursor:pointer; padding:0 6px; line-height:20px; }
+  #dockHead button:hover { color:var(--fg); border-color:var(--line); }
+  #msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); padding:24px; text-align:center; }
+  #msg.err { color:var(--err); white-space:pre-wrap; }
+  #overlay { position:absolute; inset:0; z-index:5; }
+  #overlay.resize-right { cursor:col-resize; }
+  #overlay.resize-bottom { cursor:row-resize; }
+  #zone { position:absolute; background:var(--drop); border:2px dashed var(--accent); border-radius:6px; pointer-events:none; transition:all .08s; }
+  .hidden { display:none !important; }
+</style>
+<script>window.TV_MODES = ["inline", "fullscreen"];</script>
+<!--TRUSTANT-BRIDGE-->
+</head>
+<body>
+  <nav class="strip" id="strip"><span class="grow"></span><span class="hint">Drag a tab to the right or bottom edge to dock it</span></nav>
+  <div id="stage">
+    <div id="msg">Opening Trustant…</div>
+    <div id="divider" class="hidden"></div>
+    <div id="dockHead" class="hidden"><span id="dockTitle"></span>
+      <button id="dockSwap" title="Swap with the main pane">⇄</button>
+      <button id="dockFlip" title="Dock on the other side">⟲</button>
+      <button id="dockClose" title="Undock">✕</button>
+    </div>
+    <div id="overlay" class="hidden"><div id="zone" class="hidden"></div></div>
+  </div>
+<script>
+(function () {
+  "use strict";
+  var PROTOCOL = "2026-01-26";
+  var TABS = [
+    { id: "app", title: "App", tool: "app_show" },
+    { id: "publish", title: "Publish", tool: "app_publish" },
+    { id: "postgres", title: "PostgreSQL", tool: "db_postgres" },
+    { id: "redis", title: "Redis", tool: "db_redis" },
+    { id: "milvus", title: "Milvus", tool: "db_milvus" },
+    { id: "web", title: "Web", tool: "bucket_web" },
+    { id: "data", title: "Data", tool: "bucket_data" },
+    { id: "code", title: "Code", tool: "app_code" }
+  ];
+  var HEAD = 28, SPLIT = 4;
+  var $ = function (id) { return document.getElementById(id); };
+  var stage = $("stage"), strip = $("strip"), msg = $("msg"), divider = $("divider"), dockHead = $("dockHead"),
+      overlay = $("overlay"), zone = $("zone");
+
+  var state = { active: null, docked: null, side: "right", ratio: 0.5, history: [], chosen: false };
+  var frames = {};   // id -> iframe
+  var hostInit = null, theme = null;
+
+  function tab(id) { for (var i = 0; i < TABS.length; i++) if (TABS[i].id === id) return TABS[i]; return null; }
+  function tabForTool(name) { for (var i = 0; i < TABS.length; i++) if (TABS[i].tool === name) return TABS[i].id; return null; }
+  function currentTheme() { return document.documentElement.getAttribute("data-theme") || theme || "light"; }
+
+  // ---------------------------------------------------------------- tabs
+  var buttons = {};
+  TABS.forEach(function (t) {
+    var b = document.createElement("button");
+    b.textContent = t.title;
+    b.draggable = true;
+    b.dataset.tab = t.id;
+    b.onclick = function () { open(t.id); };
+    b.addEventListener("dragstart", function (e) {
+      e.dataTransfer.setData("text/plain", t.id);
+      e.dataTransfer.effectAllowed = "move";
+      dragging = t.id;
+      overlay.classList.remove("hidden");
+    });
+    b.addEventListener("dragend", endDrag);
+    strip.insertBefore(b, strip.querySelector(".grow"));
+    buttons[t.id] = b;
+  });
+
+  function paintStrip() {
+    TABS.forEach(function (t) {
+      var b = buttons[t.id];
+      b.classList.toggle("on", state.active === t.id);
+      b.classList.toggle("docked", state.docked === t.id);
+      b.classList.toggle("bottom", state.docked === t.id && state.side === "bottom");
+    });
+  }
+
+  function remember(id) {
+    state.history = state.history.filter(function (x) { return x !== id; });
+    if (id) state.history.push(id);
+  }
+
+  // open shows a tab in the main pane (a docked one leaves the dock).
+  function open(id) {
+    if (!tab(id)) return;
+    state.chosen = true;
+    if (state.docked === id) state.docked = null;
+    state.active = id;
+    remember(id);
+    ensure(id);
+    layout();
+  }
+
+  function dock(id, side) {
+    if (!tab(id)) return;
+    state.chosen = true;
+    if (state.active === id) {
+      var prev = state.history.filter(function (x) { return x !== id && x !== state.docked; }).pop();
+      state.active = prev || null;
+    }
+    state.docked = id;
+    state.side = side;
+    ensure(id);
+    layout();
+  }
+
+  function undock() {
+    var id = state.docked;
+    state.docked = null;
+    if (!state.active && id) { state.active = id; remember(id); }
+    layout();
+  }
+
+  // ---------------------------------------------------------------- frames
+  function loadingPage(text) {
+    var dark = currentTheme() === "dark";
+    return '<!doctype html><html><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;' +
+      'font:13px system-ui,sans-serif;background:' + (dark ? "#1c1c1c" : "#fff") + ";color:" + (dark ? "#b3b3b3" : "#6b7280") + '">' +
+      text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</body></html>";
+  }
+
+  function ensure(id) {
+    if (frames[id]) return frames[id];
+    var f = document.createElement("iframe");
+    // Never allow-same-origin: the tab must not reach this page or the host.
+    f.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-downloads");
+    f.setAttribute("title", tab(id).title);
+    f.className = "off";
+    f.srcdoc = loadingPage("Loading " + tab(id).title + "…");
+    stage.insertBefore(f, divider);
+    frames[id] = f;
+    TV.call("view_page", { id: id }).then(function (r) {
+      var html = ((r && r.content) || []).filter(function (c) { return c.type === "text"; }).map(function (c) { return c.text; }).join("");
+      f.srcdoc = html || loadingPage("Empty page");
+    }, function (e) {
+      if (e && e.unsupportedHost) { TV.notice(); return; }
+      f.srcdoc = loadingPage((e && e.message) || "Loading failed");
+      // Let a later click try again.
+      setTimeout(function () { if (frames[id] === f) { f.remove(); delete frames[id]; } }, 0);
+    });
+    return f;
+  }
+
+  function place(el, r) {
+    el.style.left = r.x + "px"; el.style.top = r.y + "px";
+    el.style.width = Math.max(0, r.w) + "px"; el.style.height = Math.max(0, r.h) + "px";
+  }
+
+  function layout() {
+    paintStrip();
+    var W = stage.clientWidth, H = stage.clientHeight;
+    var main = { x: 0, y: 0, w: W, h: H }, dockR = null;
+    if (state.docked) {
+      if (!state.active) {
+        // Only a docked tab: it takes the whole view, still marked docked.
+        dockR = { x: 0, y: 0, w: W, h: H };
+        main = null;
+      } else if (state.side === "right") {
+        var a = Math.round(W * state.ratio);
+        main = { x: 0, y: 0, w: a - SPLIT / 2, h: H };
+        dockR = { x: a + SPLIT / 2, y: 0, w: W - a - SPLIT / 2, h: H };
+        place(divider, { x: a - SPLIT / 2, y: 0, w: SPLIT, h: H });
+      } else {
+        var b = Math.round(H * state.ratio);
+        main = { x: 0, y: 0, w: W, h: b - SPLIT / 2 };
+        dockR = { x: 0, y: b + SPLIT / 2, w: W, h: H - b - SPLIT / 2 };
+        place(divider, { x: 0, y: b - SPLIT / 2, w: W, h: SPLIT });
+      }
+    }
+    divider.className = state.docked && state.active ? state.side : "hidden";
+    if (dockR) {
+      dockHead.classList.remove("hidden");
+      place(dockHead, { x: dockR.x, y: dockR.y, w: dockR.w, h: HEAD });
+      $("dockTitle").textContent = tab(state.docked).title;
+      $("dockSwap").disabled = !state.active;
+    } else {
+      dockHead.classList.add("hidden");
+    }
+    Object.keys(frames).forEach(function (id) {
+      var f = frames[id];
+      if (id === state.active && main) { f.classList.remove("off"); place(f, main); }
+      else if (id === state.docked && dockR) { f.classList.remove("off"); place(f, { x: dockR.x, y: dockR.y + HEAD, w: dockR.w, h: dockR.h - HEAD }); }
+      else f.classList.add("off");
+    });
+    msg.classList.toggle("hidden", !!(state.active || state.docked));
+  }
+
+  $("dockClose").onclick = undock;
+  $("dockFlip").onclick = function () { state.side = state.side === "right" ? "bottom" : "right"; layout(); };
+  $("dockSwap").onclick = function () {
+    if (!state.active || !state.docked) return;
+    var a = state.active;
+    state.active = state.docked;
+    state.docked = a;
+    remember(state.active);
+    layout();
+  };
+  window.addEventListener("resize", layout);
+  if (window.ResizeObserver) new ResizeObserver(layout).observe(stage);
+
+  // ---------------------------------------------------------------- docking by drag
+  var dragging = null, dropZone = null;
+  function zoneAt(x, y) {
+    var r = stage.getBoundingClientRect(), W = r.width, H = r.height;
+    var px = x - r.left, py = y - r.top;
+    if (px > W * 0.66) return { side: "right", rect: { x: W / 2, y: 0, w: W / 2, h: H } };
+    if (py > H * 0.66) return { side: "bottom", rect: { x: 0, y: H / 2, w: W, h: H / 2 } };
+    return { side: "main", rect: { x: 0, y: 0, w: W, h: H } };
+  }
+  overlay.addEventListener("dragover", function (e) {
+    if (!dragging) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    dropZone = zoneAt(e.clientX, e.clientY);
+    zone.classList.remove("hidden");
+    place(zone, { x: dropZone.rect.x + 4, y: dropZone.rect.y + 4, w: dropZone.rect.w - 8, h: dropZone.rect.h - 8 });
+  });
+  overlay.addEventListener("drop", function (e) {
+    e.preventDefault();
+    var id = dragging || e.dataTransfer.getData("text/plain");
+    var z = dropZone || zoneAt(e.clientX, e.clientY);
+    endDrag();
+    if (z.side === "main") open(id); else dock(id, z.side);
+  });
+  // A docked tab dragged back onto the strip returns to the main pane.
+  strip.addEventListener("dragover", function (e) { if (dragging) e.preventDefault(); });
+  strip.addEventListener("drop", function (e) {
+    e.preventDefault();
+    var id = dragging;
+    endDrag();
+    if (id) open(id);
+  });
+  function endDrag() {
+    dragging = null; dropZone = null;
+    zone.classList.add("hidden");
+    if (!resizing) overlay.classList.add("hidden");
+  }
+
+  // ---------------------------------------------------------------- split resize
+  var resizing = false;
+  divider.addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    resizing = true;
+    divider.classList.add("drag");
+    overlay.className = "resize-" + state.side; // above the iframes, which would eat the moves
+  });
+  overlay.addEventListener("pointermove", function (e) {
+    if (!resizing) return;
+    var r = stage.getBoundingClientRect();
+    var v = state.side === "right" ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height;
+    state.ratio = Math.min(0.85, Math.max(0.15, v));
+    layout();
+  });
+  function endResize() {
+    if (!resizing) return;
+    resizing = false;
+    divider.classList.remove("drag");
+    overlay.className = "hidden";
+  }
+  overlay.addEventListener("pointerup", endResize);
+  overlay.addEventListener("pointerleave", endResize);
+
+  // ---------------------------------------------------------------- host for the tabs
+  function frameOf(src) {
+    for (var id in frames) if (frames[id].contentWindow === src) return frames[id];
+    return null;
+  }
+  function post(f, m) { if (f.contentWindow) f.contentWindow.postMessage(m, "*"); }
+  function broadcast(m) { Object.keys(frames).forEach(function (id) { post(frames[id], m); }); }
+
+  window.addEventListener("message", function (ev) {
+    var f = frameOf(ev.source);
+    if (!f) return; // the host's messages are the bridge's
+    var m = ev.data;
+    if (!m || m.jsonrpc !== "2.0" || typeof m.method !== "string") return;
+    if (m.id === undefined || m.id === null) return; // initialized, size-changed: the pane sizes the tab
+    var reply = function (result) { post(f, { jsonrpc: "2.0", id: m.id, result: result }); };
+    var fail = function (e) { post(f, { jsonrpc: "2.0", id: m.id, error: { code: (e && e.code) || -32603, message: (e && e.message) || String(e) } }); };
+    if (m.method === "ui/initialize") {
+      TV.ready.then(function () {
+        var ctx = {};
+        var hc = (hostInit && hostInit.hostContext) || {};
+        for (var k in hc) if (k !== "toolInfo") ctx[k] = hc[k];
+        ctx.theme = currentTheme();
+        reply({
+          protocolVersion: PROTOCOL,
+          hostInfo: { name: "trustant-workbench-view", version: "1" },
+          hostCapabilities: (hostInit && hostInit.hostCapabilities) || {},
+          hostContext: ctx
+        });
+      }, fail);
+      return;
+    }
+    // tools/call, ui/message, ui/open-link, ui/request-display-mode, ...: the host answers.
+    TV.rpc(m.method, m.params || {}).then(reply, fail);
+  });
+
+  TV.on("ui/notifications/host-context-changed", function (p) {
+    if (p.theme) theme = p.theme;
+    broadcast({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: p });
+  });
+
+  // ---------------------------------------------------------------- which tab
+  // The tool that opened the view names the tab: toolInfo in the handshake,
+  // then "view" in the tool's result (authoritative). Without either, APP.
+  var fromResult = false;
+  TV.on("ui/notifications/tool-result", function (p) {
+    var sc = p.structuredContent || {}, meta = p._meta || {};
+    var id = sc.view || meta["trustant/view"];
+    if (!id || !tab(id) || fromResult) return;
+    fromResult = true;
+    if (state.active !== id && state.docked !== id) open(id);
+  });
+  TV.ready.then(function (r) {
+    hostInit = r || {};
+    var hc = hostInit.hostContext || {};
+    if (hc.theme) theme = hc.theme;
+    var t = hc.toolInfo && hc.toolInfo.tool && hc.toolInfo.tool.name;
+    var id = t && tabForTool(t);
+    if (id && !state.chosen) open(id);
+  }, function (e) {
+    msg.className = "err";
+    msg.textContent = (e && e.message) || "Cannot reach the MCP host";
+  });
+  setTimeout(function () { if (!state.chosen && !fromResult) open("app"); }, 4000);
+  layout();
+})();
+</script>
+</body>
+</html>

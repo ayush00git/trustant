@@ -1,0 +1,58 @@
+# MCP: one tabbed (dockable) view for app, publish, data browsers and code
+
+## Problem
+Over MCP each view is a separate MCP App resource: `app_show` → `ui://trustant/app.html` (the app only), `app_publish` → `ui://trustant/publish.html`, `db_*`/`bucket_*` → `ui://trustant/<id>.html`. The user gets a different, isolated widget per call and cannot move between the app, its data and publishing.
+
+## Goal
+One MCP App view, the **workbench view** `ui://trustant/workbench.html`, with tabs:
+
+**APP · PUBLISH · POSTGRESQL · REDIS · MILVUS · WEB · DATA · CODE**
+
+Every view tool opens it with its own tab selected:
+
+| Tool | Opens tab |
+|---|---|
+| `app_show` | APP |
+| `app_publish` | PUBLISH |
+| `db_postgres` / `db_redis` / `db_milvus` | POSTGRESQL / REDIS / MILVUS |
+| `bucket_web` / `bucket_data` | WEB / DATA |
+| `app_code` (new) | CODE |
+
+The separate publish view goes away (`ui://trustant/publish.html` is no longer registered); publishing happens in the PUBLISH tab. The apps view (`apps_list`) stays separate.
+
+## Design
+1. **Shell page** `main/mcpview-workbench.html` (+ bridge inlined, like the other views):
+   - Tab strip (same look as the workbench Chat panel tabs: uppercase, azure underline on the active one).
+   - Each tab is a child `<iframe sandbox="allow-scripts allow-forms allow-popups allow-downloads" srcdoc=…>`, created lazily on first open and kept alive (switching tabs keeps state: SQL typed, scroll, app route).
+   - **Dockable**: a tab can be dragged onto the right or bottom half of the view to dock it in a second pane (split, draggable divider); dragging it back onto the strip, or its ⨯ in the pane header, undocks it. Layout kept in memory for the life of the view (the sandbox has no storage).
+   - The initial tab comes from the tool result: every view tool adds `"view": "<tab>"` to its structuredContent; the shell reads it from `ui/notifications/tool-result` (fallback: APP).
+2. **Shell as host (adapter)**: the shell plays the MCP Apps host for its children, as `web/js/viewhost.js` does in the workbench: it answers `ui/initialize` (passes the theme down, re-sends `host-context-changed`), relays `tools/call`, `ui/message` and `ui/open-link` to the real host through its own bridge, and maps `ui/request-display-mode` / size reports to the shell. The relay lives in the shell itself (its only user); `mcpview-bridge.js` only gains `TV.rpc` (raw request keeping the host's error code) and `TV.on` (notification listeners).
+3. **Child pages**:
+   - APP: the app bundle, fetched with the existing app-only `app_bundle` (placeholder while init is not ready / the build failed). The shim's live reload (`app_version`/`app_bundle`) and `app_fetch` work unchanged through the relay.
+   - PUBLISH: `mcpview-publish.html` unchanged.
+   - POSTGRESQL…DATA: `mcpview-postgres/redis/milvus/bucket.html` unchanged.
+   - CODE: new `mcpview-code.html` — file tree + viewer/editor of the current app over the existing `files_list`/`files_read`/`files_write`/`files_delete` tools (write deploys as today; read-only files shown read-only).
+   - Pages come from a new app-only tool `view_page {id}` returning the rendered HTML (bridge inlined), so the shell resource stays small and each page loads only when its tab is first opened.
+4. **Go side**:
+   - `mcpview.go`: register `ui://trustant/workbench.html`, `view_page`, `app_code`; `viewMeta(mcpWorkbenchURI)` on `app_show`, `app_publish`, the five browser tools and `app_code`.
+   - Remove the `publish.html` and the per-browser `ui://trustant/<id>.html` resources and `ui://trustant/app.html`; keep the tools' text results (so agents without MCP Apps still work). Resource subscribe/watch keyed on the workbench URI.
+   - CSP of the shell: `mcpAppMeta()` (data:, blob:) — the children are `srcdoc`, no network origin.
+5. **Workbench (`app.html`)**: unchanged.
+
+## Risks / to verify first
+- That Claude Desktop/Claude.ai allow a nested `srcdoc` iframe inside the MCP App sandbox (frame-src). Spike this first; fallback: one tab at a time rendered by replacing the shell document's content area (no state kept across tabs, no docking).
+- Fullscreen: APP asks for fullscreen today; the shell asks for it once for all tabs.
+
+## Tests
+- Go: every view tool's `_meta.ui.resourceUri` is the workbench URI and its result carries `view`; `view_page` serves each page with the bridge; no model-visible tool takes a secret (existing test still passes); publish/app/browser resources are gone.
+- `node --test`: shell relay (handshake, tools/call relay, tab from tool-result, dock/undock) with a stub DOM.
+
+## Docs
+Update `spec/22-mcpserver.md` (§ views), `spec/23-browsers.md`, AGENTS.md MCP section, the server instructions text (db_*/app_publish/app_show now open tabs of one view).
+
+## As implemented
+- New: `main/mcpview.go`, `main/mcpview-workbench.html` (shell), `main/mcpview-code.html` (CODE tab), `main/mcpview_test.go`, `tests/workbench-view.test.mjs`.
+- The tab comes from `hostContext.toolInfo.tool.name` in the handshake, then the first `ui/notifications/tool-result` (`structuredContent.view` / `_meta["trustant/view"]`); APP after 4 s without either.
+- Docking: drag a tab to the right or bottom third; the dock header swaps (⇄), flips side (⟲) or undocks (✕). Iframes are positioned over the panes, never moved, so they never reload.
+- Removed resources: `ui://trustant/app.html`, `publish.html`, `postgres|redis|milvus|web|data.html`. The bundle watcher subscribes/notifies on the workbench URI.
+- Not done: the nested-iframe check in Claude Desktop / claude.ai (needs a live host); the fallback was not built.

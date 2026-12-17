@@ -278,10 +278,10 @@ func TestMCPAppToolsAndResource(t *testing.T) {
 		metas[tool.Name] = tool.Meta
 	}
 	ui, _ := metas["app_show"]["ui"].(map[string]any)
-	if ui["resourceUri"] != mcpAppURI || metas["app_show"]["ui/resourceUri"] != mcpAppURI {
+	if ui["resourceUri"] != mcpWorkbenchURI || metas["app_show"]["ui/resourceUri"] != mcpWorkbenchURI {
 		t.Errorf("app_show meta %v", metas["app_show"])
 	}
-	for _, name := range []string{"app_fetch", "app_version", "app_bundle"} {
+	for _, name := range []string{"app_fetch", "app_version", "app_bundle", "view_page"} {
 		ui, _ := metas[name]["ui"].(map[string]any)
 		if v, _ := json.Marshal(ui["visibility"]); string(v) != `["app"]` {
 			t.Errorf("%s visibility %s", name, v)
@@ -295,13 +295,12 @@ func TestMCPAppToolsAndResource(t *testing.T) {
 	if isErr || !strings.Contains(text, `"version"`) {
 		t.Fatalf("app_show: %s", text)
 	}
-	res, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: mcpAppURI})
-	if err != nil || res.Contents[0].MIMEType != mcpAppMIME || !strings.Contains(res.Contents[0].Text, "console.log('hi')") ||
-		!strings.Contains(res.Contents[0].Text, "ui/initialize") {
-		t.Fatalf("resource: %v", err)
+	page, isErr := callText(t, cs, "view_page", map[string]any{"id": "app"})
+	if isErr || !strings.Contains(page, "console.log('hi')") || !strings.Contains(page, "ui/initialize") {
+		t.Fatalf("view_page app: %.300s", page)
 	}
-	if text, _ := callText(t, cs, "app_bundle", nil); text != res.Contents[0].Text {
-		t.Error("app_bundle differs from the resource")
+	if text, _ := callText(t, cs, "app_bundle", nil); text != page {
+		t.Error("app_bundle differs from the APP tab")
 	}
 	ver, _ := callText(t, cs, "app_version", nil)
 	if !strings.Contains(ver, mcpBundle.snapshot().Version) || !strings.Contains(ver, `"stale": false`) {
@@ -337,7 +336,7 @@ func TestMCPAppResourceUpdated(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cs.Close() })
-	if err := cs.Subscribe(context.Background(), &mcp.SubscribeParams{URI: mcpAppURI}); err != nil {
+	if err := cs.Subscribe(context.Background(), &mcp.SubscribeParams{URI: mcpWorkbenchURI}); err != nil {
 		t.Fatal(err)
 	}
 	mcpBundle.ensure(context.Background(), app)
@@ -350,7 +349,7 @@ func TestMCPAppResourceUpdated(t *testing.T) {
 	touch(t, filepath.Join(dir, "src", "main.js"), "v2")
 	select {
 	case u := <-updated:
-		if u != mcpAppURI {
+		if u != mcpWorkbenchURI {
 			t.Fatal(u)
 		}
 	case <-time.After(5 * time.Second):

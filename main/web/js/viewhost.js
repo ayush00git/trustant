@@ -19,7 +19,7 @@
  * The workbench as a minimal MCP Apps host (spec/23-browsers.md).
  *
  * A browser panel is the same single-file view the /mcp server serves as
- * ui://trustant/<name>.html. Here it runs in a sandboxed iframe with no
+ * a tab of ui://trustant/workbench.html. Here it runs in a sandboxed iframe with no
  * allow-same-origin, so it has an opaque origin: it cannot read this page,
  * its cookies or the session, and it talks to us only through postMessage,
  * speaking the MCP Apps ui/* JSON-RPC of mcpview-bridge.js. We answer the

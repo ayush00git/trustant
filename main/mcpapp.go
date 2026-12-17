@@ -50,7 +50,6 @@ import (
 )
 
 const (
-	mcpAppURI          = "ui://trustant/app.html"
 	mcpAppMIME         = "text/html;profile=mcp-app"
 	mcpAppDir          = ".trustant/mcpapp"
 	mcpAppConfig       = ".trustant/vite.mcpapp.config.mjs"
@@ -249,7 +248,7 @@ func mcpSessionsOpen() bool {
 
 func notifyAppBundle(ctx context.Context) {
 	if mcpServer != nil {
-		mcpServer.ResourceUpdated(context.WithoutCancel(ctx), &mcp.ResourceUpdatedNotificationParams{URI: mcpAppURI})
+		mcpServer.ResourceUpdated(context.WithoutCancel(ctx), &mcp.ResourceUpdatedNotificationParams{URI: mcpWorkbenchURI})
 	}
 }
 
@@ -672,19 +671,19 @@ func bundleStatus(app string) map[string]any {
 func registerMCPAppTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "app_show",
-		Description: "Show the current app's frontend to the user as an MCP App (full screen). Builds the frontend into one HTML file " +
+		Description: "Show the current app's frontend to the user in the APP tab of the Trustant view (full screen). Builds the frontend into one HTML file " +
 			"(vite build, everything inlined); the page's fetch() calls to /api/my/... reach the deployed functions through the app_fetch tool. " +
 			"Call it again after every change to the frontend (sources, package.json, dependencies) to show the new version. " +
 			"Returns the bundle version and size, or the build error.",
-		Meta: mcp.Meta{"ui": map[string]any{"resourceUri": mcpAppURI}, "ui/resourceUri": mcpAppURI},
+		Meta: viewMeta(mcpWorkbenchURI),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
 		if bad := mcpNotReady(ctx); bad != nil {
-			return bad, nil, nil
+			return withView(bad, "app"), nil, nil
 		}
 		app := mcpApp()
 		b := mcpBundle.ensure(ctx, app)
 		if b.Version == "" {
-			return mcpError("building %s failed:\n%s", app, b.Err), nil, nil
+			return withView(mcpError("building %s failed:\n%s", app, b.Err), "app"), nil, nil
 		}
 		out := map[string]any{"app": app, "version": b.Version, "bytes": len(b.HTML), "build_time": b.Took.String(),
 			"shown": "the app is displayed in the MCP App view; it reloads by itself when the bundle changes"}
@@ -694,9 +693,9 @@ func registerMCPAppTools(s *mcp.Server) {
 		if b.Err != "" {
 			res := mcpText(map[string]any{"app": app, "error": "the latest build failed; showing the previous version " + b.Version, "build_error": b.Err})
 			res.IsError = true
-			return res, nil, nil
+			return withView(res, "app"), nil, nil
 		}
-		return mcpText(out), nil, nil
+		return withView(mcpText(out), "app"), nil, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "app_version", Description: "Version of the current app's bundle (for the app view's live reload).", Meta: appOnly()},
@@ -730,27 +729,13 @@ func registerMCPAppTools(s *mcp.Server) {
 			}
 			return structuredResult(out), nil, nil
 		})
-
-	s.AddResource(&mcp.Resource{URI: mcpAppURI, Name: "app-view", Title: "Trustant app",
-		Description: "the current app's frontend as one HTML page (MCP App view of app_show).", MIMEType: mcpAppMIME, Meta: mcpAppMeta()},
-		func(ctx context.Context, _ *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-			var page []byte
-			app := mcpApp()
-			if st := mcpInit.snapshot(); st.State != "ready" {
-				page = placeholderPage(mcpAppLabel() + " is not ready yet (" + st.State + "): the view reloads by itself.")
-			} else if b := mcpBundle.ensure(ctx, app); b.Version != "" {
-				page = b.HTML
-			} else {
-				page = placeholderPage("Building " + app + " failed: " + b.Err)
-			}
-			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: mcpAppURI, MIMEType: mcpAppMIME, Text: string(page), Meta: mcpAppMeta()}}}, nil
-		})
 }
 
 // mcpAppSubscribe starts the bundle watcher when a client subscribes to the
-// app view; other resources never change, so their subscriptions are no-ops.
+// workbench view (its APP tab); other resources never change, so their
+// subscriptions are no-ops.
 func mcpAppSubscribe(_ context.Context, req *mcp.SubscribeRequest) error {
-	if req.Params != nil && req.Params.URI == mcpAppURI {
+	if req.Params != nil && req.Params.URI == mcpWorkbenchURI {
 		mcpBundle.watch()
 	}
 	return nil

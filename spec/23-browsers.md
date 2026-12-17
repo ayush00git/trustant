@@ -23,7 +23,9 @@ the `<!--TRUSTANT-BRIDGE-->` mark, which `renderView` replaces with
 only calls tools through `TV.call`; it never sees a credential. The same page
 is:
 
-1. an **MCP App** on `/mcp`, served as `ui://trustant/<id>.html`, and
+1. a **tab of the MCP workbench view** `ui://trustant/workbench.html` on `/mcp`
+   (page served by the app-only `view_page {id}`, see
+   [22-mcpserver.md](22-mcpserver.md) §6a), and
 2. a **tab of the workbench Chat panel** (see [3-app.md](3-app.md) "Chat
    tabs"), where `app.html` acts as a minimal MCP Apps host.
 
@@ -108,11 +110,12 @@ in-page bar, never `confirm()`.
 ## 4. MCP (`registerMCPBrowseTools`)
 
 Per browser: a **model-visible** view tool (`db_postgres`, …) with
-`_meta.ui.resourceUri = ui://trustant/<id>.html`, taking no arguments. It
+`_meta.ui.resourceUri = ui://trustant/workbench.html`, taking no arguments; the
+view opens on the browser's tab (`view: "<id>"` in the result). It
 returns a short summary of what the user sees (the result of `pg_schema`,
 `redis_scan`, `milvus_collections` or `s3_list` at the root, plus `app` and
-`browser`), or the not-configured reason as a tool error. The resource is
-registered with `viewResource` (`text/html;profile=mcp-app`).
+`browser`), or the not-configured reason as a tool error (still with `view`).
+The page is the tab's `view_page`; there is no per-browser resource.
 
 The **data tools** are **app-only** (`_meta.ui.visibility = ["app"]`): the
 views call them, the model does not see them. They run on the current MCP app

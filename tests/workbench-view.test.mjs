@@ -1,0 +1,174 @@
+/*
+ * Copyright 2025-2026 Nuvolaris Inc
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// The MCP workbench view (spec/22-mcpserver.md §6a, issue #322): it opens on
+// the tab the tool names, loads each tab with view_page, relays the tabs'
+// ui/* requests to the host, and docks a tab dragged to the right edge.
+// Run: node --test tests/workbench-view.test.mjs
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const html = readFileSync(new URL('../main/mcpview-workbench.html', import.meta.url), 'utf8');
+const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+const script = scripts[scripts.length - 1];
+// Objects made in the vm realm: compare their JSON.
+const plain = (v) => JSON.parse(JSON.stringify(v));
+
+class El {
+  constructor(tag) {
+    this.tag = tag; this.children = []; this.className = ''; this.style = {}; this.dataset = {}; this.attrs = {};
+    this.on = {}; this.textContent = ''; this.parent = null;
+    if (tag === 'iframe') this.contentWindow = { posted: [], postMessage(m) { this.posted.push(m); } };
+  }
+  get classList() {
+    const set = (f) => { const s = new Set(this.className.split(' ').filter(Boolean)); f(s); this.className = [...s].join(' '); };
+    return {
+      add: (c) => set((s) => s.add(c)), remove: (c) => set((s) => s.delete(c)),
+      toggle: (c, v) => set((s) => ((v === undefined ? !s.has(c) : v) ? s.add(c) : s.delete(c))),
+      contains: (c) => this.className.split(' ').includes(c),
+    };
+  }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  appendChild(c) { c.parent = this; this.children.push(c); return c; }
+  insertBefore(c) { return this.appendChild(c); }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter((x) => x !== this); }
+  addEventListener(n, f) { (this.on[n] ||= []).push(f); }
+  fire(n, ev) { (this.on[n] || []).forEach((f) => f(ev)); }
+  querySelector() { return new El('span'); }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 1000, height: 600 }; }
+  get clientWidth() { return 1000; }
+  get clientHeight() { return 600; }
+}
+
+async function load({ toolInfo, theme = 'dark' } = {}) {
+  const ids = {};
+  const byId = (id) => (ids[id] ||= new El(id));
+  const created = [];
+  const document = {
+    getElementById: byId,
+    createElement: (t) => { const e = new El(t); created.push(e); return e; },
+    documentElement: { getAttribute: () => theme },
+  };
+  const winListeners = {};
+  const window = { addEventListener: (n, f) => ((winListeners[n] ||= []).push(f)) };
+  const listeners = {}; const calls = []; const rpcs = [];
+  let rpcAnswer = async () => ({ ok: true });
+  const TV = {
+    ready: Promise.resolve({ hostCapabilities: { serverTools: {} }, hostContext: { theme, displayMode: 'inline', ...(toolInfo ? { toolInfo } : {}) } }),
+    call: async (name, args) => { calls.push([name, args]); return { content: [{ type: 'text', text: '<p>' + args.id + '</p>' }] }; },
+    rpc: (method, params) => { rpcs.push([method, params]); return rpcAnswer(method, params); },
+    on: (m, f) => ((listeners[m] ||= []).push(f)),
+    notice() {},
+  };
+  const timers = [];
+  vm.runInNewContext(script, { document, window, TV, setTimeout: (f) => timers.push(f), ResizeObserver: undefined });
+  const settle = () => new Promise((r) => setTimeout(r, 5));
+  await settle();
+  const frames = () => ids.stage.children.filter((c) => c.tag === 'iframe');
+  const button = (id) => created.find((e) => e.tag === 'button' && e.dataset.tab === id);
+  return {
+    ids, calls, rpcs, frames, button, timers, settle,
+    setRpc: (f) => { rpcAnswer = f; },
+    notify: (m, p) => (listeners[m] || []).forEach((f) => f(p)),
+    fromFrame: (f, msg) => (winListeners.message || []).forEach((h) => h({ source: f.contentWindow, data: msg })),
+  };
+}
+
+test('the tool result names the tab, loaded with view_page', async () => {
+  const v = await load();
+  assert.equal(v.frames().length, 0, 'nothing loads before the tool says which tab');
+  v.notify('ui/notifications/tool-result', { structuredContent: { view: 'postgres' } });
+  await v.settle();
+  assert.deepEqual(plain(v.calls), [['view_page', { id: 'postgres' }]]);
+  assert.equal(v.frames().length, 1);
+  const f = v.frames()[0];
+  assert.equal(f.srcdoc, '<p>postgres</p>');
+  assert.equal(f.attrs.sandbox, 'allow-scripts allow-forms allow-popups allow-downloads');
+  assert.ok(!f.classList.contains('off'));
+  assert.ok(v.button('postgres').classList.contains('on'));
+});
+
+test('toolInfo in the handshake opens the tool tab at once', async () => {
+  const v = await load({ toolInfo: { tool: { name: 'app_publish' } } });
+  assert.deepEqual(plain(v.calls), [['view_page', { id: 'publish' }]]);
+  assert.ok(v.button('publish').classList.contains('on'));
+});
+
+test('without any hint the view falls back to APP', async () => {
+  const v = await load();
+  v.timers.forEach((f) => f());
+  await v.settle();
+  assert.deepEqual(plain(v.calls), [['view_page', { id: 'app' }]]);
+});
+
+test('a tab is a host: handshake with the theme, requests relayed with their errors', async () => {
+  const v = await load({ toolInfo: { tool: { name: 'db_redis' } } });
+  const f = v.frames()[0];
+  v.fromFrame(f, { jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: {} });
+  await v.settle();
+  const init = f.contentWindow.posted.find((m) => m.id === 1);
+  assert.equal(init.result.hostContext.theme, 'dark');
+  assert.equal(init.result.hostContext.toolInfo, undefined, 'the tab is not the tool');
+  assert.ok(init.result.hostCapabilities.serverTools);
+
+  v.setRpc(async () => ({ content: [{ type: 'text', text: 'keys' }] }));
+  v.fromFrame(f, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'redis_scan', arguments: {} } });
+  await v.settle();
+  assert.deepEqual(plain(v.rpcs.at(-1)), ['tools/call', { name: 'redis_scan', arguments: {} }]);
+  assert.equal(f.contentWindow.posted.find((m) => m.id === 2).result.content[0].text, 'keys');
+
+  v.setRpc(async () => { const e = new Error('IPC not available for MCP tool call'); e.code = -32603; throw e; });
+  v.fromFrame(f, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'x' } });
+  await v.settle();
+  assert.deepEqual(plain(f.contentWindow.posted.find((m) => m.id === 3).error), { code: -32603, message: 'IPC not available for MCP tool call' });
+
+  // Notifications from the tab are not forwarded; theme changes reach it.
+  const before = v.rpcs.length;
+  v.fromFrame(f, { jsonrpc: '2.0', method: 'ui/notifications/size-changed', params: { height: 10 } });
+  assert.equal(v.rpcs.length, before);
+  v.notify('ui/notifications/host-context-changed', { theme: 'light' });
+  assert.equal(f.contentWindow.posted.at(-1).params.theme, 'light');
+});
+
+test('dragging a tab to the right edge docks it next to the main tab', async () => {
+  const v = await load({ toolInfo: { tool: { name: 'app_show' } } });
+  const code = v.button('code');
+  const dt = { data: {}, setData(k, val) { this.data[k] = val; }, getData(k) { return this.data[k]; } };
+  code.fire('dragstart', { dataTransfer: dt });
+  assert.ok(!v.ids.overlay.classList.contains('hidden'));
+  const ev = { dataTransfer: dt, clientX: 900, clientY: 300, preventDefault() {} };
+  v.ids.overlay.fire('dragover', ev);
+  v.ids.overlay.fire('drop', ev);
+  await v.settle();
+  assert.ok(v.ids.overlay.classList.contains('hidden'));
+  const [app, codeFrame] = v.frames();
+  assert.equal(codeFrame.srcdoc, '<p>code</p>');
+  assert.ok(!app.classList.contains('off') && !codeFrame.classList.contains('off'), 'both panes visible');
+  assert.equal(app.style.width, '498px');
+  assert.equal(codeFrame.style.left, '502px');
+  assert.ok(code.classList.contains('docked'));
+  assert.ok(v.button('app').classList.contains('on'));
+  assert.equal(v.ids.divider.className, 'right');
+
+  // Undock: the code frame stays loaded but hidden.
+  v.ids.dockClose.onclick();
+  assert.ok(codeFrame.classList.contains('off'));
+  assert.equal(v.frames().length, 2);
+});

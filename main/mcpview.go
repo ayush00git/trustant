@@ -1,0 +1,142 @@
+// Copyright 2025-2026 Nuvolaris Inc
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package main
+
+// The workbench view (spec/22-mcpserver.md §6a, issue #322): one MCP App,
+// ui://trustant/workbench.html, with the tabs APP PUBLISH POSTGRESQL REDIS
+// MILVUS WEB DATA CODE. Every view tool (app_show, app_publish, db_*,
+// bucket_*, app_code) opens it on its own tab. The shell
+// (mcpview-workbench.html) loads each tab's page with the app-only view_page
+// tool into a sandboxed srcdoc iframe and plays the MCP Apps host for it,
+// relaying its tools/call to the real host.
+
+import (
+	"context"
+	_ "embed"
+	"fmt"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+const (
+	mcpWorkbenchURI = "ui://trustant/workbench.html"
+	// mcpViewKey names the tab in a view tool's result (structuredContent and _meta).
+	mcpViewKey = "trustant/view"
+)
+
+//go:embed mcpview-workbench.html
+var mcpViewWorkbench string
+
+//go:embed mcpview-code.html
+var mcpViewCode string
+
+// mcpViewTabs are the workbench tabs, in order, with the tool that opens each.
+var mcpViewTabs = []struct{ ID, Title, Tool string }{
+	{"app", "App", "app_show"},
+	{"publish", "Publish", "app_publish"},
+	{"postgres", "PostgreSQL", "db_postgres"},
+	{"redis", "Redis", "db_redis"},
+	{"milvus", "Milvus", "db_milvus"},
+	{"web", "Web", "bucket_web"},
+	{"data", "Data", "bucket_data"},
+	{"code", "Code", "app_code"},
+}
+
+// withView marks a view tool's result with the tab the workbench opens on.
+// structuredContent always carries it (an error result gets a small one), so
+// the shell finds it in ui/notifications/tool-result.
+func withView(res *mcp.CallToolResult, tab string) *mcp.CallToolResult {
+	if res.Meta == nil {
+		res.Meta = mcp.Meta{}
+	}
+	res.Meta[mcpViewKey] = tab
+	sc, ok := res.StructuredContent.(map[string]any)
+	if !ok || sc == nil {
+		sc = map[string]any{}
+		if res.IsError {
+			sc["error"] = mcpResultText(res)
+		}
+	}
+	sc["view"] = tab
+	res.StructuredContent = sc
+	return res
+}
+
+func mcpResultText(res *mcp.CallToolResult) string {
+	for _, c := range res.Content {
+		if t, ok := c.(*mcp.TextContent); ok {
+			return t.Text
+		}
+	}
+	return ""
+}
+
+// viewPage is the HTML of one tab. The app tab is the current bundle (built
+// if needed) or a placeholder whose shim swaps in the bundle once built.
+func viewPage(ctx context.Context, id string) (string, error) {
+	switch id {
+	case "app":
+		app := mcpApp()
+		if st := mcpInit.snapshot(); st.State != "ready" {
+			return string(placeholderPage(mcpAppLabel() + " is not ready yet (" + st.State + "): the view reloads by itself.")), nil
+		}
+		if b := mcpBundle.ensure(ctx, app); b.Version != "" {
+			return string(b.HTML), nil
+		} else if b.Err != "" {
+			return string(placeholderPage("Building " + app + " failed: " + b.Err)), nil
+		}
+		return string(placeholderPage("Building " + app + "…")), nil
+	case "publish":
+		return renderView(mcpViewPublish), nil
+	case "code":
+		return renderView(mcpViewCode), nil
+	}
+	if b, ok := browserByID(id); ok {
+		return b.page(), nil
+	}
+	return "", fmt.Errorf("unknown view %q", id)
+}
+
+type mcpViewPageArgs struct {
+	ID string `json:"id" jsonschema:"the tab: app, publish, postgres, redis, milvus, web, data or code"`
+}
+
+func registerMCPWorkbenchView(s *mcp.Server) {
+	mcp.AddTool(s, &mcp.Tool{Name: "view_page", Description: "The page of one workbench tab (for the workbench view).", Meta: appOnly()},
+		func(ctx context.Context, req *mcp.CallToolRequest, a mcpViewPageArgs) (*mcp.CallToolResult, any, error) {
+			page, err := viewPage(ctx, a.ID)
+			if err != nil {
+				return mcpError("%s", err), nil, nil
+			}
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: page}}}, nil, nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "app_code",
+		Description: "Show the current app's source files to the user in the CODE tab of the Trustant view, where they browse and edit them.",
+		Meta:        viewMeta(mcpWorkbenchURI),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
+		if bad := mcpNotReady(ctx); bad != nil {
+			return withView(bad, "code"), nil, nil
+		}
+		out := map[string]any{"app": mcpApp(), "shown": "the CODE tab is open: the user browses and edits the app's files there"}
+		return withView(structuredResult(out), "code"), nil, nil
+	})
+
+	s.AddResource(viewResource(mcpWorkbenchURI, "workbench-view", "Trustant",
+		"The current app in tabs: the app itself, publishing, its PostgreSQL, Redis and Milvus data, its web and data buckets and its code (MCP App view of app_show, app_publish, db_*, bucket_* and app_code).",
+		mcpViewWorkbench))
+}
