@@ -16,8 +16,8 @@
 package main
 
 // The workbench view (spec/22-mcpserver.md §6a, issue #322): one MCP App,
-// ui://trustant/workbench.html, with the tabs APP PUBLISH POSTGRESQL REDIS
-// MILVUS WEB DATA CODE. Every view tool (app_show, app_publish, db_*,
+// ui://trustant/workbench.html, with the tabs APP PUBLISH SQL CACHE
+// VECTORDB WEB DATA CODE. Every view tool (app_show, app_publish, db_*,
 // bucket_*, app_code) opens it on its own tab. The shell
 // (mcpview-workbench.html) loads each tab's page with the app-only view_page
 // tool into a sandboxed srcdoc iframe and plays the MCP Apps host for it,
@@ -47,9 +47,9 @@ var mcpViewCode string
 var mcpViewTabs = []struct{ ID, Title, Tool string }{
 	{"app", "App", "app_show"},
 	{"publish", "Publish", "app_publish"},
-	{"postgres", "PostgreSQL", "db_postgres"},
-	{"redis", "Redis", "db_redis"},
-	{"milvus", "Milvus", "db_milvus"},
+	{"postgres", "SQL", "db_postgres"},
+	{"redis", "Cache", "db_redis"},
+	{"milvus", "VectorDB", "db_milvus"},
 	{"web", "Web", "bucket_web"},
 	{"data", "Data", "bucket_data"},
 	{"code", "Code", "app_code"},

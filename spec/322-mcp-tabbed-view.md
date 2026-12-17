@@ -6,7 +6,7 @@ Over MCP each view is a separate MCP App resource: `app_show` → `ui://trustant
 ## Goal
 One MCP App view, the **workbench view** `ui://trustant/workbench.html`, with tabs:
 
-**APP · PUBLISH · POSTGRESQL · REDIS · MILVUS · WEB · DATA · CODE**
+**APP · PUBLISH · SQL · CACHE · VECTORDB · WEB · DATA · CODE**
 
 Every view tool opens it with its own tab selected:
 
@@ -14,7 +14,7 @@ Every view tool opens it with its own tab selected:
 |---|---|
 | `app_show` | APP |
 | `app_publish` | PUBLISH |
-| `db_postgres` / `db_redis` / `db_milvus` | POSTGRESQL / REDIS / MILVUS |
+| `db_postgres` / `db_redis` / `db_milvus` | SQL / CACHE / VECTORDB (PostgreSQL / Redis / Milvus) |
 | `bucket_web` / `bucket_data` | WEB / DATA |
 | `app_code` (new) | CODE |
 
@@ -23,7 +23,7 @@ The separate publish view goes away (`ui://trustant/publish.html` is no longer r
 ## Design
 1. **Shell page** `main/mcpview-workbench.html` (+ bridge inlined, like the other views):
    - Tab strip (same look as the workbench Chat panel tabs: uppercase, azure underline on the active one).
-   - Tab icons, drawn large over each title (strip and flat bar): App a window, Publish an upload arrow, PostgreSQL/Redis/Milvus their logos (Simple Icons 16.41.0, CC0-1.0, in legal/deps.manual.txt), Web a globe, Data a bucket marked S3, Code `</>`.
+   - Tab icons, drawn large over each title (strip and flat bar): App a window, Publish an upload arrow, SQL (PostgreSQL) a database, Cache (Redis) a lightning bolt, VectorDB (Milvus) AI sparkles, Web a globe, Data a bucket marked S3, Code `</>`.
    - Each tab is a child `<iframe sandbox="allow-scripts allow-forms allow-popups allow-downloads" srcdoc=…>`, created lazily on first open and kept alive (switching tabs keeps state: SQL typed, scroll, app route).
    - **Dockable**: a tab can be dragged onto the right or bottom half of the view to dock it in a second pane (split, draggable divider); dragging it back onto the strip, or its ⨯ in the pane header, undocks it. Layout kept in memory for the life of the view (the sandbox has no storage).
    - The initial tab comes from the tool result: every view tool adds `"view": "<tab>"` to its structuredContent; the shell reads it from `ui/notifications/tool-result` (fallback: APP).
@@ -31,7 +31,7 @@ The separate publish view goes away (`ui://trustant/publish.html` is no longer r
 3. **Child pages**:
    - APP: the app bundle, fetched with the existing app-only `app_bundle` (placeholder while init is not ready / the build failed). The shim's live reload (`app_version`/`app_bundle`) and `app_fetch` work unchanged through the relay.
    - PUBLISH: `mcpview-publish.html` unchanged.
-   - POSTGRESQL…DATA: `mcpview-postgres/redis/milvus/bucket.html` unchanged.
+   - SQL…DATA: `mcpview-postgres/redis/milvus/bucket.html` unchanged.
    - CODE: new `mcpview-code.html` — file tree + viewer/editor of the current app over the existing `files_list`/`files_read`/`files_write`/`files_delete` tools (write deploys as today; read-only files shown read-only).
    - Pages come from a new app-only tool `view_page {id}` returning the rendered HTML (bridge inlined), so the shell resource stays small and each page loads only when its tab is first opened.
 4. **Go side**:
