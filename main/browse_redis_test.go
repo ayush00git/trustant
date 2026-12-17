@@ -19,6 +19,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -39,6 +40,18 @@ type fakeRedis struct {
 	data map[string]string
 	ttl  map[string]int64
 	cmds [][]string
+	// allowScan lets an app's user SCAN. OpenServerless does not.
+	allowScan bool
+	pages     [][]string // when set, SCAN returns these pages, ignoring MATCH
+	adminCmds [][]string
+}
+
+// withRedisAdmin replaces the password read from the cluster.
+func withRedisAdmin(t *testing.T, pw string, err error) {
+	t.Helper()
+	saved := browseRedisAdminPassword
+	browseRedisAdminPassword = func(context.Context) (string, error) { return pw, err }
+	t.Cleanup(func() { browseRedisAdminPassword = saved })
 }
 
 func startFakeRedis(t *testing.T, data map[string]string) *fakeRedis {
@@ -67,6 +80,7 @@ func startFakeRedis(t *testing.T, data map[string]string) *fakeRedis {
 func (f *fakeRedis) serve(c net.Conn) {
 	defer c.Close()
 	r := bufio.NewReader(c)
+	user := ""
 	for {
 		l, err := r.ReadString('\n')
 		if err != nil {
@@ -81,23 +95,43 @@ func (f *fakeRedis) serve(c net.Conn) {
 			io.ReadFull(r, buf)
 			args[i] = string(buf[:sz])
 		}
-		io.WriteString(c, f.exec(args))
+		io.WriteString(c, f.exec(&user, args))
 	}
 }
 
 func bulk(s string) string { return fmt.Sprintf("$%d\r\n%s\r\n", len(s), s) }
 
-func (f *fakeRedis) exec(a []string) string {
+func (f *fakeRedis) exec(user *string, a []string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.cmds = append(f.cmds, a)
+	if *user == "default" || (a[0] == "AUTH" && a[1] == "default") {
+		f.adminCmds = append(f.adminCmds, a)
+	} else {
+		f.cmds = append(f.cmds, a)
+	}
 	switch strings.ToUpper(a[0]) {
 	case "AUTH":
-		if len(a) == 3 && a[1] == "app1" && a[2] == "pw" {
+		if len(a) == 3 && a[1] == "app1" && a[2] == "pw" || len(a) == 3 && a[1] == "default" && a[2] == "adminpw" {
+			*user = a[1]
 			return "+OK\r\n"
 		}
 		return "-WRONGPASS invalid username-password pair\r\n"
 	case "SCAN":
+		if *user != "default" && !f.allowScan {
+			return "-NOPERM User app1 has no permissions to run the 'scan' command\r\n"
+		}
+		if f.pages != nil {
+			i, _ := strconv.Atoi(a[1])
+			next := i + 1
+			if next == len(f.pages) {
+				next = 0
+			}
+			out := "*2\r\n" + bulk(strconv.Itoa(next)) + fmt.Sprintf("*%d\r\n", len(f.pages[i]))
+			for _, k := range f.pages[i] {
+				out += bulk(k)
+			}
+			return out
+		}
 		var keys []string
 		for k := range f.data {
 			if ok, _ := path.Match(a[3], k); ok {
@@ -191,6 +225,7 @@ func TestRedisPrefixValidation(t *testing.T) {
 
 func TestRedisToolsStayInsideThePrefix(t *testing.T) {
 	f := startFakeRedis(t, map[string]string{"app1:user:1": "alice", "app1:bin": "\xff\xfe", "other:secret": "nope"})
+	withRedisAdmin(t, "adminpw", nil)
 	cfg := redisTestCfg()
 	ctx := context.Background()
 
@@ -255,6 +290,11 @@ func TestRedisToolsStayInsideThePrefix(t *testing.T) {
 		}
 	}
 
+	// The administrator only lists, and only inside the prefix.
+	if len(f.adminCmds) != 2 || f.adminCmds[0][0] != "AUTH" || f.adminCmds[1][0] != "SCAN" || f.adminCmds[1][3] != "app1:*" {
+		t.Fatalf("administrator commands: %v", f.adminCmds)
+	}
+
 	bad := redisTestCfg()
 	bad.Redis.Password = "wrong"
 	if _, err := redisScan(ctx, bad, redisScanArgs{}); err == nil || !strings.Contains(err.Error(), "WRONGPASS") {
@@ -262,6 +302,79 @@ func TestRedisToolsStayInsideThePrefix(t *testing.T) {
 	}
 	if _, err := redisScan(ctx, cfg, redisScanArgs{Cursor: "1 KEYS"}); err == nil {
 		t.Fatal("a non-numeric cursor must be refused")
+	}
+}
+
+func TestRedisScanUsesTheAppUserWhenAllowed(t *testing.T) {
+	f := startFakeRedis(t, map[string]string{"app1:a": "1"})
+	f.allowScan = true
+	withRedisAdmin(t, "", errors.New("must not be read"))
+	res, err := redisScan(context.Background(), redisTestCfg(), redisScanArgs{})
+	if err != nil || len(res["keys"].([]map[string]any)) != 1 || len(f.adminCmds) != 0 {
+		t.Fatalf("%v %v %v", res, err, f.adminCmds)
+	}
+}
+
+// Empty pages are skipped, duplicates and keys outside the prefix dropped.
+func TestRedisScanGoesThroughPages(t *testing.T) {
+	f := startFakeRedis(t, map[string]string{"app1:a": "1", "app1:b": "2"})
+	f.pages = [][]string{{}, {"app1:a", "other:secret"}, {"app10:x"}, {"app1:a", "app1:b"}}
+	withRedisAdmin(t, "adminpw", nil)
+	res, err := redisScan(context.Background(), redisTestCfg(), redisScanArgs{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := res["keys"].([]map[string]any)
+	if len(keys) != 2 || keys[0]["key"] != "a" || keys[1]["key"] != "b" || res["done"] != true {
+		t.Fatalf("keys: %v", res)
+	}
+	// The rounds of one call are bounded; the cursor lets the view go on.
+	f.pages = make([][]string, browseRedisScanRounds+5)
+	res, err = redisScan(context.Background(), redisTestCfg(), redisScanArgs{})
+	if err != nil || res["cursor"] != strconv.Itoa(browseRedisScanRounds) || res["done"] == true {
+		t.Fatalf("bounded scan: %v %v", res, err)
+	}
+}
+
+func TestRedisScanWithoutAdministrator(t *testing.T) {
+	startFakeRedis(t, map[string]string{"app1:a": "1"})
+	for name, set := range map[string]func(){
+		"no access":      func() { withRedisAdmin(t, "", errors.New("no kubeconfig")) },
+		"wrong password": func() { withRedisAdmin(t, "stale-secret", nil) },
+	} {
+		set()
+		res, err := redisScan(context.Background(), redisTestCfg(), redisScanArgs{})
+		if err != nil || res["prefix"] != "app1:" || len(res["keys"].([]map[string]any)) != 0 || res["listing_error"] == nil {
+			t.Fatalf("%s: %v %v", name, res, err)
+		}
+		if strings.Contains(fmt.Sprint(res), "stale-secret") {
+			t.Fatalf("%s: the password reached the view", name)
+		}
+	}
+	// A key is still readable by name.
+	if v, err := redisGet(context.Background(), redisTestCfg(), redisKeyArgs{Key: "a"}); err != nil || v["value"] != "1" {
+		t.Fatalf("get: %v %v", v, err)
+	}
+}
+
+func TestRedisAdministratorOnlyLists(t *testing.T) {
+	startFakeRedis(t, map[string]string{})
+	withRedisAdmin(t, "adminpw", nil)
+	rc, err := dialRedisAdmin(context.Background(), redisTestCfg())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	for _, cmd := range []string{"TYPE", "GETRANGE", "SET", "DEL", "FLUSHALL", "KEYS"} {
+		if _, err := rc.do(cmd, "app1:a"); err == nil || !strings.Contains(err.Error(), "not allowed") {
+			t.Errorf("%s must be refused: %v", cmd, err)
+		}
+	}
+}
+
+func TestRedisInfo(t *testing.T) {
+	if v, err := redisInfo(context.Background(), redisTestCfg(), struct{}{}); err != nil || v["prefix"] != "app1:" {
+		t.Fatalf("%v %v", v, err)
 	}
 }
 

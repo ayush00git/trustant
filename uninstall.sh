@@ -17,7 +17,8 @@
 #
 # uninstall.sh — remove Trustant from this machine (see spec/uninstall.md):
 #   1. ask for confirmation (type "yes"; -y skips the question)
-#   2. ./start.sh -k   stop and delete the VM (macOS; skipped on native Linux)
+#   2. ./start.sh -k   stop and delete the VM (macOS); on native Linux instead
+#      purge the truserverless package and delete ~/.ops and ~/.local/bin/ops
 #   3. ./start.sh -c   unregister the MCP server from the agents
 #   4. delete ~/.local/bin/trumcp
 #   5. delete this folder — including workspace/ and workbench/, YOUR APPS
@@ -38,9 +39,11 @@ if [[ ! -f "$HERE/start.sh" || ! -d "$HERE/main" || "$HERE" == / || "$HERE" == "
   exit 1
 fi
 
+VM="the Trustant virtual machine"
+[[ "$(uname -s)" == Darwin ]] || VM="the Trustant Serverless package (truserverless), $HOME/.ops and $HOME/.local/bin/ops"
 cat <<EOF
 This removes Trustant from this machine:
-  - the Trustant virtual machine
+  - $VM
   - the Trustant MCP server from Claude Code, Claude Desktop and Codex
   - $HOME/.local/bin/trumcp
   - the folder $HERE
@@ -60,7 +63,9 @@ if [[ "$(uname -s)" == Darwin ]]; then
   echo "--- Removing the virtual machine (./start.sh -k) ---"
   ./start.sh -k || echo "WARNING: ./start.sh -k failed - going on"
 else
-  echo "--- No virtual machine on a Linux host: the Trustant Serverless package, k3s and ollama are left installed ---"
+  echo "--- Removing the Trustant Serverless package, ~/.ops and ~/.local/bin/ops (ollama is left installed) ---"
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get purge -y truserverless || echo "WARNING: could not purge truserverless - going on"
+  rm -rf "$HOME/.ops" "$HOME/.local/bin/ops"
 fi
 
 echo "--- Removing the MCP server (./start.sh -c) ---"

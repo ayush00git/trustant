@@ -17,6 +17,7 @@ package main
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -33,14 +34,18 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 
 	for _, id := range []string{
 		// left rail, in order
-		"leftRail", "filesBtn", "panelsBtn", "panelsMenu", "terminalBtn",
+		"leftRail", "panelsBtn", "panelsMenu", "terminalBtn",
 		"configBtn", "configMenu", "utilsBtn", "utilsMenu", "tutorialBtn", "tutorialMenu",
 		// right rail, in order
 		"rightRail", "backBtn", "changesBtn", "changesCount", "changesMenu", "saveBtn",
 		"changesRevert", "deviceToggle", "routeBtn", "reloadBtn",
 		// workspace
-		"filesPanel", "filesCloseBtn", "workspace", "chatPanel", "leftFrame", "appPanel",
+		"workspace", "chatPanel", "leftFrame", "appPanel",
 		"rightPane", "rightFrame", "terminalPane",
+		// Code tab of the Chat panel and its windows
+		"codeView", "codeFilesBtn", "codeThemeBtn", "codeFiles", "newFileBtn", "filesTree", "codeDivider", "codeEditor",
+		"codePath", "codeCopyBtn", "codeSaveBtn", "codeMessage", "codeGutter", "codeColors", "codeText",
+		"newFileModal", "newFileName", "codeThemeModal", "codeThemeList",
 	} {
 		if !strings.Contains(src, `id="`+id+`"`) {
 			t.Errorf("app.html lost id=%q", id)
@@ -58,13 +63,14 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 			last = at
 		}
 	}
-	order("leftRail", "filesBtn", "panelsBtn", "terminalBtn", "configBtn", "utilsBtn", "tutorialBtn")
+	order("leftRail", "panelsBtn", "terminalBtn", "configBtn", "utilsBtn", "tutorialBtn")
 	order("rightRail", "backBtn", "changesBtn", "devDesktop", "devTablet", "devMobile", "routeBtn", "reloadBtn")
 
 	// The old top-bar controls are gone, not duplicated.
 	for _, gone := range []string{
 		`id="topBar"`, `id="sidebarToggleBtn"`, `id="gitStatus"`, `id="utilsRevert"`,
 		`id="utilsReload"`, `id="utilsFiles"`, `id="filesModal"`, `id="divider"`,
+		`id="filesBtn"`, `id="filesPanel"`, `id="fileWindow"`,
 		"toolbar-collapse", "data-collapse",
 	} {
 		if strings.Contains(src, gone) {
@@ -92,6 +98,21 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 			t.Errorf("CHAT_TABS lacks the %s browser", b)
 		}
 	}
+	// layoutPanels() removes every .wb-divider of the workspace.
+	if !strings.Contains(src, `id="codeDivider" class="code-divider"`) {
+		t.Error("#codeDivider must not be a .wb-divider")
+	}
+	// Code comes right after Chat.
+	if chat, code, pg := strings.Index(src[tabs:], "id: 'chat'"), strings.Index(src[tabs:], "id: 'code'"), strings.Index(src[tabs:], "id: 'postgres'"); chat < 0 || code < chat || pg < code {
+		t.Error("CHAT_TABS must start with chat, then code")
+	}
+	// The Code tab scripts, which tests/code-tab.test.mjs loads on their own.
+	for _, js := range []string{"code-highlight", "code-tab"} {
+		if !strings.Contains(src, `<script src="js/`+js+`.js"></script>`) {
+			t.Errorf("app.html must load js/%s.js", js)
+		}
+	}
+
 	// Browser panels are hosted by viewhost.js, in a sandbox without
 	// allow-same-origin.
 	if !strings.Contains(src, `<script src="js/viewhost.js"></script>`) {
@@ -167,5 +188,34 @@ func TestWorkbenchTheme(t *testing.T) {
 	}
 	if !strings.Contains(src, "window.TrustantViewHost.setTheme(t)") {
 		t.Error("app.html must forward the theme to the view host")
+	}
+}
+
+// Every theme offered by the Code tab has its colours, all of them, and no
+// block is left without a theme (spec/11-files.md "Themes").
+func TestCodeTabThemes(t *testing.T) {
+	js := readWebFile(t, "web/js/code-tab.js")
+	css := readWebFile(t, "web/trustant-ui.css")
+
+	ids := regexp.MustCompile(`\{ id: '([a-z-]+)', label: '[^']+' \}`).FindAllStringSubmatch(js, -1)
+	if len(ids) != 7 || strings.Count(css, "\n[data-code-theme=") != len(ids) {
+		t.Fatalf("%d themes in code-tab.js, %d in trustant-ui.css, want 7", len(ids), strings.Count(css, "\n[data-code-theme="))
+	}
+	used := map[string]bool{}
+	for _, m := range regexp.MustCompile(`var\((--ct-[a-z-]+)\)`).FindAllStringSubmatch(css, -1) {
+		used[m[1]] = true
+	}
+	for _, id := range ids {
+		_, block, found := strings.Cut(css, `[data-code-theme="`+id[1]+`"] {`)
+		if !found {
+			t.Errorf("trustant-ui.css lacks the theme %s", id[1])
+			continue
+		}
+		block, _, _ = strings.Cut(block, "}")
+		for name := range used {
+			if !strings.Contains(block, name+":") {
+				t.Errorf("the theme %s lacks %s", id[1], name)
+			}
+		}
 	}
 }

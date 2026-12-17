@@ -181,7 +181,7 @@ func TestBrowseOKResultSummarizesLargeText(t *testing.T) {
 
 func TestBrowseToolsRegistered(t *testing.T) {
 	want := []string{"s3_list", "s3_preview", "s3_download", "s3_upload", "s3_delete",
-		"redis_scan", "redis_get", "redis_set", "redis_del", "redis_expire",
+		"redis_info", "redis_scan", "redis_get", "redis_set", "redis_del", "redis_expire",
 		"milvus_collections", "milvus_describe", "milvus_query", "milvus_delete",
 		"pg_schema", "pg_columns", "pg_rows", "pg_query"}
 	tools := browseTools()

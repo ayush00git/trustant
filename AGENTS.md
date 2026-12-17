@@ -6,16 +6,22 @@ This file provides guidance to coding agents (Claude Code, Codex, Pi, …) when 
 
 ## Development process
 
-**Plans live in GitHub issues, never only in the chat.** For any change bigger than 5 lines of code, create a GitHub issue first and write the plan in the issue body. If the change is 5 lines or smaller, update the wiki and change `main` directly.
+**Plans live in a spec file and in a GitHub issue, never only in the chat.** For any change bigger than 5 lines of code, plan first, as follows. If the change is 5 lines or smaller, update the wiki and change `main` directly.
 
 
 If you are not logged in github use the script util/ghlogin.sh to login into. If the script is missing, complain.
 
-Write the plan into the issue as soon as the plan is finished, then **stop. Do not implement.** A plan that exists only in the chat transcript is not a plan — if the planning is done and no issue has been created, create the issue before saying anything else.
+In plan mode, write the plan only in the harness's own plan file, then **stop. Do not implement.** Wait for an express request from the user to implement (approving the plan counts as one).
 
-Wait for an express request from the user to implement. Only then create the branch issue-<issuenr> and start implementing.
+When asked to implement, before touching any code:
 
-Implement only the plan written in the issue. If the plan changes while planning, update the issue body so it stays the current plan. Stay in the current issue and in current branch unless the uses asks to open another issue.
+1. create a GitHub issue with that plan as its body;
+2. create the branch issue-<issuenr>;
+3. write the same plan in `spec/<xxx>-<desc>.md` (`<xxx>`: the issue number, zero-padded to 3 digits; `<desc>`: short kebab-case description, e.g. `spec/307-remote-mcp.md`).
+
+Only then start implementing.
+
+Implement only the plan written in the issue. If the plan changes after that, update both the spec file and the issue body so they stay the same, current plan. Stay in the current issue and in current branch unless the uses asks to open another issue.
 
 Once implemented, update the issue with what was actually done (deviations from the plan included), commit all the subodules to the branch issue-<issuenr>
 and create a pull request to main to the top level to link everything to the main.
@@ -82,6 +88,7 @@ Windows development is the Linux flow inside WSL2: `start.ps1` (PowerShell, at t
 .\start.ps1      # WINDOWS ONLY (PowerShell): creates the WSL2 `trudev` distro (Ubuntu-24.04 image), mirrors the user with sudo, runs ./start.sh inside it over the /mnt mount, then ./run.sh; -v opens VS Code on the mount instead, -n neither; -Stop / -Destroy
 ./start.sh       # Provision the dev VM (Lima `trudev`, kept in ./data/lima; the WSL distro is in .\data\wsl); downloads are cached in ./dist; -s stops it, -k destroys it (macOS host), -c unregisters the MCP server from all agents and deletes trumcp, -h lists the options
 ./setup.sh       # Run INSIDE the VM: recreates the image env (ops/go/air/uv/node/TruACP/Pi + MCP), creates .env, wires local k3s kubeconfig
+./util/setup-ssl.sh <ip> <host> <cloudflare-token> <email>  # Public Ubuntu 22.04+ server: creates the Cloudflare A records <host> and *.<host> when missing, gets one Let's Encrypt certificate for both (DNS-01, certbot) and renews it from root's crontab; does not install it in k3s — spec/309-setup-ssl.md
 # MCP (host): start.sh/start.ps1 build trumcp IN THE VM (util/trumcp-build.sh); once run.sh is up `trumcp --up` checks /mcp + the current app and registers it (--port 8910) in Claude Code/Desktop/Codex when found, and ^C removes it again (-n/-v: registered at once, kept) — spec/22-mcpserver.md
 ./run.sh         # Run INSIDE the VM ONLY (refuses to start unless /etc/os-release says ubuntu or debian 12+; from a Mac host use ./util/ssh.sh ./run.sh): kills ports 8910/5173/4096, checks local k3s, starts one bounded kubefwd, runs `air`, prints the Trustant URL
 ./util/screenshot.sh  # Run INSIDE the VM: interactive recorder — click the ● at the top right of the launched app to capture, then ENTER here to collect; SPACE refreshes, DEL removes the last frame, q quits; stages (never commits) <app>/screenshot.png (APNG, 1s/frame) so it ships with your own push, and copies it to ./screenshot.png to preview in the editor
@@ -117,7 +124,7 @@ cd main && go test -run TestGenerateProjectAssetsForTruACP  # Single test
 
 ## Repository layout
 
-The Go server and everything it builds from live under [main/](main/): every `*.go` file and test, `go.mod`, `web/`, the embedded files (`_build.txt`, `DEPS`, `master_key_pub`, the embedded `*.md`/`*.sh`/`*.tmpl`), `trustant.json`, `version.txt`, `.air.toml`, `.env`/`.env.dist`, `react-mcp/` and all the submodules. The repo root keeps the scripts (`install`, `uninstall.sh`, `uninstall.ps1`, `start.sh`, `setup.sh`, `run.sh`, …), `util/` (developer helpers: `ssh.sh`, `screenshot.sh`, `vscode.sh`, `update-tree.sh`, `sync-branch.sh`, `switch.sh`, `proxy.sh`, `prep.sh`, `publish.sh`, `hotfix.sh`, `build.sh`, `mcptest.sh` (host: MCP Inspector on `trumcp --port 8910`), `trumcp-build.sh` (in the VM: cross-compile `trumcp` for the host into `dist/`, called by `start.sh`/`start.ps1`), `ghlogin.sh` (local, gitignored), `hotfix.sh` — each `cd`s to the repo root first, so they run the same from any directory), `image/`, `legal/` (incl. `deps.sh`), `spec/`, `tests/`, and `README.md`, `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `LICENSE`, `NOTICE`.
+The Go server and everything it builds from live under [main/](main/): every `*.go` file and test, `go.mod`, `web/`, the embedded files (`_build.txt`, `DEPS`, `master_key_pub`, the embedded `*.md`/`*.sh`/`*.tmpl`), `trustant.json`, `version.txt`, `.air.toml`, `.env`/`.env.dist`, `react-mcp/` and all the submodules. The repo root keeps the scripts (`install`, `uninstall.sh`, `uninstall.ps1`, `start.sh`, `setup.sh`, `run.sh`, …), `util/` (developer helpers: `ssh.sh`, `screenshot.sh`, `vscode.sh`, `update-tree.sh`, `sync-branch.sh`, `switch.sh`, `proxy.sh`, `prep.sh`, `publish.sh`, `hotfix.sh`, `build.sh`, `setup-ssl.sh`, `mcptest.sh` (host: MCP Inspector on `trumcp --port 8910`), `trumcp-build.sh` (in the VM: cross-compile `trumcp` for the host into `dist/`, called by `start.sh`/`start.ps1`), `ghlogin.sh` (local, gitignored), `hotfix.sh` — each `cd`s to the repo root first, so they run the same from any directory), `image/`, `legal/` (incl. `deps.sh`), `spec/`, `tests/`, and `README.md`, `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `LICENSE`, `NOTICE`.
 
 `LICENSE` and `NOTICE` are committed **only at the root**, but `main/legal.go` embeds them and `go:embed` cannot reach `../`. So `build.sh`, `hotfix.sh` and `run.sh` copy them into `main/` before compiling (`main/LICENSE`, `main/NOTICE` are gitignored). A bare `go test` in a fresh clone fails to embed until one of those has run once, or `cp LICENSE NOTICE main/`. Go tests run with `main/` as cwd, so tests that read root scripts use `../`.
 
@@ -145,7 +152,7 @@ Everything is `package main`. Each `*.go` file owns a feature surface that maps 
 | [credits.go](main/credits.go) | [credit_check.md](spec/credit_check.md) | `/api/credits`, `/api/topup` — proxy to `$AIP_BASE_URL` |
 | [status.go](main/status.go) | [status_check.md](spec/status_check.md) | `/api/status` — reads `trustant.ai/status.json`: provider model catalogs + per-version operator message (powers the splash screen) |
 | [memory.go](main/memory.go) | — | `/api/memory/` |
-| [files.go](main/files.go) | [11-files.md](spec/11-files.md) | `/api/files/` — read-only workbench file viewer (GET only, path-containment checked) |
+| [files.go](main/files.go) | [11-files.md](spec/11-files.md) | `/api/files/` — workbench files for the Code tab ([web/js/code-tab.js](main/web/js/code-tab.js), [code-highlight.js](main/web/js/code-highlight.js)): list, read, create an empty file (`POST`), save (`PUT`, refused with 409 when the file changed on disk) and delete a file or folder; path-containment checked, managed files read-only (`mcpReadOnly`) |
 | [terminal.go](main/terminal.go) | [12-terminal.md](spec/12-terminal.md) | `/api/terminal/<name>` — PTY-backed shell over a WebSocket |
 | [bind.go](main/bind.go) | [19-import.md](spec/19-import.md) | `/api/imports/` — `.env.dist` as the import declaration: wildcard matching against the shared pool, and the launch-time resolution popup |
 | [gitignore.go](main/gitignore.go) | [13-gitignore.md](spec/13-gitignore.md) | Managed workbench `.gitignore`, untracking of pre-migration generated files, and the `CLAUDE.md`→`AGENTS.md` / `.claude`→`.agents` links |
@@ -261,6 +268,7 @@ Never push to any plugin repository without explicit user authorization, includi
 
 - `cd cmd/trumcp && go test ./...` tests `trumcp` (add `-race` where cgo is available).
 - `cd main && go test ./...` runs the Go unit tests (`main/*_test.go`, one or more per feature file).
+- `node --test tests/*.test.mjs` runs the frontend unit tests (tutorial engine, Code tab, …): no `npm install`, stub DOM. `.github/workflows/node-tests.yml` runs them on every pull request and push to `main`.
 - `.github/workflows/testsuite.yml` (manual `workflow_dispatch`, input `branch`) brings Trustant up on a GitHub runner via `start.sh -n` (which runs `setup.sh`) → `run.sh &` and runs the `default` project of [trustant/trustant-testsuite](https://github.com/trustant/trustant-testsuite) — see [spec/testsuite-ci.md](spec/testsuite-ci.md).
 - [tests/](tests/) holds **manual end-to-end test scenarios** (spec markdown + a runnable script per scenario, e.g. `1-reset.sh` wipes miniops users and workspace, then runs `air`). These are not part of `go test`.
 - Some `*_test.go` files assert on the *content* of shell scripts rather than on Go behaviour — `setup_test.go` guards `setup.sh`, and `screenshot_script_test.go` guards `screenshot.sh` (including the Vite plugin it injects). They exist to stop invariants that are easy to regress and hard to notice (browser runtimes creeping into `setup.sh`, ImageMagick replacing the direct ffmpeg call, an unscoped `git commit` sweeping the user's workbench, a frame size that varies with the user's window).
