@@ -71,18 +71,18 @@ func registerAs(o options, exe string) error {
 	}
 	var errs []error
 	if o.claude || all {
-		if _, err := exec.LookPath("claude"); err != nil {
+		if bin, err := claudeBin(); err != nil {
 			if o.claude {
-				errs = append(errs, errors.New("Claude Code: the claude command is not on PATH"))
+				errs = append(errs, fmt.Errorf("Claude Code: %w", err))
 			} else {
-				warn("Claude Code: the claude command is not on PATH, skipped")
+				warn("Claude Code: %v, skipped", err)
 			}
 		} else {
-			errs = append(errs, claudeCode(o.clean, exe, args))
+			errs = append(errs, claudeCode(bin, o.clean, exe, args))
 		}
 	}
 	if o.desktop || all {
-		errs = append(errs, desktop(o.clean, exe, args))
+		errs = append(errs, desktop(desktopConfig(), o.clean, exe, args))
 	}
 	if o.code || all {
 		errs = append(errs, codex(o.clean, exe, args))
@@ -90,26 +90,25 @@ func registerAs(o options, exe string) error {
 	return errors.Join(errs...)
 }
 
-func claudeCode(clean bool, exe string, args []string) error {
-	out, err := exec.Command("claude", "mcp", "remove", "--scope", "user", serverName).CombinedOutput()
+func claudeCode(bin string, clean bool, exe string, args []string) error {
+	out, err := exec.Command(bin, "mcp", "remove", "--scope", "user", serverName).CombinedOutput()
 	if clean {
 		if err != nil {
 			warn("Claude Code: %s", strings.TrimSpace(string(out)))
 		} else {
-			done("Claude Code: %s removed", serverName)
+			done("Claude Code: %s removed (%s mcp, user scope)", serverName, bin)
 		}
 		return nil
 	}
 	cmd := append([]string{"mcp", "add", "--scope", "user", serverName, "--", exe}, args...)
-	if out, err := exec.Command("claude", cmd...).CombinedOutput(); err != nil {
+	if out, err := exec.Command(bin, cmd...).CombinedOutput(); err != nil {
 		return fmt.Errorf("Claude Code: claude mcp add failed: %s", strings.TrimSpace(string(out)))
 	}
-	done("Claude Code: %s -> %s", serverName, strings.Join(append([]string{exe}, args...), " "))
+	done("Claude Code: %s -> %s (%s mcp, user scope)", serverName, strings.Join(append([]string{exe}, args...), " "), bin)
 	return nil
 }
 
-func desktop(clean bool, exe string, args []string) error {
-	path := desktopConfig()
+func desktop(path string, clean bool, exe string, args []string) error {
 	old, err := os.ReadFile(path)
 	if os.IsNotExist(err) && clean {
 		return nil
@@ -152,9 +151,9 @@ func desktop(clean bool, exe string, args []string) error {
 		return fmt.Errorf("Claude Desktop: %w", err)
 	}
 	if clean {
-		done("Claude Desktop: %s removed (restart Claude Desktop)", serverName)
+		done("Claude Desktop: %s removed (%s)", serverName, path)
 	} else {
-		done("Claude Desktop: %s -> %s (restart Claude Desktop)", serverName, exe)
+		done("Claude Desktop: %s -> %s (%s)", serverName, strings.Join(append([]string{exe}, args...), " "), path)
 	}
 	return nil
 }
@@ -190,9 +189,9 @@ func codex(clean bool, exe string, args []string) error {
 		return fmt.Errorf("Codex: %w", err)
 	}
 	if clean {
-		done("Codex: %s removed", serverName)
+		done("Codex: %s removed (%s)", serverName, path)
 	} else {
-		done("Codex: %s -> %s", serverName, exe)
+		done("Codex: %s -> %s (%s)", serverName, strings.Join(append([]string{exe}, args...), " "), path)
 	}
 	return nil
 }

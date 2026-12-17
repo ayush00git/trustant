@@ -482,8 +482,10 @@ Just before the final step (VM, existing-VM and native paths alike, also with
 `-n`/`-v`), `start.sh` runs `ensure_mcp`: it builds `trumcp` **in the VM**
 (`util/trumcp-build.sh`, so the host needs no Go), installs it as
 `~/.local/bin/trumcp`, for the agents found on the host (Claude Code, Claude
-Desktop, Codex). With `-n`/`-v` it registers them at once and says which agents
-got it and that they must be restarted. On a default start (issue #281) the
+Desktop, Codex). With `-n`/`-v` it registers them at once and prints a report: each agent
+registered (with the config file it wrote), failed or not found, that they must
+be restarted, and that `./start.sh -c` removes it (issue #279). Claude Code is
+found on PATH or in `~/.local/bin`. On a default start (issue #281) the
 registration follows the server instead: `trumcp --up` runs in the background
 next to `run.sh` (`mcp_up`), which is started with `TRUSTANT_FROM_START=1` and
 prints the URL only; `--up` then checks the MCP server and the current app,

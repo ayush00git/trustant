@@ -772,3 +772,21 @@ func TestUp(t *testing.T) {
 		t.Error("--up --clean accepted")
 	}
 }
+
+func TestClaudeBinFallback(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix layout")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", t.TempDir())
+	if _, err := claudeBin(); err == nil {
+		t.Error("no claude anywhere must fail")
+	}
+	bin := filepath.Join(home, ".local", "bin", "claude")
+	os.MkdirAll(filepath.Dir(bin), 0755)
+	os.WriteFile(bin, []byte("#!/bin/sh\n"), 0755)
+	if got, err := claudeBin(); err != nil || got != bin {
+		t.Errorf("fallback: %q %v", got, err)
+	}
+}

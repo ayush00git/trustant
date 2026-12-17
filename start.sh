@@ -1855,13 +1855,19 @@ BROWSER_UP_PID=""
 MCP_FROM_START=0
 ensure_mcp() {
   [[ "${TRUSTANT_SKIP_MCP:-}" == 1 ]] && return 0
-  local flags=() names=() desktop_dir
+  local flags=() names=() missing=() desktop_dir
   if $NATIVE_LINUX; then desktop_dir="${XDG_CONFIG_HOME:-$HOME/.config}/Claude"
   else desktop_dir="$HOME/Library/Application Support/Claude"; fi
-  if command -v claude >/dev/null 2>&1; then flags+=(-c); names+=("Claude Code"); fi
-  if [[ -d "$desktop_dir" || -d /Applications/Claude.app ]]; then flags+=(-d); names+=("Claude Desktop"); fi
-  if command -v codex >/dev/null 2>&1 || [[ -d "${CODEX_HOME:-$HOME/.codex}" ]]; then flags+=(-x); names+=("Codex"); fi
+  # ~/.local/bin/claude: the native installer's link, not always on PATH.
+  if command -v claude >/dev/null 2>&1 || [[ -x "$HOME/.local/bin/claude" ]]; then flags+=(-c); names+=("Claude Code")
+  else missing+=("Claude Code"); fi
+  if [[ -d "$desktop_dir" || -d /Applications/Claude.app ]]; then flags+=(-d); names+=("Claude Desktop")
+  else missing+=("Claude Desktop"); fi
+  if command -v codex >/dev/null 2>&1 || [[ -d "${CODEX_HOME:-$HOME/.codex}" ]]; then flags+=(-x); names+=("Codex")
+  else missing+=("Codex"); fi
   if [[ ${#flags[@]} -eq 0 ]]; then
+    echo
+    echo -e "${GREEN}=== MCP server \"trustant\" ===${NC}"
     warn "no agent found (Claude Code, Claude Desktop, Codex): MCP server not registered"
     return 0
   fi
@@ -1892,18 +1898,28 @@ ensure_mcp() {
     return 0
   fi
 
-  local i done_names=()
+  # The report, right before the final step (run.sh prints how to connect).
+  echo
+  echo -e "${GREEN}=== MCP server \"trustant\" ===${NC}"
+  echo "  binary:  $bin --port 8910  (talks to the dev server)"
+  local i done_names=() m
   for i in "${!flags[@]}"; do
-    if "$bin" "${flags[$i]}" --port 8910; then done_names+=("${names[$i]}")
-    else warn "${names[$i]}: MCP server registration failed"; fi
+    # trumcp prints one ✓ line per config it writes, naming the file.
+    if "$bin" "${flags[$i]}" --port 8910 2>&1 | sed 's/^/  /'; [[ ${PIPESTATUS[0]} == 0 ]]; then
+      done_names+=("${names[$i]}")
+    else
+      warn "  ${names[$i]}: registration failed"
+    fi
   done
+  for m in ${missing[@]+"${missing[@]}"}; do echo "  - $m: not found, skipped"; done
   if [[ ${#done_names[@]} -gt 0 ]]; then
     local list
     list="$(printf '%s, ' "${done_names[@]}")"; list="${list%, }"
-    ok "MCP server \"trustant\" registered in: $list"
-    echo "  restart ${list//, / \/ } to see it, then start by asking to list the MCP apps"
-    echo "  (to remove it: ./start.sh -c)"
+    ok "registered in: $list"
+    echo "  restart ${list//, / \/ } to see it, then ask it to list the Trustant apps"
   fi
+  echo "  to remove it from every agent: ./start.sh -c"
+  echo
 }
 
 # Runs ./run.sh inside the VM, in the mounted repo dir, as the mirrored user.
