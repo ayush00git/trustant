@@ -328,6 +328,10 @@ src/ is the React frontend.
 - Call app_show after every change to the frontend (src/, package.json, ...): it bundles the frontend into one
   page and shows it to the user as an MCP App. The page's fetch() to /api/my/... goes through Trustant to the
   deployed functions (app_fetch).
+- Frontend quality is a primary goal: own the design (tokens, layout, type, color, motion), build responsive,
+  accessible screens with complete states, add npm packages to package.json when useful (app_show installs
+  them), and use app_show to inspect the result visually and refine it (see "Frontend Design And Quality" in
+  trustant://instructions/openserverless).
 - The app's own MCP servers are proxied as <server>__<tool> (postgres__*, redis__*, s3__*, ...).
 - db_postgres, db_redis, db_milvus, bucket_web and bucket_data show the user an interactive browser of the
   app's data (database, keys, collections, the web and data buckets); call one when the user wants to look at

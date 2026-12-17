@@ -95,6 +95,15 @@ changed route responds with a bounded HTTP check. Repeat that validation after
 later frontend mutations. Do not clear caches or reinstall dependencies unless
 the failure specifically indicates stale or missing dependencies.
 
+Frontend quality is a primary goal. Follow the "Frontend Design And Quality"
+section and its execution loop in the Trustant instructions: you own the design
+decisions (layout, design tokens, typography, color, motion), build responsive,
+accessible screens with complete loading/empty/error states, and avoid generic
+card grids and placeholder content. Files under `src/` and `public/` may be
+created, edited and deleted freely, and frontend npm packages may be added when
+they improve the result. Inspect the result visually whenever a preview,
+browser or screenshot tool is available, and refine before finishing.
+
 In a live Trustant Edit session, the existing `ops ide devel` watcher is the
 sole owner of action packaging and deployment. After a coherent action change,
 use `trustant_runtime_status`, run the checker once, and perform real HTTP
