@@ -23,6 +23,7 @@ The separate publish view goes away (`ui://trustant/publish.html` is no longer r
 ## Design
 1. **Shell page** `main/mcpview-workbench.html` (+ bridge inlined, like the other views):
    - Tab strip (same look as the workbench Chat panel tabs: uppercase, azure underline on the active one).
+   - Tab icons, drawn large over each title (strip and flat bar): App a window, Publish an upload arrow, PostgreSQL/Redis/Milvus their logos (Simple Icons 16.41.0, CC0-1.0, in legal/deps.manual.txt), Web a globe, Data a bucket marked S3, Code `</>`.
    - Each tab is a child `<iframe sandbox="allow-scripts allow-forms allow-popups allow-downloads" srcdoc=…>`, created lazily on first open and kept alive (switching tabs keeps state: SQL typed, scroll, app route).
    - **Dockable**: a tab can be dragged onto the right or bottom half of the view to dock it in a second pane (split, draggable divider); dragging it back onto the strip, or its ⨯ in the pane header, undocks it. Layout kept in memory for the life of the view (the sandbox has no storage).
    - The initial tab comes from the tool result: every view tool adds `"view": "<tab>"` to its structuredContent; the shell reads it from `ui/notifications/tool-result` (fallback: APP).

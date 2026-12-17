@@ -55,6 +55,7 @@ NAME                                              VERSION  LICENSE  HOMEPAGE
 @xterm/xterm (web/js/xterm.min.js, xterm.css)     6.0.0    MIT      https://github.com/xtermjs/xterm.js
 codejar (web/js/codejar.min.js)                   4.2.0    MIT      https://github.com/antonmedv/codejar
 marked (web/js/marked.min.js)                     15.0.12  MIT      https://github.com/markedjs/marked
+simple-icons (mcpview-workbench.html)             16.41.0  CC0-1.0  https://github.com/simple-icons/simple-icons
 
 
 3. GIT SUBMODULES
