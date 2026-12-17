@@ -31,7 +31,9 @@
   .strip button.docked::after { content:"◧"; position:absolute; top:3px; right:3px; font-size:10px; }
   .strip button.docked.bottom::after { content:"⬓"; }
   .strip .grow { flex:1; }
-  .strip .hint { align-self:center; color:var(--muted); font-size:11px; white-space:nowrap; padding-left:12px; }
+  .strip .hint { align-self:center; color:var(--muted); font-size:11px; white-space:nowrap; padding-left:12px; min-width:0; flex-shrink:1; overflow:hidden; text-overflow:ellipsis; }
+  .strip .grow { min-width:0; }
+  .strip button.reload { flex-shrink:0; }
   #stage { position:relative; flex:1; min-height:0; overflow:hidden; }
   #stage iframe { position:absolute; border:0; display:block; background:var(--bg); }
   #stage iframe.off { visibility:hidden; pointer-events:none; }
