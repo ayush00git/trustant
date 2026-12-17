@@ -50,35 +50,32 @@ where `<templates>` and `<source>` are optional. The only `<source>` value is
   source with the same rules as `notebook.repository` ([2a-config.md](2a-config.md)).
   Validate it **before** creating any user or clone, so a bad value cannot leave
   partial state behind.
--  list the users, executing `ops admin listuser | awk 'NR>1{print $1} that returns the users, one per line and check the names does not exists
 - check the folder `<WorkspaceDir>/workspace/<name>` does not exist
+- check no OpenServerless user is named `<name>`, with
+  `ops util kubeget whiskuser/<name> .spec.password`: if it succeeds the user
+  exists, and the request fails with `409` "App name `<name>` is already in use
+  on this cluster. Choose another name." The user belongs to another app,
+  possibly of another Trustant on the same cluster (trustant-multi); reusing it
+  would let both apps overwrite each other's actions and data (issue #270).
+  A user left over from a failed delete blocks the name too, until
+  `ops admin deleteuser <name>`.
 
 Return a descriptive error if it fails.
 
-## Create or retrieve the password
+## Create the user
 
-The password is never supplied by the browser. It is either reused from an
-existing OpenServerless user or generated here.
+The password is never supplied by the browser; it is generated here:
+a random 20-character alphanumeric `<local-password>` from `crypto/rand`. The
+alphabet is deliberately alphanumeric: the value is passed on a command line
+and stored in `trustant.json`, so shell-significant characters would only
+create quoting hazards.
 
-Verify if the user exists trying to retrieve the password with:
-
-```
-ops util kubeget whiskuser/<name> .spec.password
-```
-
-If it is not an error, the user exists then use the returned value as `<local-password>`
-
-If it is an error:
-- generate a random 20-character alphanumeric `<local-password>` with
-  `crypto/rand`. The alphabet is deliberately alphanumeric: the value is passed
-  on a command line and stored in `trustant.json`, so shell-significant
-  characters would only create quoting hazards.
-- create the user with
+Create the user with
 
 `ops admin adduser <name> <name>@n7s.co <local-password> --all`
 
-Return error if fails, otherwise return a warning that a user with this name
-already existed and its existing local password was reused.
+Return an error if it fails. If a later step fails (clone, branch, import),
+delete the user again with `ops admin deleteuser <name>`.
 
 ## Store the starter templates
 
