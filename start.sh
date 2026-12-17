@@ -123,7 +123,7 @@ case "${1:-}" in
     "$TRUMCP" --clean || warn "trumcp --clean reported errors"
     rm -f "$TRUMCP"
     ok "MCP server removed from Claude Code, Claude Desktop and Codex, and $TRUMCP deleted"
-    echo "  restart the agents to drop it; ./start.sh registers it again"
+    echo "  restart the agents to drop it; ./start.sh -m registers it again (./start.sh: while it runs)"
     exit 0 ;;
   *) usage >&2; fail "unknown option: $1" ;;
 esac

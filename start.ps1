@@ -286,7 +286,7 @@ if ($Clean) {
             Write-Warn "could not delete or rename ${bin} (in use by $($users -join ', ')): $($_.Exception.Message)"
         }
     }
-    Write-Host '  restart the agents to drop it; .\start.ps1 registers it again'
+    Write-Host '  restart the agents to drop it; .\start.ps1 -m registers it again (.\start.ps1: while it runs)'
     Restore-Console
     exit 0
 }

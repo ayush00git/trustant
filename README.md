@@ -67,7 +67,7 @@ cd trustant
 - `./start.sh -v` opens VS Code on the folder in the VM, without registering the MCP server
 - `./start.sh -s` stops the VM
 - `./start.sh -k` destroys the VM
-- `./start.sh -c` removes the MCP server from Claude Code, Claude Desktop and Codex (each start registers it again)
+- `./start.sh -c` removes the MCP server from Claude Code, Claude Desktop and Codex (`./start.sh -m` registers it again until `-c`, a plain start only while it runs)
 - `./start.sh -h` lists all the options
 - `./util/ssh.sh ./run.sh` restarts just the dev loop in a running VM
 
@@ -113,7 +113,7 @@ There is no VM: `./start.sh` prepares this host, runs `./setup.sh` to install th
 
 Every start builds the `trumcp` MCP server for Claude Code, Claude Desktop and Codex, if they are installed. Once the dev server is up, start checks that the MCP server works on a ready app (the last one used, or `mcpapp`), registers it in those agents, and removes it again when you stop with **^C**. With `-n` or `-v` it is registered at once and kept. `trumcp` is compiled inside the VM (WSL on Windows), so your machine does not need Go. It is installed as `~/.local/bin/trumcp` (`%USERPROFILE%\.local\bin\trumcp.exe` on Windows) and talks to the dev server on port 8910.
 
-Start prints which agents got it: **restart them** to see the `trustant` MCP server, then ask to `list trustant apps`. `./start.sh -c` (`.\start.ps1 -c`) removes it from all of them and deletes `trumcp`; the next start registers it again.
+Start prints which agents got it: **restart them** to see the `trustant` MCP server, then ask to `list trustant apps`. `./start.sh -c` (`.\start.ps1 -c`) removes it from all of them and deletes `trumcp`; `-m` registers it again until `-c`, a plain start only while it runs.
 
 ## Update sources
 
