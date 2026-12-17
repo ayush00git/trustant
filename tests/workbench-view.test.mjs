@@ -226,3 +226,24 @@ test('a late probe answer changes nothing once the view went flat', async () => 
   assert.equal(v.frames().length, 0);
   assert.equal(v.calls.length, 1);
 });
+
+test('a tab that never starts after a good probe sends the view flat, with the reason', async () => {
+  const v = await load({ toolInfo: { tool: { name: 'db_redis' } } });
+  assert.equal(v.frames().length, 1);
+  const n = v.timers.length;
+  v.timers[n - 1](); // the tab watchdog: no ui/initialize from the tab
+  await v.settle();
+  assert.deepEqual(v.written, ['<p>redis</p>']);
+  assert.match(v.window.TRUSTANT_VIEW_MODE, /flat mode \(the redis tab did not start/);
+  assert.match(v.document.body.children[0].title, /flat mode/);
+});
+
+test('a tab that starts keeps the nested mode', async () => {
+  const v = await load({ toolInfo: { tool: { name: 'db_redis' } } });
+  const f = v.frames()[0];
+  v.fromFrame(f, { jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: {} });
+  v.timers[v.timers.length - 1]();
+  await v.settle();
+  assert.deepEqual(v.written, []);
+  assert.match(v.window.TRUSTANT_VIEW_MODE, /nested mode \(the probe iframe answered\)/);
+});

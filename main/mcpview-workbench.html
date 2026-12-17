@@ -181,6 +181,11 @@
     TV.call("view_page", { id: id }).then(function (r) {
       var html = ((r && r.content) || []).filter(function (c) { return c.type === "text"; }).map(function (c) { return c.text; }).join("");
       f.srcdoc = html || loadingPage("Empty page");
+      // The probe passed, but a real page must also complete its handshake:
+      // if it never does, nested frames do not work here after all.
+      if (html) setTimeout(function () {
+        if (frames[id] === f && !f.trustantUp && nested) goFlat("the " + id + " tab did not start within " + (TAB_MS / 1000) + " s");
+      }, TAB_MS);
     }, function (e) {
       if (e && e.unsupportedHost) { TV.notice(); return; }
       f.srcdoc = loadingPage((e && e.message) || "Loading failed");
@@ -312,20 +317,44 @@
   // ---------------------------------------------------------------- nested iframes?
   // Some hosts may block an iframe inside the view (CSP frame-src, sandbox).
   // A tiny srcdoc probe must post back within PROBE_MS, or the view goes flat.
-  var PROBE_MS = 2000, nested = null, waiting = null;
+  var PROBE_MS = 2000, TAB_MS = 8000, nested = null, waiting = null, why = "";
   var probe = document.createElement("iframe");
   probe.setAttribute("sandbox", "allow-scripts");
   probe.setAttribute("aria-hidden", "true");
   probe.style.cssText = "position:absolute;width:0;height:0;border:0;visibility:hidden";
   probe.srcdoc = '<script>parent.postMessage({ trustantProbe: 1 }, "*")<\/script>';
   document.body.appendChild(probe);
-  function probed(ok) {
+  function probed(ok, reason) {
     if (nested !== null) return;
     nested = ok;
+    why = reason;
     probe.remove();
+    diagnose();
     if (waiting) { var id = waiting; waiting = null; open(id); }
   }
-  setTimeout(function () { probed(false); }, PROBE_MS);
+  setTimeout(function () { probed(false, "no answer from the probe iframe within " + (PROBE_MS / 1000) + " s"); }, PROBE_MS);
+
+  // goFlat: nested frames passed the probe but a tab never came up.
+  function goFlat(reason) {
+    nested = false;
+    why = reason;
+    diagnose();
+    flat(state.active || state.docked || "app");
+  }
+
+  // diagnose reports the mode, why, and the frame policy the host says it
+  // applied (hostCapabilities.sandbox.csp): console, and the strip's tooltip.
+  function diagnose() {
+    TV.ready.then(function () {
+      var sb = (hostInit && hostInit.hostCapabilities && hostInit.hostCapabilities.sandbox) || {};
+      var info = "Trustant view: " + (nested ? "nested" : "flat") + " mode (" + why + ")" +
+        "; host " + (((hostInit && hostInit.hostInfo) || {}).name || "?") +
+        "; sandbox.csp " + JSON.stringify(sb.csp || null);
+      window.TRUSTANT_VIEW_MODE = info;
+      if (window.console) console.info(info);
+      if (nested) strip.title = info;
+    }, function () {});
+  }
 
   // flat shows one tab by writing its page over this document. The page's
   // bridge reuses the host handshake (TV_PRESET) and talks to the host
@@ -364,6 +393,7 @@
     var dark = currentTheme() === "dark";
     var nav = document.createElement("nav");
     nav.id = "trustantFlatBar";
+    nav.title = window.TRUSTANT_VIEW_MODE || "Trustant view: flat mode";
     nav.style.cssText = "position:sticky;top:0;z-index:2147483647;display:flex;gap:0;overflow-x:auto;padding:0 8px;" +
       "font:12px system-ui,-apple-system,sans-serif;background:" + (dark ? "#1c1c1c" : "#fff") +
       ";border-bottom:1px solid " + (dark ? "#363636" : "#e5e5e5");
@@ -391,7 +421,7 @@
   function broadcast(m) { Object.keys(frames).forEach(function (id) { post(frames[id], m); }); }
 
   window.addEventListener("message", function (ev) {
-    if (ev.source === probe.contentWindow && ev.data && ev.data.trustantProbe) { probed(true); return; }
+    if (ev.source === probe.contentWindow && ev.data && ev.data.trustantProbe) { probed(true, "the probe iframe answered"); return; }
     var f = frameOf(ev.source);
     if (!f) return; // the host's messages are the bridge's
     var m = ev.data;
@@ -400,6 +430,7 @@
     var reply = function (result) { post(f, { jsonrpc: "2.0", id: m.id, result: result }); };
     var fail = function (e) { post(f, { jsonrpc: "2.0", id: m.id, error: { code: (e && e.code) || -32603, message: (e && e.message) || String(e) } }); };
     if (m.method === "ui/initialize") {
+      f.trustantUp = true;
       TV.ready.then(function () {
         var ctx = {};
         var hc = (hostInit && hostInit.hostContext) || {};

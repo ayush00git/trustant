@@ -56,4 +56,5 @@ Update `spec/22-mcpserver.md` (§ views), `spec/23-browsers.md`, AGENTS.md MCP s
 - Docking: drag a tab to the right or bottom third; the dock header swaps (⇄), flips side (⟲) or undocks (✕). Iframes are positioned over the panes, never moved, so they never reload.
 - Removed resources: `ui://trustant/app.html`, `publish.html`, `postgres|redis|milvus|web|data.html`. The bundle watcher subscribes/notifies on the workbench URI.
 - Fallback built (flat mode): a hidden `srcdoc` probe must post back within 2 s, else each tab's page is written over the shell document with a tab bar on top, reusing the shell's handshake (`TV_PRESET`); the APP shim is stopped when its tab is left, the shell bridge re-attached (`TV.attach`). See spec/22-mcpserver.md §6a.
+- A nested tab that sends no `ui/initialize` within 8 s also sends the view flat. The mode, its reason and the host's `sandbox.csp` are logged (`console.info`, `window.TRUSTANT_VIEW_MODE`, tab-strip tooltip).
 - Still to do: check on a live Claude Desktop / claude.ai host which mode the view ends up in.
