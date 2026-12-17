@@ -752,7 +752,7 @@ function Register-Mcp {
         if ($LASTEXITCODE -eq 0) { $done += $names[$i] } else { Write-Warn "$($names[$i]): MCP server registration failed" }
     }
     if ($done.Count -gt 0) {
-        Write-Ok "MCP server `"trustant`" registered in: $($done -join ', ')"
+        Write-Ok "MCP server `"trustant-desktop`" registered in: $($done -join ', ')"
         Write-Host "  restart $($done -join ' / ') to see it, then start by asking to list the MCP apps"
         Write-Host '  (to remove it: .\start.ps1 -c)'
     }

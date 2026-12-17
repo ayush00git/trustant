@@ -527,14 +527,14 @@ func TestRegister(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if l := read(home + "/claude.log"); !strings.Contains(l, "mcp add --scope user trustant -- /opt/tru mcp --port 8910") {
+	if l := read(home + "/claude.log"); !strings.Contains(l, "mcp add --scope user trustant-desktop -- /opt/tru mcp --port 8910") || !strings.Contains(l, "mcp remove --scope user trustant\n") {
 		t.Error(l)
 	}
-	if d := read(dp); !strings.Contains(d, `"/opt/tru mcp"`) || !strings.Contains(d, "8910") || !strings.Contains(d, `"other"`) || !strings.Contains(d, `"keep"`) || strings.Contains(d, "npx") {
+	if d := read(dp); !strings.Contains(d, `"/opt/tru mcp"`) || !strings.Contains(d, "8910") || !strings.Contains(d, `"other"`) || !strings.Contains(d, `"keep"`) || strings.Contains(d, "npx") || !strings.Contains(d, `"trustant-desktop"`) {
 		t.Error(d)
 	}
 	c := read(cp)
-	if strings.Count(c, "[mcp_servers.trustant]") != 1 || strings.Contains(c, "8912") || !strings.Contains(c, "[mcp_servers.other]") || !strings.Contains(c, `args = ["--port","8910"]`) {
+	if strings.Count(c, "[mcp_servers.trustant-desktop]") != 1 || strings.Contains(c, "[mcp_servers.trustant]") || strings.Contains(c, "8912") || !strings.Contains(c, "[mcp_servers.other]") || !strings.Contains(c, `args = ["--port","8910"]`) {
 		t.Error(c)
 	}
 	registerAs(options{code: true, port: 80}, "/opt/x")

@@ -31,8 +31,12 @@ import (
 	"syscall"
 )
 
+// legacyNames are the names trumcp registered under before: registering and
+// --clean remove them too, so an agent never lists the server twice.
+var legacyNames = []string{"trustant"}
+
 const (
-	serverName  = "trustant"
+	serverName  = "trustant-desktop"
 	defaultPort = 80
 )
 

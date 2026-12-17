@@ -91,6 +91,9 @@ func registerAs(o options, exe string) error {
 }
 
 func claudeCode(clean bool, exe string, args []string) error {
+	for _, name := range legacyNames {
+		exec.Command("claude", "mcp", "remove", "--scope", "user", name).Run()
+	}
 	out, err := exec.Command("claude", "mcp", "remove", "--scope", "user", serverName).CombinedOutput()
 	if clean {
 		if err != nil {
@@ -132,8 +135,15 @@ func desktop(clean bool, exe string, args []string) error {
 	if cfg == nil || servers == nil {
 		return fmt.Errorf("Claude Desktop: unexpected null in %s, left untouched", path)
 	}
+	legacy := false
+	for _, name := range legacyNames {
+		if _, ok := servers[name]; ok {
+			delete(servers, name)
+			legacy = true
+		}
+	}
 	if clean {
-		if _, ok := servers[serverName]; !ok {
+		if _, ok := servers[serverName]; !ok && !legacy {
 			return nil
 		}
 		delete(servers, serverName)
@@ -204,7 +214,8 @@ func codexBlock(exe string, args []string) string {
 	return fmt.Sprintf("%s\n[mcp_servers.%s]\ncommand = %s\nargs = %s\n%s\n", codexBegin, serverName, command, list, codexEnd)
 }
 
-// codexStrip drops the managed block and any other [mcp_servers.trustant] table.
+// codexStrip drops the managed block and any other [mcp_servers.<serverName>]
+// table, legacy names included.
 func codexStrip(text string) string {
 	lines := strings.Split(text, "\n")
 	hasEnd := func(from int) bool {
@@ -230,8 +241,11 @@ func codexStrip(text string) string {
 			continue
 		}
 		if strings.HasPrefix(s, "[") {
-			prefix := "[mcp_servers." + serverName
-			table = strings.HasPrefix(s, prefix+"]") || strings.HasPrefix(s, prefix+".")
+			table = false
+			for _, name := range append([]string{serverName}, legacyNames...) {
+				prefix := "[mcp_servers." + name
+				table = table || strings.HasPrefix(s, prefix+"]") || strings.HasPrefix(s, prefix+".")
+			}
 		}
 		if table {
 			changed = true
