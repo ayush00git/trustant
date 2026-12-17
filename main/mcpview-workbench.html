@@ -10,7 +10,9 @@
      plays the MCP Apps host for it and relays its ui/* requests to the real
      host. Tabs can be docked in a second pane (drag a tab to the right or
      bottom of the view). Iframes are never moved in the DOM (that reloads
-     them): they are positioned over the panes. -->
+     them): they are positioned over the panes. A host that blocks nested
+     iframes gets the flat mode: one tab at a time, written over this
+     document, with a small tab bar on top. -->
 <style>
   :root { --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --accent:#0284c7; --accent-ink:#0369a1; --soft:#f9fafb; --bg:#fff; --err:#b91c1c; --drop:rgba(2,132,199,.14); }
   html[data-theme="light"] { color-scheme:light; --bg:#fff; --fg:#191919; --muted:#555555; --line:#e5e5e5; --soft:#f5f5f5; --accent:#0284c7; --accent-ink:#0369a1; --err:#d32f2f; }
@@ -78,6 +80,8 @@
     { id: "code", title: "Code", tool: "app_code" }
   ];
   var HEAD = 28, SPLIT = 4;
+  // This page's own bridge: in flat mode it outlives the pages written over it.
+  var shellTV = TV;
   var $ = function (id) { return document.getElementById(id); };
   var stage = $("stage"), strip = $("strip"), msg = $("msg"), divider = $("divider"), dockHead = $("dockHead"),
       overlay = $("overlay"), zone = $("zone");
@@ -127,6 +131,8 @@
   function open(id) {
     if (!tab(id)) return;
     state.chosen = true;
+    if (nested === false) { flat(id); return; }
+    if (nested === null) { waiting = id; return; } // the probe has not answered yet
     if (state.docked === id) state.docked = null;
     state.active = id;
     remember(id);
@@ -303,6 +309,79 @@
   overlay.addEventListener("pointerup", endResize);
   overlay.addEventListener("pointerleave", endResize);
 
+  // ---------------------------------------------------------------- nested iframes?
+  // Some hosts may block an iframe inside the view (CSP frame-src, sandbox).
+  // A tiny srcdoc probe must post back within PROBE_MS, or the view goes flat.
+  var PROBE_MS = 2000, nested = null, waiting = null;
+  var probe = document.createElement("iframe");
+  probe.setAttribute("sandbox", "allow-scripts");
+  probe.setAttribute("aria-hidden", "true");
+  probe.style.cssText = "position:absolute;width:0;height:0;border:0;visibility:hidden";
+  probe.srcdoc = '<script>parent.postMessage({ trustantProbe: 1 }, "*")<\/script>';
+  document.body.appendChild(probe);
+  function probed(ok) {
+    if (nested !== null) return;
+    nested = ok;
+    probe.remove();
+    if (waiting) { var id = waiting; waiting = null; open(id); }
+  }
+  setTimeout(function () { probed(false); }, PROBE_MS);
+
+  // flat shows one tab by writing its page over this document. The page's
+  // bridge reuses the host handshake (TV_PRESET) and talks to the host
+  // directly; a bar on top switches tab by writing the next page. No state is
+  // kept across tabs and there is no docking.
+  function flat(id) {
+    var t = tab(id);
+    var show = function (html) {
+      // The host's handshake, as the shell answers its nested tabs.
+      var init = {};
+      for (var k in (hostInit || {})) init[k] = hostInit[k];
+      var ctx = {}, hc = (hostInit && hostInit.hostContext) || {};
+      for (var c in hc) if (c !== "toolInfo") ctx[c] = hc[c];
+      ctx.theme = currentTheme();
+      init.hostContext = ctx;
+      var app = window.__trustant;
+      if (app && app.stop) app.stop();
+      window.__trustant = undefined;   // the APP shim starts afresh
+      window.TV_PRESET = { init: init };
+      window.TV_AFTER_WRITE = function () { flatBar(id); };
+      document.open();
+      document.write(html);
+      document.close();
+      flatBar(id);
+    };
+    shellTV.attach();                  // the last page written erased its listener
+    shellTV.call("view_page", { id: id }).then(function (r) {
+      var html = ((r && r.content) || []).filter(function (x) { return x.type === "text"; }).map(function (x) { return x.text; }).join("");
+      show(html || loadingPage("Empty page"));
+    }, function (e) {
+      if (e && e.unsupportedHost) { show(loadingPage(e.message)); return; }
+      show(loadingPage(t.title + ": " + ((e && e.message) || "loading failed")));
+    });
+  }
+  function flatBar(id) {
+    var dark = currentTheme() === "dark";
+    var nav = document.createElement("nav");
+    nav.id = "trustantFlatBar";
+    nav.style.cssText = "position:sticky;top:0;z-index:2147483647;display:flex;gap:0;overflow-x:auto;padding:0 8px;" +
+      "font:12px system-ui,-apple-system,sans-serif;background:" + (dark ? "#1c1c1c" : "#fff") +
+      ";border-bottom:1px solid " + (dark ? "#363636" : "#e5e5e5");
+    TABS.forEach(function (t) {
+      var b = document.createElement("button");
+      b.textContent = t.title;
+      b.dataset.tab = t.id;
+      var on = t.id === id;
+      b.style.cssText = "font:inherit;letter-spacing:.06em;text-transform:uppercase;background:none;border:0;cursor:pointer;" +
+        "white-space:nowrap;padding:9px 12px 7px;border-bottom:2px solid " + (on ? (dark ? "#38bdf8" : "#0284c7") : "transparent") +
+        ";color:" + (on ? (dark ? "#38bdf8" : "#0369a1") : (dark ? "#b3b3b3" : "#555"));
+      b.onclick = function () { if (t.id !== id) { b.textContent = t.title + "…"; flat(t.id); } };
+      nav.appendChild(b);
+    });
+    var body = document.body;
+    if (body) body.insertBefore(nav, body.firstChild);
+  }
+
   // ---------------------------------------------------------------- host for the tabs
   function frameOf(src) {
     for (var id in frames) if (frames[id].contentWindow === src) return frames[id];
@@ -312,6 +391,7 @@
   function broadcast(m) { Object.keys(frames).forEach(function (id) { post(frames[id], m); }); }
 
   window.addEventListener("message", function (ev) {
+    if (ev.source === probe.contentWindow && ev.data && ev.data.trustantProbe) { probed(true); return; }
     var f = frameOf(ev.source);
     if (!f) return; // the host's messages are the bridge's
     var m = ev.data;

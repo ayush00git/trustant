@@ -55,4 +55,5 @@ Update `spec/22-mcpserver.md` (§ views), `spec/23-browsers.md`, AGENTS.md MCP s
 - The tab comes from `hostContext.toolInfo.tool.name` in the handshake, then the first `ui/notifications/tool-result` (`structuredContent.view` / `_meta["trustant/view"]`); APP after 4 s without either.
 - Docking: drag a tab to the right or bottom third; the dock header swaps (⇄), flips side (⟲) or undocks (✕). Iframes are positioned over the panes, never moved, so they never reload.
 - Removed resources: `ui://trustant/app.html`, `publish.html`, `postgres|redis|milvus|web|data.html`. The bundle watcher subscribes/notifies on the workbench URI.
-- Not done: the nested-iframe check in Claude Desktop / claude.ai (needs a live host); the fallback was not built.
+- Fallback built (flat mode): a hidden `srcdoc` probe must post back within 2 s, else each tab's page is written over the shell document with a tab bar on top, reusing the shell's handshake (`TV_PRESET`); the APP shim is stopped when its tab is left, the shell bridge re-attached (`TV.attach`). See spec/22-mcpserver.md §6a.
+- Still to do: check on a live Claude Desktop / claude.ai host which mode the view ends up in.

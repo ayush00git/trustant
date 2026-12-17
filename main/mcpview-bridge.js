@@ -6,7 +6,9 @@
 // traffic to the host: rpc keeps the host's error code, on hears notifications.
 (function () {
   var PROTOCOL = "2026-01-26";
-  var seq = 0, pending = {}, listeners = {};
+  // Ids unique per bridge: in the workbench view's flat mode the shell's bridge
+  // and a tab page's bridge listen on the same window.
+  var seq = 0, pending = {}, listeners = {}, tag = Math.random().toString(36).slice(2, 8);
   var embedded = window.parent && window.parent !== window;
 
   // Some hosts mount the view but refuse its tools/call: the Claude Desktop
@@ -27,7 +29,7 @@
   function request(method, params, raw) {
     if (!embedded) return Promise.reject(new Error("open this page through the Trustant MCP server"));
     return new Promise(function (resolve, reject) {
-      var id = "trustant-view-" + (++seq);
+      var id = "trustant-view-" + tag + "-" + (++seq);
       pending[id] = { resolve: resolve, reject: reject, method: method, raw: raw };
       send({ jsonrpc: "2.0", id: id, method: method, params: params || {} });
     });
@@ -43,7 +45,7 @@
   }
   try { applyHostContext({ theme: new URLSearchParams(location.search).get("theme") }); } catch (e) { /* no URL API */ }
 
-  window.addEventListener("message", function (ev) {
+  function onMessage(ev) {
     if (ev.source !== window.parent) return;
     var m = ev.data;
     if (!m || m.jsonrpc !== "2.0") return;
@@ -67,9 +69,23 @@
     if (m.method && m.id !== undefined && m.id !== null) {
       send({ jsonrpc: "2.0", id: m.id, result: {} });
     }
-  });
+  }
+  // attach (re)listens: document.open erases the window's listeners, and the
+  // workbench view's flat mode writes tab pages over the shell's document.
+  function attach() {
+    window.removeEventListener("message", onMessage);
+    window.addEventListener("message", onMessage);
+  }
+  attach();
 
-  var ready = request("ui/initialize", {
+  // TV_PRESET: the workbench view in flat mode (no nested iframes) writes a
+  // tab's page over its own document, after the handshake with the host was
+  // already done: the page reuses that handshake instead of starting another.
+  var preset = window.TV_PRESET;
+  var ready = preset ? Promise.resolve(preset.init).then(function (r) {
+    applyHostContext(r && r.hostContext);
+    return r;
+  }) : request("ui/initialize", {
     protocolVersion: PROTOCOL,
     appInfo: { name: "trustant-view", version: "1" },
     appCapabilities: { availableDisplayModes: window.TV_MODES || ["inline"] }
@@ -124,7 +140,9 @@
   }
 
   var lastW = 0, lastH = 0;
-  setInterval(function () {
+  // One size reporter per window, even when a page is written over another.
+  if (window.__tvSizeTimer) clearInterval(window.__tvSizeTimer);
+  window.__tvSizeTimer = setInterval(function () {
     var el = document.documentElement;
     if (!el || !embedded) return;
     var w = el.scrollWidth, h = el.scrollHeight;
@@ -141,5 +159,5 @@
   }
   function on(method, fn) { (listeners[method] = listeners[method] || []).push(fn); }
 
-  var TV = window.TV = { ready: ready, call: call, data: data, say: say, open: open, unsupported: false, notice: notice, rpc: rpc, on: on };
+  var TV = window.TV = { ready: ready, call: call, data: data, say: say, open: open, unsupported: false, notice: notice, rpc: rpc, on: on, attach: attach };
 })();

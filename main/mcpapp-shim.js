@@ -128,12 +128,16 @@
     }
   }
 
-  T.ready = request("ui/initialize", {
+  // TV_PRESET: written over the workbench view in flat mode, after its
+  // handshake with the host: reuse it (mcpview-bridge.js does the same).
+  T.ready = (window.TV_PRESET ? Promise.resolve(window.TV_PRESET.init) : request("ui/initialize", {
     protocolVersion: PROTOCOL,
     appInfo: { name: "trustant-app", version: VERSION || "0" },
     appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] }
   }).then(function (r) {
     notify("ui/notifications/initialized", {});
+    return r;
+  })).then(function (r) {
     T.host = r;
     return r;
   });
@@ -266,6 +270,8 @@
         document.open();
         document.write(html);
         document.close();
+        // The workbench view's flat mode puts its tab bar back.
+        if (window.TV_AFTER_WRITE) window.TV_AFTER_WRITE();
       }).catch(function () {
         banner("The app changed: ask the agent to run app_show.");
       });
@@ -279,6 +285,13 @@
     window.addEventListener("message", onMessage);
     timers.forEach(clearInterval);
     timers = [setInterval(checkSize, 500), setInterval(poll, 2000)];
+  };
+  // stop: the workbench view's flat mode leaves the APP tab; no more polls
+  // (a live reload would write the app over the next tab).
+  T.stop = function () {
+    window.removeEventListener("message", onMessage);
+    timers.forEach(clearInterval);
+    timers = [];
   };
   T.attach();
 })();

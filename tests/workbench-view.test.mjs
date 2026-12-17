@@ -17,7 +17,8 @@
 
 // The MCP workbench view (spec/22-mcpserver.md §6a, issue #322): it opens on
 // the tab the tool names, loads each tab with view_page, relays the tabs'
-// ui/* requests to the host, and docks a tab dragged to the right edge.
+// ui/* requests to the host, docks a tab dragged to the right edge, and goes
+// flat (one tab written over the view) when nested iframes are blocked.
 // Run: node --test tests/workbench-view.test.mjs
 
 import test from 'node:test';
@@ -57,17 +58,23 @@ class El {
   get clientHeight() { return 600; }
 }
 
-async function load({ toolInfo, theme = 'dark' } = {}) {
+async function load({ toolInfo, theme = 'dark', nested = true } = {}) {
   const ids = {};
   const byId = (id) => (ids[id] ||= new El(id));
   const created = [];
+  const written = [];
   const document = {
     getElementById: byId,
     createElement: (t) => { const e = new El(t); created.push(e); return e; },
     documentElement: { getAttribute: () => theme },
+    body: new El('body'),
+    open() { this.body = new El('body'); },
+    write(h) { written.push(h); },
+    close() {},
   };
   const winListeners = {};
   const window = { addEventListener: (n, f) => ((winListeners[n] ||= []).push(f)) };
+  let attached = 0;
   const listeners = {}; const calls = []; const rpcs = [];
   let rpcAnswer = async () => ({ ok: true });
   const TV = {
@@ -76,18 +83,23 @@ async function load({ toolInfo, theme = 'dark' } = {}) {
     rpc: (method, params) => { rpcs.push([method, params]); return rpcAnswer(method, params); },
     on: (m, f) => ((listeners[m] ||= []).push(f)),
     notice() {},
+    attach() { attached++; },
   };
   const timers = [];
   vm.runInNewContext(script, { document, window, TV, setTimeout: (f) => timers.push(f), ResizeObserver: undefined });
   const settle = () => new Promise((r) => setTimeout(r, 5));
+  const fromFrame = (f, msg) => (winListeners.message || []).forEach((h) => h({ source: f.contentWindow, data: msg }));
+  const probe = created.find((e) => e.tag === 'iframe');
+  if (nested) fromFrame(probe, { trustantProbe: 1 });
   await settle();
   const frames = () => ids.stage.children.filter((c) => c.tag === 'iframe');
   const button = (id) => created.find((e) => e.tag === 'button' && e.dataset.tab === id);
   return {
-    ids, calls, rpcs, frames, button, timers, settle,
+    ids, calls, rpcs, frames, button, timers, settle, probe, document, window, written, created,
+    attached: () => attached,
     setRpc: (f) => { rpcAnswer = f; },
     notify: (m, p) => (listeners[m] || []).forEach((f) => f(p)),
-    fromFrame: (f, msg) => (winListeners.message || []).forEach((h) => h({ source: f.contentWindow, data: msg })),
+    fromFrame,
   };
 }
 
@@ -171,4 +183,46 @@ test('dragging a tab to the right edge docks it next to the main tab', async () 
   v.ids.dockClose.onclick();
   assert.ok(codeFrame.classList.contains('off'));
   assert.equal(v.frames().length, 2);
+});
+
+test('a host without nested iframes gets the flat mode: one tab written over the view', async () => {
+  const v = await load({ toolInfo: { tool: { name: 'app_publish' } }, nested: false });
+  assert.match(v.probe.srcdoc, /trustantProbe/);
+  assert.equal(v.probe.attrs.sandbox, 'allow-scripts');
+  assert.deepEqual(plain(v.calls), [], 'nothing loads before the probe answers');
+
+  v.timers[0](); // the probe times out
+  await v.settle();
+  assert.deepEqual(plain(v.calls), [['view_page', { id: 'publish' }]]);
+  assert.equal(v.frames().length, 0, 'no nested iframe');
+  assert.deepEqual(v.written, ['<p>publish</p>']);
+  assert.ok(v.attached() >= 1, 'the shell bridge listens again before calling');
+  const init = plain(v.window.TV_PRESET.init);
+  assert.equal(init.hostContext.theme, 'dark');
+  assert.equal(init.hostContext.toolInfo, undefined, 'the page is not the tool');
+  assert.ok(init.hostCapabilities.serverTools);
+
+  // The tab bar on top of the written page switches tab by writing the next one.
+  const bar = v.document.body.children[0];
+  assert.equal(bar.id, 'trustantFlatBar');
+  assert.equal(bar.children.length, 8);
+  let stopped = false;
+  v.window.__trustant = { stop() { stopped = true; } };
+  bar.children.find((b) => b.dataset.tab === 'code').onclick();
+  await v.settle();
+  assert.deepEqual(plain(v.calls.at(-1)), ['view_page', { id: 'code' }]);
+  assert.equal(v.written.at(-1), '<p>code</p>');
+  assert.ok(stopped, 'the APP shim stops polling when its tab is left');
+  assert.equal(v.window.__trustant, undefined);
+  assert.equal(v.document.body.children[0].id, 'trustantFlatBar');
+});
+
+test('a late probe answer changes nothing once the view went flat', async () => {
+  const v = await load({ toolInfo: { tool: { name: 'db_postgres' } }, nested: false });
+  v.timers[0]();
+  await v.settle();
+  v.fromFrame(v.probe, { trustantProbe: 1 });
+  await v.settle();
+  assert.equal(v.frames().length, 0);
+  assert.equal(v.calls.length, 1);
 });
