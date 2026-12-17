@@ -560,6 +560,13 @@ ensure_ollama() {
     echo "--- Ensuring CPU ollama in the VM (localhost:11434) ---"
   fi
 
+  # Check before ensure_ollama_tarball, so an installed ollama costs no ~1.5GB download (issue #302).
+  if run_privileged OLLAMA_VERSION="${OLLAMA_VERSION:-}" <<'GUEST'
+have="$(command -v ollama >/dev/null 2>&1 && ollama --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
+[ -n "$have" ] && [ -f /etc/systemd/system/ollama.service ] && { [ -z "$OLLAMA_VERSION" ] || [ "$have" = "$OLLAMA_VERSION" ]; } && echo "ollama already installed (${have})"
+GUEST
+  then return 0; fi
+
   ensure_ollama_tarball
 
   # The guest sees the worktree at the same path it has on the host, so the
