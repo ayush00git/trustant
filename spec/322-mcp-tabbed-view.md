@@ -6,7 +6,7 @@ Over MCP each view is a separate MCP App resource: `app_show` → `ui://trustant
 ## Goal
 One MCP App view, the **workbench view** `ui://trustant/workbench.html`, with tabs:
 
-**APP · PUBLISH · SQL · CACHE · VECTORDB · WEB · DATA · CODE**
+**APP · PUBLISH · SQL · CACHE · VECTORDB · WEB · DATA · API · CODE**
 
 Every view tool opens it with its own tab selected:
 
@@ -16,6 +16,7 @@ Every view tool opens it with its own tab selected:
 | `app_publish` | PUBLISH |
 | `db_postgres` / `db_redis` / `db_milvus` | SQL / CACHE / VECTORDB (PostgreSQL / Redis / Milvus) |
 | `bucket_web` / `bucket_data` | WEB / DATA |
+| `app_api` (new) | API: the functions (`action_list`), each called through `app_fetch` with key/value parameters — GET query string or POST JSON (values typed when they parse as JSON); request preview and response (status, type, time, body) |
 | `app_code` (new) | CODE |
 
 The separate publish view goes away (`ui://trustant/publish.html` is no longer registered); publishing happens in the PUBLISH tab. The apps view (`apps_list`) stays separate.
@@ -23,7 +24,7 @@ The separate publish view goes away (`ui://trustant/publish.html` is no longer r
 ## Design
 1. **Shell page** `main/mcpview-workbench.html` (+ bridge inlined, like the other views):
    - Tab strip (same look as the workbench Chat panel tabs: uppercase, azure underline on the active one).
-   - Tab icons, drawn large over each title (strip and flat bar): App a window, Publish an upload arrow, SQL (PostgreSQL) a database, Cache (Redis) a lightning bolt, VectorDB (Milvus) AI sparkles, Web a globe, Data a bucket marked S3, Code `</>`.
+   - Tab icons, drawn large over each title (strip and flat bar): App a window, Publish an upload arrow, SQL (PostgreSQL) a database, Cache (Redis) a lightning bolt, VectorDB (Milvus) AI sparkles, Web a globe, Data a bucket marked S3, API two opposite arrows, Code `</>`.
    **Reload.** A Reload button (↻ over "Reload") at the right of the tab strip, and at the right of the flat bar, loads the shown tab again: its frame is dropped and `view_page` called anew (flat mode: the page is written again), so a rebuilt app or a changed page shows without reopening the view.
    - Each tab is a child `<iframe sandbox="allow-scripts allow-forms allow-popups allow-downloads" srcdoc=…>`, created lazily on first open and kept alive (switching tabs keeps state: SQL typed, scroll, app route).
    - **Dockable**: a tab can be dragged onto the right or bottom half of the view to dock it in a second pane (split, draggable divider); dragging it back onto the strip, or its ⨯ in the pane header, undocks it. Layout kept in memory for the life of the view (the sandbox has no storage).
@@ -36,7 +37,7 @@ The separate publish view goes away (`ui://trustant/publish.html` is no longer r
    - CODE: new `mcpview-code.html` — file tree + viewer/editor of the current app over the existing `files_list`/`files_read`/`files_write`/`files_delete` tools (write deploys as today; read-only files shown read-only).
    - Pages come from a new app-only tool `view_page {id}` returning the rendered HTML (bridge inlined), so the shell resource stays small and each page loads only when its tab is first opened.
 4. **Go side**:
-   - `mcpview.go`: register `ui://trustant/workbench.html`, `view_page`, `app_code`; `viewMeta(mcpWorkbenchURI)` on `app_show`, `app_publish`, the five browser tools and `app_code`.
+   - `mcpview.go`: register `ui://trustant/workbench.html`, `view_page`, `app_api`, `app_code`; `viewMeta(mcpWorkbenchURI)` on `app_show`, `app_publish`, the five browser tools, `app_api` and `app_code`.
    - Remove the `publish.html` and the per-browser `ui://trustant/<id>.html` resources and `ui://trustant/app.html`; keep the tools' text results (so agents without MCP Apps still work). Resource subscribe/watch keyed on the workbench URI.
    - CSP of the shell: `mcpAppMeta()` (data:, blob:) — the children are `srcdoc`, no network origin.
 5. **Workbench (`app.html`)**: unchanged.
@@ -53,7 +54,7 @@ The separate publish view goes away (`ui://trustant/publish.html` is no longer r
 Update `spec/22-mcpserver.md` (§ views), `spec/23-browsers.md`, AGENTS.md MCP section, the server instructions text (db_*/app_publish/app_show now open tabs of one view).
 
 ## As implemented
-- New: `main/mcpview.go`, `main/mcpview-workbench.html` (shell), `main/mcpview-code.html` (CODE tab), `main/mcpview_test.go`, `tests/workbench-view.test.mjs`.
+- New: `main/mcpview.go`, `main/mcpview-workbench.html` (shell), `main/mcpview-code.html` (CODE tab), `main/mcpview-api.html` (API tab), `main/mcpview_test.go`, `tests/workbench-view.test.mjs`, `tests/api-view.test.mjs`.
 - The tab comes from `hostContext.toolInfo.tool.name` in the handshake, then the first `ui/notifications/tool-result` (`structuredContent.view` / `_meta["trustant/view"]`); APP after 4 s without either.
 - Docking: drag a tab to the right or bottom third; the dock header swaps (⇄), flips side (⟲) or undocks (✕). Iframes are positioned over the panes, never moved, so they never reload.
 - Removed resources: `ui://trustant/app.html`, `publish.html`, `postgres|redis|milvus|web|data.html`. The bundle watcher subscribes/notifies on the workbench URI.

@@ -277,7 +277,7 @@ The servers listed in the private launch config (`~/.config/trustant/runtime/<ap
 
 Issue #322. Every view of the current app is a tab of **one** MCP App, `ui://trustant/workbench.html`:
 
-**APP · PUBLISH · SQL · CACHE · VECTORDB · WEB · DATA · CODE**
+**APP · PUBLISH · SQL · CACHE · VECTORDB · WEB · DATA · API · CODE**
 
 | Tool | Tab |
 |---|---|
@@ -285,12 +285,13 @@ Issue #322. Every view of the current app is a tab of **one** MCP App, `ui://tru
 | `app_publish` | PUBLISH (§7a) |
 | `db_postgres`, `db_redis`, `db_milvus` | SQL, CACHE, VECTORDB (§7b): PostgreSQL, Redis, Milvus |
 | `bucket_web`, `bucket_data` | WEB, DATA (§7b) |
+| `app_api` | API: the app's functions (`action_list`); pick one, add key/value parameters (+ Add, ✕ removes) and Call it through `app_fetch` — GET puts them in the query string, POST sends them as a JSON object (a value that parses as JSON is sent typed, any other as a string); the request is previewed and the response shown with status, content type, time and body (pretty-printed when JSON) |
 | `app_code` | CODE: the app's files over `files_list`/`files_read`/`files_write`/`files_delete` (same rules as for the agent: managed files read-only, credentials never read, a write under `packages/` deploys; a new file is written with `deploy:false`) |
 
 There is no other `ui://` resource but the apps view (§3a): `ui://trustant/app.html`, `publish.html` and `<browser>.html` are gone.
 
 - **Which tab.** Every view tool's result carries `view: "<tab>"` in `structuredContent` (an error result gets `{view, error}`) and `_meta["trustant/view"]`. The shell opens the tab named by `hostContext.toolInfo.tool.name` in its `ui/initialize` answer, then by the first `ui/notifications/tool-result`; with neither within 4 s, APP. It loads nothing before it knows.
-- **Tab icons.** Each tab button shows an icon (22 px) over its title, in the strip and in the flat bar: APP a window, PUBLISH an upload arrow, SQL a database, CACHE a lightning bolt, VECTORDB AI sparkles, WEB a globe, DATA a bucket marked S3, CODE `</>`. The icons use `currentColor`, so they follow the active/inactive colour.
+- **Tab icons.** Each tab button shows an icon (22 px) over its title, in the strip and in the flat bar: APP a window, PUBLISH an upload arrow, SQL a database, CACHE a lightning bolt, VECTORDB AI sparkles, WEB a globe, DATA a bucket marked S3, API two opposite arrows, CODE `</>`. The icons use `currentColor`, so they follow the active/inactive colour.
 - **Reload.** A Reload button (↻ over "Reload") at the right of the tab strip, and at the right of the flat bar, loads the shown tab again: its frame is dropped and `view_page` called anew (flat mode: the page is written again), so a rebuilt app or a changed page shows without reopening the view.
 - **Tabs.** A tab is a sandboxed (`allow-scripts allow-forms allow-popups allow-downloads`, never `allow-same-origin`) `srcdoc` iframe holding the page the app-only `view_page {id}` returns (the views of §6, §7a, §7b with the bridge inlined, or the code view). A tab loads on first open and stays alive, so switching keeps its state. Iframes are never moved in the DOM (that reloads them): they are absolutely positioned over the panes.
 - **Docking.** Dragging a tab to the right third or bottom third of the view docks it in a second pane next to the main one (a draggable divider, 15–85%); the dock header swaps it with the main pane (⇄), flips side (⟲) or undocks it (✕). Dropping it in the middle or on the tab strip opens it in the main pane. The layout lives only as long as the view (the sandbox has no storage).

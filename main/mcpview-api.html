@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API</title>
+<!-- Trustant API view (spec/22-mcpserver.md §6a, issue #322): the API tab of
+     the workbench view. Lists the current app's functions (action_list) and
+     calls one through app_fetch (/api/my/<pkg>/<name>): key/value parameters
+     become the query string of a GET or the JSON body of a POST. -->
+<style>
+  :root { --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; --soft:#f9fafb; --err:#b91c1c; --ok:#047857; --bg:#fff; --sel:#f3f3f3; --accent-ink:var(--accent); --on-accent:#fff; }
+  html[data-theme="light"] { color-scheme:light; --bg:#fff; --fg:#191919; --muted:#555555; --line:#e5e5e5; --soft:#f5f5f5; --sel:#ededed; --accent:#0284c7; --accent-ink:#0369a1; --on-accent:#fff; --err:#d32f2f; --ok:#15803d; }
+  html[data-theme="dark"] { color-scheme:dark; --bg:#1c1c1c; --fg:#fff; --muted:#b3b3b3; --line:#363636; --soft:#222222; --sel:#2a2a2a; --accent:#38bdf8; --accent-ink:#38bdf8; --on-accent:#191919; --err:#ff5c5c; --ok:#4ade80; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; }
+  body { font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--fg); background:var(--bg); display:flex; flex-direction:column; min-height:400px; }
+  header { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line); flex-shrink:0; }
+  header h1 { font-size:14px; margin:0; font-weight:600; }
+  .muted { color:var(--muted); }
+  .grow { flex:1; min-width:0; }
+  button, select { font:inherit; border:1px solid var(--line); background:var(--bg); color:inherit; border-radius:6px; padding:4px 10px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); color:var(--accent-ink); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+  button.primary:hover:not(:disabled) { color:var(--on-accent); filter:brightness(1.1); }
+  button.x { border-color:transparent; color:var(--muted); padding:4px 8px; }
+  button:disabled { opacity:.5; cursor:default; }
+  input { font:inherit; border:1px solid var(--line); border-radius:6px; padding:4px 8px; background:var(--bg); color:var(--fg); min-width:0; }
+  input:focus, select:focus { outline:2px solid var(--accent); outline-offset:-1px; }
+  main { flex:1; display:flex; min-height:0; }
+  nav { width:260px; flex-shrink:0; border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+  nav .filter { padding:6px 8px; border-bottom:1px solid var(--line); display:flex; }
+  nav .filter input { flex:1; }
+  #list { flex:1; overflow:auto; padding:4px 0; }
+  .fn { padding:5px 10px; cursor:pointer; }
+  .fn:hover { background:var(--soft); }
+  .fn.on { background:var(--sel); }
+  .fn .n { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .fn.on .n { color:var(--accent-ink); }
+  .fn .d { font-size:11px; color:var(--muted); }
+  .fn .d.warn { color:var(--err); }
+  section { flex:1; min-width:0; display:flex; flex-direction:column; overflow:auto; }
+  .bar { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line); flex-shrink:0; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; }
+  .url { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .block { padding:10px 12px; border-bottom:1px solid var(--line); }
+  .block h2 { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin:0 0 6px; font-weight:600; display:flex; align-items:center; gap:8px; }
+  .row { display:flex; gap:6px; margin-bottom:6px; }
+  .row input.k { width:34%; }
+  .row input.v { flex:1; }
+  pre { margin:0; padding:8px 10px; background:var(--soft); border:1px solid var(--line); border-radius:6px; overflow:auto; white-space:pre-wrap; word-break:break-word;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; max-height:50vh; }
+  .status { font-weight:600; }
+  .status.good { color:var(--ok); }
+  .status.bad { color:var(--err); }
+  .empty { padding:24px; color:var(--muted); text-align:center; }
+  .msg { padding:6px 12px; font-size:12px; white-space:pre-wrap; }
+  .err { color:var(--err); }
+  .hidden { display:none !important; }
+  @media (max-width: 560px) {
+    main { flex-direction:column; }
+    nav { width:auto; max-height:30vh; border-right:0; border-bottom:1px solid var(--line); }
+  }
+</style>
+<!--TRUSTANT-BRIDGE-->
+</head>
+<body>
+  <header>
+    <h1>API</h1>
+    <span class="muted grow" id="status">Loading…</span>
+    <button id="refreshBtn" title="Reload the list of functions">Refresh</button>
+  </header>
+  <div class="msg hidden" id="note"></div>
+  <main>
+    <nav>
+      <div class="filter"><input id="filter" placeholder="Filter functions" autocomplete="off"></div>
+      <div id="list"></div>
+    </nav>
+    <section>
+      <div class="empty" id="empty">Pick a function on the left.</div>
+      <div id="form" class="hidden">
+        <div class="bar">
+          <select id="method" title="HTTP method"><option>GET</option><option>POST</option></select>
+          <span class="mono url grow" id="url"></span>
+          <button id="callBtn" class="primary" title="Call the function (Ctrl/Cmd+Enter)">Call</button>
+        </div>
+        <div class="block">
+          <h2><span class="grow">Parameters</span><button id="addBtn" title="Add a parameter">+ Add</button></h2>
+          <div id="params"></div>
+          <div class="muted" id="hint"></div>
+        </div>
+        <div class="block">
+          <h2>Request</h2>
+          <pre id="request"></pre>
+        </div>
+        <div class="block hidden" id="responseBlock">
+          <h2><span>Response</span><span class="status" id="respStatus"></span><span class="muted grow" id="respMeta"></span></h2>
+          <pre id="response"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var fns = [], cur = null;
+  var forms = {}; // function -> { method, params: [[key, value], ...] }, kept while the tab lives
+
+  function note(t, cls) {
+    var n = $("note");
+    n.className = "msg " + (cls || "");
+    n.textContent = t;
+    n.classList.toggle("hidden", !t);
+  }
+  function fail(e) {
+    if (e && e.unsupportedHost) { TV.notice(); return; }
+    note((e && e.message) || String(e), "err");
+  }
+
+  // ------------------------------------------------------------------ list
+  function load() {
+    $("status").textContent = "Loading…";
+    note("");
+    return TV.call("action_list", {}).then(function (r) {
+      if (r && r.isError) throw new Error(text(r) || "action_list failed");
+      fns = (TV.data(r).actions || []).slice().sort(function (a, b) { return a.action < b.action ? -1 : a.action > b.action ? 1 : 0; });
+      $("status").textContent = fns.length + (fns.length === 1 ? " function" : " functions");
+      if (cur && !fns.some(function (f) { return f.action === cur; })) select(null);
+      draw();
+    }).catch(function (e) { $("status").textContent = ""; fail(e); });
+  }
+  function text(r) {
+    return ((r && r.content) || []).filter(function (c) { return c.type === "text"; }).map(function (c) { return c.text; }).join("\n");
+  }
+
+  function draw() {
+    var list = $("list"), q = $("filter").value.trim().toLowerCase();
+    list.innerHTML = "";
+    var shown = fns.filter(function (f) { return !q || f.action.toLowerCase().indexOf(q) >= 0; });
+    if (!shown.length) {
+      var e = document.createElement("div");
+      e.className = "empty";
+      e.textContent = fns.length ? "No match." : "No functions yet: they live under packages/.";
+      list.appendChild(e);
+      return;
+    }
+    shown.forEach(function (f) {
+      var d = document.createElement("div");
+      d.className = "fn" + (f.action === cur ? " on" : "");
+      var n = document.createElement("div");
+      n.className = "n";
+      n.textContent = f.action;
+      var s = document.createElement("div");
+      s.className = "d" + (f.deployed === "never" || f.changed_since ? " warn" : "");
+      s.textContent = f.deployed === "never" ? "not deployed" : f.changed_since ? "changed since its deploy" : "deployed " + when(f.deployed);
+      d.appendChild(n);
+      d.appendChild(s);
+      d.onclick = function () { select(f.action); };
+      list.appendChild(d);
+    });
+  }
+  function when(iso) {
+    var t = new Date(iso);
+    return isNaN(t) ? iso : t.toLocaleString();
+  }
+
+  // ------------------------------------------------------------------ form
+  function form() { return forms[cur] || (forms[cur] = { method: "GET", params: [["", ""]] }); }
+
+  function select(name) {
+    cur = name;
+    $("empty").classList.toggle("hidden", !!name);
+    $("form").classList.toggle("hidden", !name);
+    $("responseBlock").classList.add("hidden");
+    draw();
+    if (!name) return;
+    $("method").value = form().method;
+    drawParams();
+  }
+
+  function drawParams() {
+    var box = $("params"), f = form();
+    box.innerHTML = "";
+    f.params.forEach(function (p, i) {
+      var row = document.createElement("div");
+      row.className = "row";
+      var k = document.createElement("input");
+      k.className = "k mono"; k.placeholder = "key"; k.value = p[0]; k.autocomplete = "off";
+      var v = document.createElement("input");
+      v.className = "v mono"; v.placeholder = "value"; v.value = p[1]; v.autocomplete = "off";
+      k.oninput = function () { p[0] = k.value; preview(); };
+      v.oninput = function () { p[1] = v.value; preview(); };
+      var x = document.createElement("button");
+      x.className = "x"; x.textContent = "✕"; x.title = "Remove this parameter";
+      x.onclick = function () {
+        f.params.splice(i, 1);
+        if (!f.params.length) f.params.push(["", ""]);
+        drawParams();
+      };
+      row.appendChild(k); row.appendChild(v); row.appendChild(x);
+      box.appendChild(row);
+    });
+    preview();
+  }
+
+  // value: JSON when it parses (42, true, null, "x", {...}, [...]), else the text.
+  function value(s) {
+    try { return JSON.parse(s); } catch (e) { return s; }
+  }
+  function pairs() {
+    return form().params.filter(function (p) { return p[0].trim() !== ""; });
+  }
+
+  // request builds what Call sends: path (with the query of a GET) and body.
+  function request() {
+    var f = form(), path = "/api/my/" + cur, body = "";
+    if (f.method === "GET") {
+      var q = pairs().map(function (p) { return encodeURIComponent(p[0].trim()) + "=" + encodeURIComponent(p[1]); }).join("&");
+      if (q) path += "?" + q;
+    } else {
+      var o = {};
+      pairs().forEach(function (p) { o[p[0].trim()] = value(p[1]); });
+      body = JSON.stringify(o, null, 2);
+    }
+    return { method: f.method, path: path, body: body };
+  }
+
+  function preview() {
+    if (!cur) return;
+    var r = request(), fn = fns.filter(function (f) { return f.action === cur; })[0];
+    $("url").textContent = (fn && fn.url) || r.path;
+    $("url").title = (fn && fn.url) || r.path;
+    $("hint").textContent = r.method === "GET"
+      ? "GET: the parameters go in the query string."
+      : "POST: the parameters become a JSON object. A value that is valid JSON (42, true, null, {…}, […]) is sent as such, any other as a string.";
+    $("request").textContent = r.method + " " + r.path + (r.method === "POST" ? "\nContent-Type: application/json\n\n" + r.body : "");
+  }
+
+  // ------------------------------------------------------------------ call
+  function b64(s) {
+    var bytes = new TextEncoder().encode(s), bin = "";
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+  function unb64(s) {
+    var bin = atob(s || ""), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  function call() {
+    if (!cur) return;
+    var r = request(), btn = $("callBtn"), t0 = Date.now();
+    var args = { method: r.method, path: r.path };
+    if (r.method === "POST") { args.headers = { "Content-Type": "application/json" }; args.body = b64(r.body); }
+    btn.disabled = true;
+    btn.textContent = "Calling…";
+    note("");
+    TV.call("app_fetch", args).then(function (res) {
+      if (res && res.isError) throw new Error(text(res) || "the call failed");
+      var o = TV.data(res), body = unb64(o.body), ct = (o.headers && o.headers["content-type"]) || "";
+      try { body = JSON.stringify(JSON.parse(body), null, 2); } catch (e) { /* not JSON: as is */ }
+      var st = $("respStatus");
+      st.textContent = o.status + (o.statusText ? " " + o.statusText : "");
+      st.className = "status " + (o.status >= 200 && o.status < 400 ? "good" : "bad");
+      $("respMeta").textContent = (ct ? ct + " · " : "") + (Date.now() - t0) + " ms";
+      $("response").textContent = body === "" ? "(empty body)" : body;
+      $("responseBlock").classList.remove("hidden");
+    }).catch(fail).then(function () {
+      btn.disabled = false;
+      btn.textContent = "Call";
+    });
+  }
+
+  $("method").onchange = function () { form().method = $("method").value; preview(); };
+  $("addBtn").onclick = function () {
+    form().params.push(["", ""]);
+    drawParams();
+    var keys = $("params").querySelectorAll("input.k");
+    if (keys.length) keys[keys.length - 1].focus();
+  };
+  $("callBtn").onclick = call;
+  $("refreshBtn").onclick = load;
+  $("filter").oninput = draw;
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); call(); }
+  });
+
+  TV.ready.then(load, fail);
+})();
+</script>
+</body>
+</html>

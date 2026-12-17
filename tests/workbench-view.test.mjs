@@ -205,8 +205,8 @@ test('a host without nested iframes gets the flat mode: one tab written over the
   // The tab bar on top of the written page switches tab by writing the next one.
   const bar = v.document.body.children[0];
   assert.equal(bar.id, 'trustantFlatBar');
-  assert.equal(bar.children.length, 9, 'eight tabs and Reload');
-  assert.equal(bar.children[8].className, 'reload');
+  assert.equal(bar.children.length, 10, 'nine tabs and Reload');
+  assert.equal(bar.children[9].className, 'reload');
   let stopped = false;
   v.window.__trustant = { stop() { stopped = true; } };
   bar.children.find((b) => b.dataset.tab === 'code').onclick();
@@ -218,7 +218,7 @@ test('a host without nested iframes gets the flat mode: one tab written over the
   assert.equal(v.document.body.children[0].id, 'trustantFlatBar');
 
   // Reload writes the same tab again.
-  v.document.body.children[0].children[8].onclick();
+  v.document.body.children[0].children[9].onclick();
   await v.settle();
   assert.deepEqual(plain(v.calls.at(-1)), ['view_page', { id: 'code' }]);
   assert.equal(v.written.at(-1), '<p>code</p>');

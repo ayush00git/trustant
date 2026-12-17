@@ -91,7 +91,7 @@ func TestMCPWorkbenchViewResults(t *testing.T) {
 	app, _ := mcpTestEnv(t)
 	browseTestServices(t, app, &opsConfig{}) // no services: db_postgres answers an error
 	cs := connectTestMCP(t)
-	for tool, want := range map[string]string{"app_code": "code", "db_postgres": "postgres", "app_publish": "publish"} {
+	for tool, want := range map[string]string{"app_code": "code", "app_api": "api", "db_postgres": "postgres", "app_publish": "publish"} {
 		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: tool})
 		if err != nil {
 			t.Fatal(err)
@@ -109,7 +109,7 @@ func TestMCPWorkbenchViewResults(t *testing.T) {
 func TestMCPViewPage(t *testing.T) {
 	mcpTestEnv(t)
 	cs := connectTestMCP(t)
-	for _, id := range []string{"publish", "postgres", "redis", "milvus", "web", "data", "code"} {
+	for _, id := range []string{"publish", "postgres", "redis", "milvus", "web", "data", "api", "code"} {
 		page, isErr := callText(t, cs, "view_page", map[string]any{"id": id})
 		if isErr || !strings.Contains(page, "window.TV") || strings.Contains(page, mcpViewBridgeMark) {
 			t.Errorf("view_page %s: %.200s", id, page)

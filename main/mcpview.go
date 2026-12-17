@@ -17,8 +17,8 @@ package main
 
 // The workbench view (spec/22-mcpserver.md §6a, issue #322): one MCP App,
 // ui://trustant/workbench.html, with the tabs APP PUBLISH SQL CACHE
-// VECTORDB WEB DATA CODE. Every view tool (app_show, app_publish, db_*,
-// bucket_*, app_code) opens it on its own tab. The shell
+// VECTORDB WEB DATA API CODE. Every view tool (app_show, app_publish, db_*,
+// bucket_*, app_api, app_code) opens it on its own tab. The shell
 // (mcpview-workbench.html) loads each tab's page with the app-only view_page
 // tool into a sandboxed srcdoc iframe and plays the MCP Apps host for it,
 // relaying its tools/call to the real host.
@@ -43,6 +43,9 @@ var mcpViewWorkbench string
 //go:embed mcpview-code.html
 var mcpViewCode string
 
+//go:embed mcpview-api.html
+var mcpViewAPI string
+
 // mcpViewTabs are the workbench tabs, in order, with the tool that opens each.
 var mcpViewTabs = []struct{ ID, Title, Tool string }{
 	{"app", "App", "app_show"},
@@ -52,6 +55,7 @@ var mcpViewTabs = []struct{ ID, Title, Tool string }{
 	{"milvus", "VectorDB", "db_milvus"},
 	{"web", "Web", "bucket_web"},
 	{"data", "Data", "bucket_data"},
+	{"api", "API", "app_api"},
 	{"code", "Code", "app_code"},
 }
 
@@ -103,6 +107,8 @@ func viewPage(ctx context.Context, id string) (string, error) {
 		return renderView(mcpViewPublish), nil
 	case "code":
 		return renderView(mcpViewCode), nil
+	case "api":
+		return renderView(mcpViewAPI), nil
 	}
 	if b, ok := browserByID(id); ok {
 		return b.page(), nil
@@ -111,7 +117,7 @@ func viewPage(ctx context.Context, id string) (string, error) {
 }
 
 type mcpViewPageArgs struct {
-	ID string `json:"id" jsonschema:"the tab: app, publish, postgres, redis, milvus, web, data or code"`
+	ID string `json:"id" jsonschema:"the tab: app, publish, postgres, redis, milvus, web, data, api or code"`
 }
 
 func registerMCPWorkbenchView(s *mcp.Server) {
@@ -136,7 +142,19 @@ func registerMCPWorkbenchView(s *mcp.Server) {
 		return withView(structuredResult(out), "code"), nil, nil
 	})
 
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "app_api",
+		Description: "Show the current app's functions to the user in the API tab of the Trustant view, where they call one with key/value parameters (GET query or POST JSON) and see the response.",
+		Meta:        viewMeta(mcpWorkbenchURI),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
+		if bad := mcpNotReady(ctx); bad != nil {
+			return withView(bad, "api"), nil, nil
+		}
+		out := map[string]any{"app": mcpApp(), "functions": len(actionStatus()), "shown": "the API tab is open: the user calls the app's functions there"}
+		return withView(structuredResult(out), "api"), nil, nil
+	})
+
 	s.AddResource(viewResource(mcpWorkbenchURI, "workbench-view", "Trustant",
-		"The current app in tabs: the app itself, publishing, its PostgreSQL, Redis and Milvus data, its web and data buckets and its code (MCP App view of app_show, app_publish, db_*, bucket_* and app_code).",
+		"The current app in tabs: the app itself, publishing, its PostgreSQL, Redis and Milvus data, its web and data buckets, its functions and its code (MCP App view of app_show, app_publish, db_*, bucket_*, app_api and app_code).",
 		mcpViewWorkbench))
 }
