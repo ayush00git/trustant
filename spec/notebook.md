@@ -177,10 +177,36 @@ always means "stop everything". A stopped run leaves the selection **on the
 stopped step**, so pressing Run all steps again resumes from there. A deliberate
 stop is not an error and shows no error banner.
 
-This needs an explicit cancel intent rather than the step's result, because a
-cancelled ACP turn resolves *successfully*: `pi-acp` returns
-`{stopReason:'cancelled'}` as a normal result and the client swallows abort
-errors, so the send path alone cannot tell a cancel from a completion.
+A cancelled ACP turn resolves *successfully*, so a cancel is detected from the
+recorded Stop intent **or** the turn's stop reason, which the prompt route now
+returns (`{ok, stopReason}`).
+
+**A step only counts as run when it really ran** (issue #315). The prompt
+request returning is not enough:
+
+- **The turn spans the whole pi run.** pi ends a run with `agent_end`, but may
+  then retry a provider error (`willRetry: true`) or compact and continue.
+  `pi-acp` keeps the prompt open across a retry and, with a pi that emits
+  `agent_settled` (0.80.4+), until that event. Otherwise the step came back
+  empty while pi kept working, and the next step was refused with "Agent is
+  already processing".
+- **A failed run is an error, not `end_turn`.** When pi refuses the prompt, or
+  the run ends on a provider error after its retries, `pi-acp` fails the
+  `session/prompt` request with pi's message. The step fails, shows the error,
+  and Run all stops there.
+- **A turn that streamed nothing did not run.** A step that returns with no
+  message, thought or tool call fails with "The agent returned nothing for this
+  step". Its placeholder output is removed, so it is not shown as **Run**.
+- **Nothing is queued silently.** Run, Run next and Run all are disabled while
+  an agent turn is live, because pi would queue the prompt behind it. A Run
+  before the agent is connected, or while another step runs, shows an error
+  instead of doing nothing.
+- **The activity bar cannot stick.** When a step's prompt returns, the activity
+  is cleared, as for a chat message. When the update WebSocket reconnects with
+  no prompt in flight, it is cleared too, since a final "idle" sent while the
+  socket was down is never replayed.
+- pi's `compaction_start`/`compaction_end` events show as **Compacting
+  context**.
 
 Edit is **in place**. It replaces the node's task body with a prompt editor and
 swaps Run/Remove for **Save** and **Cancel**. Cancel discards the draft. Save

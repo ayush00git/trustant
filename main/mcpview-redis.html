@@ -6,7 +6,8 @@
 <title>Redis</title>
 <!-- Trustant Redis browser (spec/23-browsers.md). Same file in the /mcp server
      (ui://trustant/redis.html) and in the workbench panel. Keys are shown and
-     typed without the app prefix: the server adds it to every key. -->
+     typed without the app prefix, which is a fixed label before each field: the
+     server adds it to every key. -->
 <style>
   :root { --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; --soft:#f9fafb; --err:#b91c1c; --ok:#047857; --bg:#fff; --sel:#f3f3f3; --accent-ink:var(--accent); --on-accent:#fff; --confirm-bg:#fef2f2; --confirm-line:#fecaca; }
   /* Host theme (bridge: hostContext.theme / ?theme=): azure (main), blue, yellow and orange; red for errors. */
@@ -33,6 +34,9 @@
   textarea { width:100%; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; resize:vertical; }
   main { flex:1; display:flex; min-height:0; }
   nav { width:280px; flex-shrink:0; border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+  .scoped { display:flex; align-items:center; min-width:0; }
+  .scoped .prefix { color:var(--muted); padding:5px 6px; flex-shrink:0; max-width:50%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .scoped input { flex:1; min-width:0; }
   .keys { flex:1; overflow:auto; }
   .key { display:flex; align-items:center; gap:6px; padding:4px 12px; cursor:pointer; white-space:nowrap; }
   .key:hover { background:var(--soft); }
@@ -74,7 +78,7 @@
 <body>
   <header>
     <h1>Redis</h1>
-    <input id="pattern" class="mono grow" value="*" placeholder="pattern, e.g. user:*" aria-label="Key pattern">
+    <div class="scoped grow"><span class="prefix mono" title="Every key of this app starts with this prefix"></span><input id="pattern" class="mono" value="*" placeholder="pattern, e.g. user:*" aria-label="Key pattern, after the app prefix"></div>
     <button id="scanBtn" class="primary">Scan</button>
     <button id="newBtn">New key</button>
   </header>
@@ -82,7 +86,6 @@
   <div class="msg err hidden" id="err"></div>
   <main>
     <nav>
-      <div class="msg muted" id="prefixInfo"></div>
       <div class="keys" id="keys"></div>
       <div class="bar"><span class="muted grow" id="scanInfo"></span><button id="moreBtn" class="hidden">Load more</button></div>
     </nav>
@@ -91,7 +94,7 @@
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
-  let cursor = '0', selected = '';
+  let cursor = '0', selected = '', prefix = '';
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -129,12 +132,39 @@
     return Math.round(s / 86400) + 'd';
   }
 
+  function setPrefix(p) {
+    prefix = p || '';
+    for (const e of document.querySelectorAll('.prefix')) e.textContent = prefix;
+  }
+  // What the user typed, without the prefix if they typed that too. Only for
+  // typed text: a key clicked in the list is sent as it is.
+  function typed(text) {
+    const t = text.trim();
+    return prefix && t.startsWith(prefix) ? t.slice(prefix.length) : t;
+  }
+  // A key field with the app's prefix as a fixed label before it.
+  function keyField(placeholder) {
+    const box = el('div', 'scoped'); box.style.margin = '0 12px';
+    const input = el('input', 'mono'); input.placeholder = placeholder;
+    box.appendChild(el('span', 'prefix mono', prefix)); box.appendChild(input);
+    return { box, input };
+  }
+  // Keys cannot be listed here: open one by its exact name.
+  function noListing(message) {
+    const k = keyField('exact key');
+    const open = () => { const name = typed(k.input.value); if (name) openKey(name); else showError('A key is required.'); };
+    const b = el('button', '', 'Open key'); b.onclick = open;
+    k.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); });
+    const bar = el('div', 'bar'); bar.appendChild(b);
+    $('keys').appendChild(el('div', 'msg muted', message)); $('keys').appendChild(k.box); $('keys').appendChild(bar);
+  }
+
   async function scan(more) {
     if (!more) { cursor = '0'; $('keys').textContent = ''; }
     $('scanBtn').disabled = $('moreBtn').disabled = true;
     try {
-      const res = await call('redis_scan', { pattern: $('pattern').value.trim() || '*', cursor });
-      $('prefixInfo').textContent = res.prefix ? 'Keys under ' + res.prefix : '';
+      const res = await call('redis_scan', { pattern: typed($('pattern').value) || '*', cursor });
+      setPrefix(res.prefix);
       res.keys.forEach((k) => {
         const row = el('div', 'key' + (k.key === selected ? ' on' : ''));
         row.dataset.key = k.key;
@@ -145,6 +175,12 @@
         $('keys').appendChild(row);
       });
       cursor = res.cursor || '0';
+      if (res.listing_error) {
+        $('moreBtn').classList.add('hidden'); $('scanInfo').textContent = '';
+        noListing(res.listing_error);
+        $('scanBtn').disabled = $('moreBtn').disabled = false;
+        return;
+      }
       const shown = $('keys').children.length;
       $('moreBtn').classList.toggle('hidden', !!res.done);
       $('scanInfo').textContent = shown + ' keys' + (res.done ? '' : ' so far');
@@ -243,17 +279,18 @@
   function newKey() {
     const d = $('detail'); d.textContent = '';
     d.appendChild(el('div', 'bar', 'New string key'));
-    const k = el('input', 'mono'); k.placeholder = 'key (without the prefix)'; k.style.margin = '0 12px';
+    const field = keyField('key'), k = field.input;
     const ta = el('textarea'); ta.rows = 6; ta.placeholder = 'value'; ta.style.margin = '8px 12px'; ta.style.width = 'calc(100% - 24px)';
     const bar = el('div', 'bar');
     const ttl = el('input'); ttl.type = 'number'; ttl.min = '0'; ttl.value = '0'; ttl.style.width = '110px'; ttl.title = 'TTL in seconds, 0 = no expiry';
     const save = el('button', 'primary', 'Create');
     save.onclick = async () => {
-      if (!k.value.trim()) return showError('A key is required.');
-      try { await call('redis_set', { key: k.value.trim(), value: ta.value, ttl: parseInt(ttl.value, 10) || 0, nx: true }); scan(false); openKey(k.value.trim()); } catch (e) { showError(e); }
+      const name = typed(k.value);
+      if (!name) return showError('A key is required.');
+      try { await call('redis_set', { key: name, value: ta.value, ttl: parseInt(ttl.value, 10) || 0, nx: true }); scan(false); openKey(name); } catch (e) { showError(e); }
     };
     bar.appendChild(el('span', 'muted', 'TTL (s)')); bar.appendChild(ttl); bar.appendChild(save);
-    d.appendChild(k); d.appendChild(ta); d.appendChild(bar);
+    d.appendChild(field.box); d.appendChild(ta); d.appendChild(bar);
     k.focus();
   }
 
@@ -261,7 +298,10 @@
   $('moreBtn').onclick = () => scan(true);
   $('newBtn').onclick = newKey;
   $('pattern').addEventListener('keydown', (e) => { if (e.key === 'Enter') scan(false); });
-  TV.ready.then(() => scan(false), showError);
+  TV.ready.then(async () => {
+    try { setPrefix((await call('redis_info')).prefix); } catch (e) { return showError(e); }
+    scan(false);
+  }, showError);
 })();
 </script>
 </body>

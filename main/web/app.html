@@ -43,6 +43,8 @@
     <script src="js/xterm.min.js"></script>
     <script src="js/xterm-addon-fit.min.js"></script>
     <script src="js/viewhost.js"></script>
+    <script src="js/code-highlight.js"></script>
+    <script src="js/code-tab.js"></script>
     <script src="js/tutorial.js" defer></script>
     <link rel="stylesheet" href="js/xterm.css">
     <link rel="stylesheet" href="trustant-ui.css">
@@ -79,13 +81,9 @@
     </div>
 
     <div id="shell" class="flex-1 flex min-h-0">
-        <!-- Left rail: tools, files, configuration and panel management.
+        <!-- Left rail: tools, configuration and panel management.
              Icon-only; the label is the data-tip tooltip and the aria-label. -->
         <nav id="leftRail" class="nu-rail nu-rail-left" aria-label="Workbench tools">
-            <button id="filesBtn" type="button" onclick="toggleFilesPanel()" class="nu-rail-btn"
-                data-tip="Files" aria-label="Files" aria-pressed="false">
-                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
-            </button>
             <div class="nu-rail-group relative">
                 <button id="panelsBtn" type="button" onclick="togglePanelsMenu()" class="nu-rail-btn"
                     data-tip="Panels" aria-label="Panels menu" aria-haspopup="true">
@@ -183,54 +181,72 @@
             <input type="file" id="fileInput" class="hidden" onchange="handleFileUpload(event)">
         </nav>
 
-        <!-- Files side panel (spec/11-files.md): a collapsible panel beside the
-             left rail. It pushes the workspace aside instead of covering it. -->
-        <aside id="filesPanel" class="hidden w-[340px] max-w-[40vw] shrink-0 flex-col bg-white border-r border-[color:var(--nu-rule)] min-h-0" aria-label="Files">
-            <div class="flex items-center justify-between px-3 py-2 border-b border-[color:var(--nu-rule)] gap-2">
-                <h3 class="text-sm font-medium truncate">Files — <span id="filesAppName"></span></h3>
-                <div class="flex items-center gap-1 shrink-0">
-                    <button onclick="loadFileTree()" class="nu-icon-btn" title="Refresh" aria-label="Refresh files">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M19.418 9A7.999 7.999 0 006.01 5.99L4 8m0 8l2.01 2.01A7.999 7.999 0 0019.418 15"/></svg>
-                    </button>
-                    <button id="filesCloseBtn" onclick="closeFilesPanel()" class="nu-icon-btn" title="Close" aria-label="Close files">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                    </button>
-                </div>
-            </div>
-            <div id="filesLoading" class="p-6 text-center text-sm text-[color:var(--nu-muted)]">Loading...</div>
-            <div id="filesBody" class="hidden flex-1 flex flex-col min-h-0">
-                <div class="basis-2/5 min-h-[120px] overflow-auto p-2 border-b border-[color:var(--nu-rule)]">
-                    <div id="filesTruncated" class="hidden text-xs text-[color:var(--nu-signal)] px-2 py-1">
-                        Listing truncated at 5000 entries.
-                    </div>
-                    <div id="filesTree" class="text-sm"></div>
-                </div>
-                <div class="flex-1 flex flex-col min-h-0">
-                    <div class="flex items-center justify-between px-3 py-1.5 border-b border-[color:var(--nu-rule)] gap-2">
-                        <span id="filesCurrentPath" class="text-xs text-[color:var(--nu-muted)] truncate">Select a file</span>
-                        <button id="filesCopyBtn" onclick="copyFileContent()"
-                            class="nu-btn nu-btn-secondary nu-btn-compact hidden shrink-0">Copy</button>
-                    </div>
-                    <div id="filesContent" class="flex-1 overflow-auto p-3 text-xs nu-code" style="white-space: pre-wrap;"></div>
-                </div>
-            </div>
-            <div id="filesError" class="hidden p-3 text-left text-red-700 text-xs nu-code nu-output m-3 max-h-48 overflow-y-auto whitespace-pre-wrap"></div>
-        </aside>
-
         <!-- Workspace: the panels chosen in the Panels menu side by side, with an
              optional terminal pane below. Panels are ordered with CSS `order`
              and hidden with `hidden`: an iframe moved in the DOM reloads, which
              would drop the assistant's session (spec/3-app.md "Panels"). -->
         <div id="workbenchBody" class="flex-1 flex flex-col min-w-0 min-h-0">
             <div id="workspace" class="flex-1 flex min-h-0">
-                <!-- Chat panel: a tab strip (Chat + the data browsers) over one
-                     body. A browser tab hides the chat frame, never moves it
+                <!-- Chat panel: a tab strip (Chat, Code, the data browsers) over
+                     one body. Another tab hides the chat frame, never moves it
                      (spec/3-app.md "Chat tabs"). -->
                 <section id="chatPanel" class="wb-panel" data-panel="chat" aria-label="Chat">
                     <!-- Filled by renderChatTabs() from the CHAT_TABS table. -->
-                    <div id="chatTabs" class="wb-tabs" role="tablist" aria-label="Chat and data browsers"></div>
+                    <div id="chatTabs" class="wb-tabs" role="tablist" aria-label="Chat, code and data browsers"></div>
                     <div id="chatBody" class="wb-panel-body">
                         <iframe id="leftFrame" class="w-full h-full"></iframe>
+                        <!-- Code tab (spec/11-files.md): files on the left,
+                             editor on the right, in its own colour theme. -->
+                        <div id="codeView" class="wb-tab-view code-view hidden" data-code-theme="basic-light">
+                            <div id="codeBar" class="code-bar" role="toolbar" aria-label="Code">
+                                <button id="codeFilesBtn" type="button" onclick="toggleCodeFiles()" class="nu-icon-btn">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
+                                </button>
+                                <button id="codeThemeBtn" type="button" onclick="showCodeThemeModal()" class="nu-icon-btn" title="Editor theme" aria-label="Editor theme">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"/></svg>
+                                </button>
+                            </div>
+                            <aside id="codeFiles" class="code-files" aria-label="Files">
+                                <div class="code-head">
+                                    <h3 class="truncate flex-1">Files — <span id="filesAppName"></span></h3>
+                                    <button id="newFileBtn" type="button" onclick="showNewFileModal()" class="nu-icon-btn" title="New file" aria-label="New file">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                                    </button>
+                                    <button type="button" onclick="refreshCodeTab()" class="nu-icon-btn" title="Refresh" aria-label="Refresh files">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M19.418 9A7.999 7.999 0 006.01 5.99L4 8m0 8l2.01 2.01A7.999 7.999 0 0019.418 15"/></svg>
+                                    </button>
+                                </div>
+                                <div id="filesLoading" class="p-6 text-center text-sm text-[color:var(--nu-muted)]">Loading...</div>
+                                <div id="filesBody" class="hidden flex-1 min-h-0 overflow-auto p-2">
+                                    <div id="filesTruncated" class="hidden text-xs px-2 py-1">
+                                        Listing truncated at 5000 entries.
+                                    </div>
+                                    <div id="filesTree" class="text-sm"></div>
+                                </div>
+                                <div id="filesError" class="code-error hidden" role="alert"></div>
+                            </aside>
+                            <!-- Not .wb-divider: layoutPanels() removes all of those. -->
+                            <div id="codeDivider" class="code-divider" role="separator" aria-orientation="vertical" onpointerdown="startCodeDrag(event)"></div>
+                            <section id="codeEditor" class="code-editor" aria-label="Editor">
+                                <div class="code-head">
+                                    <h3 id="codePath" class="nu-code truncate"></h3>
+                                    <span id="codeDirty" class="hidden" title="Unsaved changes" aria-label="Unsaved changes">●</span>
+                                    <span class="flex-1"></span>
+                                    <button id="codeCopyBtn" type="button" onclick="copyFileContent()" class="code-btn hidden">Copy</button>
+                                    <button id="codeSaveBtn" type="button" onclick="saveFileContent()" class="code-btn code-btn-main hidden" title="Save (Ctrl/Cmd+S)">Save</button>
+                                </div>
+                                <div id="codeMessage" class="code-message" role="status">Choose a file to see its code.</div>
+                                <div id="codeBody" class="code-body">
+                                    <div class="code-gutter" aria-hidden="true"><div id="codeGutter"></div></div>
+                                    <div class="code-area">
+                                        <div id="codeColors" class="code-colors" aria-hidden="true"></div>
+                                        <textarea id="codeText" class="code-text" aria-labelledby="codePath" wrap="off" readonly
+                                            spellcheck="false" autocomplete="off" autocapitalize="off"
+                                            oninput="codeEdited()" onscroll="drawCode()" onkeydown="fileEditorKey(event)"></textarea>
+                                    </div>
+                                </div>
+                            </section>
+                        </div>
                     </div>
                 </section>
                 <section id="appPanel" class="wb-panel" data-panel="app" aria-label="App preview">
@@ -568,6 +584,39 @@
         </div>
     </div>
 
+    <!-- Windows of the Code tab (spec/11-files.md). They follow the workbench
+         theme, not the editor's. -->
+    <div id="newFileModal" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-50"
+        onmousedown="if (event.target === this) hideCodeModal('newFileModal')">
+        <form class="nu-modal code-dialog w-full max-w-md mx-4 p-5" role="dialog" aria-modal="true" aria-labelledby="newFileTitle"
+            onsubmit="event.preventDefault(); createNewFile()">
+            <h3 id="newFileTitle" class="text-lg font-medium mb-3">New file</h3>
+            <label for="newFileName" class="block text-sm mb-1">Name and extension</label>
+            <input id="newFileName" type="text" class="nu-input nu-code w-full px-3 py-2 text-sm" placeholder="index.html"
+                spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="newFileHint newFileError">
+            <p id="newFileHint" class="text-xs mt-2 text-[color:var(--nu-muted)]">To put it in a folder write the path, for example src/utils.ts. Missing folders are created.</p>
+            <p id="newFileError" class="text-sm mt-2 text-[color:var(--nu-danger)]" role="alert"></p>
+            <div class="flex gap-3 mt-4 justify-end">
+                <button type="button" onclick="hideCodeModal('newFileModal')" class="nu-btn nu-btn-secondary">Cancel</button>
+                <button id="newFileCreateBtn" type="submit" class="nu-btn nu-btn-primary">Create</button>
+            </div>
+        </form>
+    </div>
+
+    <div id="codeThemeModal" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-50"
+        onmousedown="if (event.target === this) hideCodeModal('codeThemeModal')">
+        <div class="nu-modal code-dialog w-full max-w-xl mx-4 max-h-[90vh] flex flex-col" role="dialog" aria-modal="true" aria-labelledby="codeThemeTitle">
+            <div class="flex items-center justify-between px-5 py-3 border-b border-[color:var(--nu-rule)]">
+                <h3 id="codeThemeTitle" class="text-lg font-medium">Editor theme</h3>
+                <button type="button" onclick="hideCodeModal('codeThemeModal')" class="nu-close text-2xl leading-none" title="Close" aria-label="Close without saving">&times;</button>
+            </div>
+            <div id="codeThemeList" class="flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-2" role="radiogroup" aria-labelledby="codeThemeTitle"></div>
+            <div class="flex justify-end px-5 py-3 border-t border-[color:var(--nu-rule)]">
+                <button type="button" onclick="saveCodeTheme()" class="nu-btn nu-btn-primary">Save</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Top-up Iframe Overlay (same pattern as the registration overlay) -->
     <div id="topupOverlay" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-50">
         <div class="nu-modal flex flex-col" style="width:80%;height:80%;">
@@ -854,6 +903,7 @@
                     document.getElementById('revertResultText').textContent = data.output || 'Revert completed successfully';
                     document.getElementById('revertResultText').className = 'mb-4 text-green-700' + revertBaseClasses;
                     refreshGitStatus();
+                    refreshCodeTab();
                 } else {
                     document.getElementById('revertResultText').textContent = data.error || data.output || 'Revert failed';
                     document.getElementById('revertResultText').className = 'mb-4 text-red-700' + revertBaseClasses;
@@ -927,6 +977,7 @@
                     document.getElementById('uploadSpinner').classList.add('hidden');
                     document.getElementById('uploadedFilePath').value = filePath;
                     document.getElementById('uploadResult').classList.remove('hidden');
+                    refreshCodeTab();
                 } else {
                     const errorText = await response.text();
                     document.getElementById('uploadSpinner').classList.add('hidden');
@@ -1098,6 +1149,8 @@
                 hideSkillsUpdateModal();
                 hideRouteModal();
                 hideMemoryModal();
+                hideCodeModal('newFileModal');
+                hideCodeModal('codeThemeModal');
                 hideTopupModal();
             }
         });
@@ -1217,10 +1270,12 @@
             { id: 'app', label: 'App' }
         ];
         // The tabs of the Chat panel (spec/3-app.md "Chat tabs"): the chat
-        // itself and the data browsers (spec/23-browsers.md). A browser tab
+        // itself, the code (spec/11-files.md) and the data browsers
+        // (spec/23-browsers.md). A browser tab
         // shows its view in place of the chat.
         const CHAT_TABS = [
             { id: 'chat', label: 'Chat' },
+            { id: 'code', label: 'Code' },
             { id: 'postgres', label: 'PostgreSQL', browser: true },
             { id: 'redis', label: 'Redis', browser: true },
             { id: 'milvus', label: 'Milvus', browser: true },
@@ -1389,6 +1444,8 @@
             if (!def || chatTabUnavailable(def)) active = 'chat';
             const body = document.getElementById('chatBody');
             document.getElementById('leftFrame').classList.toggle('hidden', active !== 'chat');
+            document.getElementById('codeView').classList.toggle('hidden', active !== 'code');
+            showCodeTab(active === 'code');
             for (const t of CHAT_TABS.filter((t) => t.browser)) {
                 let view = document.getElementById('browser-' + t.id);
                 if (t.id === active && !view) {
@@ -1902,155 +1959,6 @@
             }
         }
 
-
-        // Files side panel (read-only viewer, spec/11-files.md). It opens
-        // beside the left rail and closes only through its X or the Files
-        // icon: it is a panel, not a menu.
-        let filesCurrentContent = '';
-        let filesCollapsed = new Set();
-        let filesEntries = [];
-
-        function openFilesPanel() {
-            const panel = document.getElementById('filesPanel');
-            document.getElementById('filesAppName').textContent = appName;
-            panel.classList.remove('hidden');
-            panel.classList.add('flex');
-            const btn = document.getElementById('filesBtn');
-            btn.classList.add('is-active');
-            btn.setAttribute('aria-pressed', 'true');
-            resetFileContentPane();
-            loadFileTree();
-        }
-
-        function closeFilesPanel() {
-            const panel = document.getElementById('filesPanel');
-            panel.classList.add('hidden');
-            panel.classList.remove('flex');
-            const btn = document.getElementById('filesBtn');
-            btn.classList.remove('is-active');
-            btn.setAttribute('aria-pressed', 'false');
-            filesCurrentContent = '';
-        }
-
-        function toggleFilesPanel() {
-            if (document.getElementById('filesPanel').classList.contains('hidden')) openFilesPanel();
-            else closeFilesPanel();
-        }
-
-        function resetFileContentPane() {
-            document.getElementById('filesContent').textContent = '';
-            document.getElementById('filesCurrentPath').textContent = 'Select a file';
-            document.getElementById('filesCopyBtn').classList.add('hidden');
-            filesCurrentContent = '';
-        }
-
-        async function loadFileTree() {
-            document.getElementById('filesLoading').classList.remove('hidden');
-            document.getElementById('filesBody').classList.add('hidden');
-            document.getElementById('filesError').classList.add('hidden');
-
-            try {
-                const resp = await fetch(`/api/files/${encodeURIComponent(appName)}`);
-                if (!resp.ok) throw new Error(await resp.text());
-                const data = await resp.json();
-
-                filesEntries = data.files || [];
-                document.getElementById('filesTruncated').classList.toggle('hidden', !data.truncated);
-                renderFileTree();
-
-                document.getElementById('filesLoading').classList.add('hidden');
-                document.getElementById('filesBody').classList.remove('hidden');
-            } catch (error) {
-                document.getElementById('filesLoading').classList.add('hidden');
-                document.getElementById('filesError').textContent = error.message;
-                document.getElementById('filesError').classList.remove('hidden');
-            }
-        }
-
-        // Build the tree from the flat list. Directories below the root start
-        // collapsed so a deep project stays readable.
-        function renderFileTree() {
-            const tree = document.getElementById('filesTree');
-            tree.textContent = '';
-
-            for (const entry of filesEntries) {
-                const parts = entry.path.split('/');
-                const depth = parts.length - 1;
-
-                // Hide anything inside a collapsed ancestor.
-                let hidden = false;
-                for (let i = 1; i <= depth; i++) {
-                    if (filesCollapsed.has(parts.slice(0, i).join('/'))) { hidden = true; break; }
-                }
-                if (hidden) continue;
-
-                const row = document.createElement('div');
-                row.className = 'nu-tree-item cursor-pointer truncate';
-                row.style.paddingLeft = (depth * 12 + 8) + 'px';
-                row.textContent = (entry.dir ? (filesCollapsed.has(entry.path) ? '▸ ' : '▾ ') : '') + parts[parts.length - 1];
-                row.title = entry.path;
-
-                if (entry.dir) {
-                    row.onclick = () => {
-                        if (filesCollapsed.has(entry.path)) filesCollapsed.delete(entry.path);
-                        else filesCollapsed.add(entry.path);
-                        renderFileTree();
-                    };
-                } else {
-                    row.dataset.path = entry.path;
-                    row.onclick = () => openFile(entry.path);
-                }
-                tree.appendChild(row);
-            }
-        }
-
-        async function openFile(path) {
-            const pathEl = document.getElementById('filesCurrentPath');
-            const contentEl = document.getElementById('filesContent');
-            pathEl.textContent = path;
-            contentEl.textContent = 'Loading...';
-            document.getElementById('filesCopyBtn').classList.add('hidden');
-            filesCurrentContent = '';
-
-            // Highlight the selected row.
-            for (const row of document.querySelectorAll('#filesTree [data-path]')) {
-                row.classList.toggle('nu-tree-item-active', row.dataset.path === path);
-            }
-
-            try {
-                const resp = await fetch(`/api/files/${encodeURIComponent(appName)}?path=${encodeURIComponent(path)}`);
-                if (!resp.ok) throw new Error(await resp.text());
-                const data = await resp.json();
-
-                if (data.binary) {
-                    contentEl.textContent = 'Binary file — not shown.';
-                    return;
-                }
-
-                // Content is always inserted as text, never as HTML. These files
-                // are written by the assistant, and this page shares an origin
-                // with the config and publish APIs, so rendering them as markup
-                // would be an XSS vector. Markdown is shown as its source.
-                filesCurrentContent = data.content || '';
-                contentEl.textContent = filesCurrentContent;
-                document.getElementById('filesCopyBtn').classList.remove('hidden');
-            } catch (error) {
-                contentEl.textContent = error.message;
-            }
-        }
-
-        async function copyFileContent() {
-            if (!await copyTextToClipboard(filesCurrentContent)) {
-                document.getElementById('filesError').textContent =
-                    'Could not copy to the clipboard.';
-                document.getElementById('filesError').classList.remove('hidden');
-                return;
-            }
-            const btn = document.getElementById('filesCopyBtn');
-            const original = btn.textContent;
-            btn.textContent = 'Copied';
-            setTimeout(() => { btn.textContent = original; }, 1200);
-        }
 
         // Redeploy functions
         window.addEventListener('message', (e) => {

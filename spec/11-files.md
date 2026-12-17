@@ -1,18 +1,22 @@
-# Files (read-only viewer)
+# Files (viewer and editor)
 
-Read-only browser for the files of the currently-launched application, so the
-user can inspect what the assistant generated without leaving Trustant.
+Browser for the files of the currently-launched application, so the user can
+inspect, correct, add and delete what the assistant generated without leaving
+Trustant.
 
-Backend code lives in `files.go`, frontend in the Files side panel of `app.html`.
+Backend code lives in `files.go`, frontend in the **Code** tab of the
+Chat panel of `app.html`.
 
-The viewer never writes. There is no create, edit, rename, or delete path, and
-that is what makes it safe to expose over the whole workbench.
+It creates empty files, edits files, and deletes files and folders; there is no
+rename. The files Trustant manages are read-only (see below).
 
 # API
 
-Both endpoints are `GET` only. Any other method returns 405. Each call
-validates `<name>` against `namePattern`; an invalid
-name is 400 and a missing workbench directory is 404.
+The endpoint accepts `GET`, `POST`, `PUT` and `DELETE`; any other method returns 405.
+Each call validates `<name>` against `namePattern`; an invalid
+name is 400 and a missing workbench directory is 404. `POST`, `PUT` and
+`DELETE` go through the session and CSRF checks like every other effectful `/api` call, and
+report errors as `{"error": "..."}`.
 
 ## `GET /api/files/<name>`
 
@@ -21,20 +25,30 @@ Returns the file tree of `$WORKBENCH_DIR/<name>` as a flat list:
 ```json
 {
   "files": [
-    { "path": "src",         "dir": true,  "size": 0 },
-    { "path": "package.json","dir": false, "size": 1234 },
-    { "path": "src/App.tsx", "dir": false, "size": 517 }
+    { "path": "src",         "dir": true,  "size": 0, "deletable": true },
+    { "path": "src/App.tsx", "dir": false, "size": 517, "deletable": true },
+    { "path": ".env",        "dir": false, "size": 1234 }
   ],
   "truncated": false
 }
 ```
 
 `path` is always relative to the workbench root and slash-separated.
-Directories sort before files; within each group, paths sort lexicographically.
+`deletable` is present only on the files and folders that `DELETE`
+accepts.
+Entries are in tree order: each directory is followed by its own contents, and
+within each directory subdirectories sort before files, both lexicographically.
 
-These directories are never descended into, because they would swamp the
-listing: `.git`, `node_modules`, `dist`, `build`, `.venv`, `__pycache__`,
-`.next`.
+The listing mirrors what `ls` shows in the workbench terminal: it is a live
+walk of the disk on every call, so moved and deleted files disappear at once.
+Every response (tree and file content) carries `Cache-Control: no-store`, and
+the frontend fetches with `cache: 'no-store'`, so neither the browser nor a
+proxy can serve a previous tree or a previous file version.
+
+These directories are listed as entries but never descended into, because their
+contents would swamp the listing: `node_modules`, `dist`, `build`,
+`__pycache__`. `.git`, `.venv` and `.next` are in the same set but are hidden
+anyway by the dotfile rule below.
 
 Dot-prefixed entries are hidden except `.env`, `.env.production`, `.agents`,
 and `.claude` — the last two so assistant-installed skills under
@@ -51,7 +65,7 @@ failing the whole listing.
 Returns one file:
 
 ```json
-{ "path": "src/App.tsx", "content": "...", "size": 517, "binary": false }
+{ "path": "src/App.tsx", "content": "...", "size": 517, "binary": false, "hash": "<sha256>", "editable": true }
 ```
 
 - Files larger than 1 MB return 413. The viewer is for source files.
@@ -59,6 +73,54 @@ Returns one file:
   `"binary": true` with empty `content`, rather than dumping bytes into the
   browser.
 - A missing file returns 404; a directory returns 400.
+- `hash` identifies the version read, for `PUT`. `editable` is false for managed
+  files and for text that is not valid UTF-8, which a save would corrupt.
+
+## `POST /api/files/<name>?path=<relpath>`
+
+Creates an empty file, and the folders of its path that are missing. Returns
+`{"path": "<cleaned path>"}`. There is no body.
+
+- An existing file, folder or symlink (dangling too) is a 409: nothing is ever
+  replaced.
+- An empty name, a trailing `/`, a backslash, a control character, or a path that
+  leaves the workbench, also through a symlinked folder, is a 400.
+- A managed path, also when reached through a link to a managed folder, is a 403.
+
+## `PUT /api/files/<name>?path=<relpath>`
+
+Overwrites an existing text file with `{"content": "...", "hash": "<sha256>"}`
+and returns `{"content", "hash"}` as written. The file keeps its mode.
+
+- The assistant edits the same files, so `hash` must be the one the content was
+  read with. If the file changed since, nothing is written and the answer is 409
+  with the current `hash`; sending that one back overwrites the change knowingly.
+- A missing file returns 404 (it is never created), a directory or a file that is
+  not UTF-8 text 400, more than 1 MB 413, a managed file 403.
+- `AGENTS.md` and `.gitignore` are saved with their Trustant-managed block
+  restored, so the returned `content` can differ from the one sent. In `AGENTS.md`
+  the block comes first: text written above it moves under "App-local notes",
+  before the notes already there.
+
+A function changed under `packages/` is redeployed by the running
+`ops ide devel` watcher, as for any other edit; this endpoint deploys nothing.
+
+## `DELETE /api/files/<name>?path=<relpath>`
+
+Deletes one file, or a folder with everything in it. A missing path returns 404;
+a managed one, `AGENTS.md`, `.gitignore`, `.agents` (`.claude` links to it) or
+`.acp-data` 403; the workbench root 400. A symlink is removed itself, also inside
+a deleted folder; its target stays. Everything managed is at the root of the app,
+so no deletable folder contains any of it.
+
+### Managed files
+
+The list is the one of the MCP file tools (`mcpReadOnly` in `mcpserver.go`, see
+[22-mcpserver.md](22-mcpserver.md)): `.git`, `.trustant`, `node_modules`,
+`.mcp.json`, `.env`, `.env.production`, `.openserverless-contract.md`,
+`CLAUDE.md`, `.claude`. Launch regenerates them, or the app's wiring depends on
+them; the variables are edited in the Config menu. The check covers both the
+requested path and the one it resolves to, so a link to `.env` is read-only too.
 
 ### Path containment
 
@@ -80,31 +142,106 @@ cannot be used to probe what exists outside the workbench.
 
 # UI
 
-The **Files** icon (folder) is the first button of the workbench's left rail
-(see [3-app.md](3-app.md), issue #286). It toggles a **side panel**
-(`#filesPanel`) between the rail and the workspace: the workspace shrinks to
-make room instead of being covered. The panel is 340px wide (at most 40% of the
-window) and has a header "Files — <app>" with a Refresh icon and an **X**
-(`#filesCloseBtn`), then two stacked parts:
+The scripts are `main/web/js/code-tab.js` and `main/web/js/code-highlight.js`,
+plain scripts loaded by `app.html`; `tests/code-tab.test.mjs` runs them against a
+stub DOM.
 
-- **Top (~2/5, scrollable)** — the file tree, built from the flat list by
-  splitting on `/`. Directories are collapsible, marked `▾` when open and `▸`
-  when collapsed, and indent 12px per level. The selected file is highlighted.
-  A truncated listing shows a notice above the tree.
-- **Bottom** — the content pane. It shows the file path, a **Copy** button that
-  copies the raw content to the clipboard, and the content itself.
+**Code** (`#chatTab-code`) is the second tab of the Chat panel, after Chat (see
+[3-app.md](3-app.md) "Chat tabs"). Its view (`#codeView`) holds, left to right:
 
-**All content is inserted with `textContent`, never as HTML.** Markdown is shown
-as its source rather than rendered: these files are written by the assistant, and
-the workbench page shares an origin with the config and publish APIs, so
-rendering assistant-authored markup would be an XSS vector against those
-endpoints. Rendering may be reintroduced only alongside a real sanitizer.
+1. a narrow bar (`#codeBar`) with the **Files** button (`#codeFilesBtn`), which
+   closes and reopens the files, and the **Editor theme** button (`#codeThemeBtn`);
+2. the **files** (`#codeFiles`), a third of the width at first;
+3. a divider (`#codeDivider`) that resizes the two. It is not a `.wb-divider`:
+   `layoutPanels()` removes all of those;
+4. the **editor** (`#codeEditor`), the other two thirds.
+
+The width share and whether the files are open are kept in
+`localStorage['trustant.code']` as `{files, split}`. The files are never narrower
+than 120px, nor the editor than 160px.
+
+## Files
+
+A header "Files — <app>" with **New file** (`#newFileBtn`) and **Refresh**, then
+the file tree. The tree is built from the flat list by splitting on `/`.
+Directories are collapsible, marked `▾` when open and `▸` when collapsed; files
+are marked `○`, as they have nothing to expand. Each level indents 12px. A
+truncated listing shows a notice above the tree.
+
+On hover or keyboard focus, what is deletable shows a **trash** icon, and a
+deletable folder also a **+** icon, which opens the New file window with the path
+of the folder already typed. The trash asks for confirmation, deletes the file or
+the folder, and reloads the tree; when the open file is gone with it, the editor
+is emptied.
+
+**New file** opens a window (`#newFileModal`) with a field for the name and
+extension, or a path (`src/utils.ts`). Create (or Enter) makes the empty file,
+unfolds its folders and opens it. An error is shown in the window, which stays
+open. A created file that the listing hides (most dotfiles) is opened with a note
+saying so.
+
+## Editor
+
+Clicking a file highlights its row and opens it: its path, a dot while there are
+unsaved changes, **Copy** and **Save**, the line numbers and the text. Opening
+another file asks first when there are unsaved changes; so does leaving the page.
+Switching tab keeps them.
+
+- **Save** (also Ctrl/Cmd+S) is enabled only when the text changed. The result is
+  reported under the header. CRLF line endings are kept.
+- When the file changed on disk since it was opened, Save asks before
+  overwriting it. After a failed or refused save the text stays in the editor.
+- **Tab** inserts the indentation the file already uses (a tab, or 2, 4 or 8
+  spaces); always a tab in Makefiles and Go. A file with none gets two spaces,
+  four in Python. Shift+Tab moves the focus out of the editor.
+- A file that is not `editable` opens read-only, with no Save button.
+- A save, a creation or a delete refreshes the Changes badge.
 
 Binary and oversize files show a plain message in place of content.
 
-The tree is fetched each time the panel opens; there is no polling. The
-**Refresh** icon re-fetches it for when the assistant has written new files
-while the panel is open.
+The tree and the open file are read again each time the tab is shown, after a
+Revert or an Upload, and with **Refresh**; there is no polling. The tree keeps its
+scroll position and drops the collapsed state of directories that no longer exist.
+The open file keeps caret and scroll, and is left alone when it has unsaved
+changes. A response that arrives after another file was opened is discarded.
 
-The panel is not a menu: it stays open while the user works in the workspace and
-closes only through its X or the Files icon, which is active while it is open.
+## Syntax colours
+
+The editor is a textarea with transparent text over a coloured copy of its lines
+(`#codeColors`) in the same font metrics; only the visible lines are in the DOM.
+`CodeHighlight.lines(text, path)` is our own small lexer, with no dependency: it
+picks the language from the extension (JS/TS/JSX, Python, Go and C-like, HTML and
+other markup, CSS, JSON, YAML, TOML/INI, shell, SQL, Markdown) and leaves others,
+and files above 300,000 characters, uncoloured. It may colour a token wrongly but
+never changes the text. Its lookaheads are bounded, so a long line stays fast.
+
+**All content is inserted as text (the `value` of the textarea and `textContent`),
+never as HTML.** Markdown is shown as its source rather than rendered: these files
+are written by the assistant, and the workbench page shares an origin with the
+config and publish APIs, so rendering assistant-authored markup would be an XSS
+vector against those endpoints. Rendering may be reintroduced only alongside a
+real sanitizer.
+
+## Themes
+
+The Code tab, files and editor, has its own colours, independent of the
+workbench's light/dark button. **Editor theme** opens a window
+(`#codeThemeModal`) with one card per theme, drawn in its colours. Clicking a card
+only marks it; **Save** applies it, stores it in
+`localStorage['trustant-code-theme']` and closes the window. The X, Escape or a
+click outside close it with nothing changed.
+
+| Id | Name | Inspired by |
+|---|---|---|
+| `basic-light` (default) | Basic Light | the workbench in light mode |
+| `basic-dark` | Basic Dark | the workbench in dark mode |
+| `usualalteration` | Usualalteration | `usualalteration/usualalteration-vscode-theme` |
+| `hack-the-box` | Hack The Box | the Hack The Box VS Code theme |
+| `monokai-dark` | Monokai Dark | Monokai, on a darker background |
+| `quiet-light` | Quiet Light | VS Code's Quiet Light |
+| `solarized-light` | Solarized Light | VS Code's Solarized Light |
+
+A theme is a `[data-code-theme="<id>"]` block of `--ct-*` variables in
+`trustant-ui.css` plus an entry of `CODE_THEMES` in `code-tab.js`. Some colours
+are darker or lighter than the originals, for legibility. The New file and theme
+windows (`.code-dialog`) follow the workbench theme.

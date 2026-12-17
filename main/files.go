@@ -16,6 +16,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -24,22 +26,28 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
 // maxFileListEntries caps the walk so a runaway tree cannot wedge the UI.
 const maxFileListEntries = 5000
 
-// maxViewableFileSize is the largest file the viewer will return. The viewer is
-// for source files, not assets.
+// maxViewableFileSize is the largest file the viewer will return or save. The
+// viewer is for source files, not assets.
 const maxViewableFileSize = 1 << 20 // 1 MB
+
+// maxFileSaveBody bounds the JSON body of a save: escaping can make the content
+// up to six times larger.
+const maxFileSaveBody = 6*maxViewableFileSize + 4096
 
 // binarySniffLen is how much of a file is inspected for NUL bytes before
 // deciding it is binary.
 const binarySniffLen = 8192
 
-// skippedDirs are never descended into: build output, dependencies, and the
-// git database itself would swamp the listing with irrelevant entries.
+// skippedDirs are listed but never descended into: build output, dependencies,
+// and the git database itself would swamp the listing with irrelevant entries.
+// Dot-prefixed ones (.git, .venv, .next) are hidden anyway by the dotfile rule.
 var skippedDirs = map[string]bool{
 	".git":         true,
 	"node_modules": true,
@@ -69,19 +77,27 @@ type FileEntry struct {
 	Path string `json:"path"`
 	Dir  bool   `json:"dir"`
 	Size int64  `json:"size"`
+	// Deletable is set only by /api/files, on the files and folders DELETE accepts.
+	Deletable bool `json:"deletable,omitempty"`
 }
 
-// handleFiles handles GET /api/files/<name> and GET /api/files/<name>?path=<relpath>.
+// handleFiles handles /api/files/<name>.
 //
-// Without a path parameter it returns the workbench file tree; with one it
-// returns that file's content. The endpoint is read-only by design: there is no
-// write path, which is what makes it safe to expose over the whole workbench.
+// GET returns the workbench file tree or, with ?path=<relpath>, one file. With
+// ?path=, POST creates an empty file, PUT overwrites an existing one and DELETE
+// deletes a file or a folder. The files Trustant manages are refused.
 func handleFiles(w http.ResponseWriter, r *http.Request) {
 
-	if r.Method != http.MethodGet {
+	switch r.Method {
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete:
+	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+
+	// The tree and contents change under the viewer (agent edits, git mv, rm);
+	// a cached response would show deleted or moved files (issue #22).
+	w.Header().Set("Cache-Control", "no-store")
 
 	name := strings.TrimPrefix(r.URL.Path, "/api/files/")
 	if name == "" || !namePattern.MatchString(name) {
@@ -96,12 +112,19 @@ func handleFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if rel := r.URL.Query().Get("path"); rel != "" {
+	rel := r.URL.Query().Get("path")
+	switch {
+	case r.Method == http.MethodPost:
+		createFile(w, workbenchPath, rel)
+	case r.Method == http.MethodPut:
+		saveFile(w, r, workbenchPath, rel)
+	case r.Method == http.MethodDelete:
+		deletePath(w, workbenchPath, rel)
+	case rel != "":
 		serveFileContent(w, workbenchPath, rel)
-		return
+	default:
+		serveFileList(w, workbenchPath)
 	}
-
-	serveFileList(w, workbenchPath)
 }
 
 // serveFileList walks the workbench and returns a flat, sorted entry list.
@@ -123,9 +146,6 @@ func serveFileList(w http.ResponseWriter, workbenchPath string) {
 		}
 
 		base := d.Name()
-		if d.IsDir() && skippedDirs[base] {
-			return fs.SkipDir
-		}
 		if strings.HasPrefix(base, ".") && !allowedDotEntries[base] {
 			if d.IsDir() {
 				return fs.SkipDir
@@ -149,7 +169,12 @@ func serveFileList(w http.ResponseWriter, workbenchPath string) {
 				entry.Size = fi.Size()
 			}
 		}
+		entry.Deletable = !undeletablePath(entry.Path)
 		entries = append(entries, entry)
+		// Heavy directories are listed, as `ls` shows them, but never descended.
+		if d.IsDir() && skippedDirs[base] {
+			return fs.SkipDir
+		}
 		return nil
 	})
 	if err != nil {
@@ -157,18 +182,34 @@ func serveFileList(w http.ResponseWriter, workbenchPath string) {
 		return
 	}
 
-	// Directories first, then lexicographic, so the tree builds predictably.
 	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].Dir != entries[j].Dir {
-			return entries[i].Dir
-		}
-		return entries[i].Path < entries[j].Path
+		return treeLess(entries[i], entries[j])
 	})
 
 	writeJSON(w, map[string]interface{}{
 		"files":     entries,
 		"truncated": truncated,
 	})
+}
+
+// treeLess orders entries as a tree is drawn: each directory is followed by its
+// own contents, and within a directory subdirectories come before files, both
+// lexicographically. The viewer renders the list in this order.
+func treeLess(x, y FileEntry) bool {
+	a, b := strings.Split(x.Path, "/"), strings.Split(y.Path, "/")
+	for k := 0; k < len(a) && k < len(b); k++ {
+		if a[k] == b[k] {
+			continue
+		}
+		// A segment that is not the last one is a directory.
+		aDir := k < len(a)-1 || x.Dir
+		bDir := k < len(b)-1 || y.Dir
+		if aDir != bDir {
+			return aDir
+		}
+		return a[k] < b[k]
+	}
+	return len(a) < len(b) // a directory before its contents
 }
 
 // serveFileContent returns a single file's content after verifying the resolved
@@ -209,7 +250,7 @@ func serveFileContent(w http.ResponseWriter, workbenchPath, rel string) {
 		writeJSON(w, map[string]interface{}{
 			"path":    cleanRel,
 			"content": "",
-			"size":    info.Size(),
+			"size":    len(content),
 			"binary":  true,
 		})
 		return
@@ -218,9 +259,222 @@ func serveFileContent(w http.ResponseWriter, workbenchPath, rel string) {
 	writeJSON(w, map[string]interface{}{
 		"path":    cleanRel,
 		"content": string(content),
-		"size":    info.Size(),
+		"size":    len(content),
 		"binary":  false,
+		"hash":    contentHash(content),
+		// Invalid UTF-8 reaches the browser altered: saving it would corrupt it.
+		"editable": utf8.Valid(content) && !readOnlyFile(workbenchPath, rel, target),
 	})
+}
+
+// contentHash identifies a version of a file, so that a save can tell whether
+// the file changed since it was read.
+func contentHash(content []byte) string {
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:])
+}
+
+// readOnlyFile reports whether a file is managed by Trustant, by the path asked
+// for or by the one it resolves to (a link to .env is as read-only as .env).
+// The list is the one of the MCP file tools.
+func readOnlyFile(workbenchPath, rel, resolved string) bool {
+	if mcpReadOnly(rel) {
+		return true
+	}
+	root, err := filepath.EvalSymlinks(workbenchPath)
+	return err != nil || mcpReadOnly(relSlash(root, resolved))
+}
+
+// undeletablePath adds to the managed paths the two files that hold a managed
+// block, the assistant's session data, and .agents, which .claude links to.
+// Everything managed is at the root of the app, so no other folder contains any.
+func undeletablePath(rel string) bool {
+	clean := filepath.ToSlash(filepath.Clean(rel))
+	switch clean {
+	case ".", "AGENTS.md", ".gitignore", ".agents", ".acp-data":
+		return true
+	}
+	return mcpReadOnly(clean)
+}
+
+// createFile creates an empty file, and the folders of its path that are
+// missing. It never replaces anything: an existing path is a 409.
+func createFile(w http.ResponseWriter, workbenchPath, rel string) {
+	if rel == "" || strings.HasSuffix(rel, "/") || strings.ContainsRune(rel, '\\') || strings.ContainsFunc(rel, unicode.IsControl) {
+		writeJSONError(w, http.StatusBadRequest, "Invalid file name")
+		return
+	}
+	target, err := resolveWritablePath(workbenchPath, rel)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if mcpReadOnly(rel) || managedLocation(workbenchPath, target) {
+		writeJSONError(w, http.StatusForbidden, "This path is managed by Trustant")
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	// O_EXCL also refuses a dangling symlink instead of writing through it.
+	f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	if os.IsExist(err) {
+		writeJSONError(w, http.StatusConflict, "A file or folder with this name already exists")
+		return
+	}
+	if err == nil {
+		err = f.Close()
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, map[string]string{"path": filepath.ToSlash(filepath.Clean(rel))})
+}
+
+// managedLocation reports whether target, which may not exist yet, really lies
+// in a managed folder: a folder of its path can be a link to one.
+func managedLocation(workbenchPath, target string) bool {
+	root, err := filepath.EvalSymlinks(workbenchPath)
+	if err != nil {
+		return true
+	}
+	dir, rest := filepath.Dir(target), filepath.Base(target)
+	for {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return mcpReadOnly(relSlash(root, filepath.Join(real, rest)))
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return true
+		}
+		dir, rest = parent, filepath.Join(filepath.Base(dir), rest)
+	}
+}
+
+// saveFile overwrites an existing text file with {"content", "hash"}, where hash
+// is the one its content was read with. The assistant edits the same files: when
+// the hash is no longer current the answer is 409 with the current one, and
+// sending that back overwrites the other change knowingly.
+func saveFile(w http.ResponseWriter, r *http.Request, workbenchPath, rel string) {
+	if rel == "" {
+		writeJSONError(w, http.StatusBadRequest, errInvalidPath.Error())
+		return
+	}
+	target, err := resolveWorkbenchPath(workbenchPath, rel)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if readOnlyFile(workbenchPath, rel, target) {
+		writeJSONError(w, http.StatusForbidden, "This file is managed by Trustant and cannot be edited")
+		return
+	}
+
+	var req struct {
+		Content *string `json:"content"`
+		Hash    string  `json:"hash"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxFileSaveBody)).Decode(&req); err != nil || req.Content == nil {
+		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	content := *req.Content
+
+	info, err := os.Stat(target)
+	if os.IsNotExist(err) {
+		writeJSONError(w, http.StatusNotFound, "The file no longer exists")
+		return
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !info.Mode().IsRegular() {
+		writeJSONError(w, http.StatusBadRequest, "Not a file")
+		return
+	}
+	if info.Size() > maxViewableFileSize || len(content) > maxViewableFileSize {
+		writeJSONError(w, http.StatusRequestEntityTooLarge, "File too large to edit (limit 1 MB)")
+		return
+	}
+	current, err := os.ReadFile(target)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if isBinary(current) || !utf8.Valid(current) {
+		writeJSONError(w, http.StatusBadRequest, "Not a text file")
+		return
+	}
+	if hash := contentHash(current); hash != req.Hash {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		json.NewEncoder(w).Encode(map[string]string{"error": "The file changed on disk since it was opened", "hash": hash})
+		return
+	}
+
+	if root, err := filepath.EvalSymlinks(workbenchPath); err == nil {
+		switch relSlash(root, target) {
+		case "AGENTS.md":
+			content = mergeManagedAppAgents(content)
+		case ".gitignore":
+			content = mergeManagedGitignore(content)
+		}
+	}
+	if err := os.WriteFile(target, []byte(content), info.Mode().Perm()); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, map[string]interface{}{"content": content, "hash": contentHash([]byte(content))})
+}
+
+// deletePath deletes a file, or a folder with everything in it. The last path
+// element is not resolved and links inside a folder are not followed, so a
+// symlink is removed itself and its target is left alone.
+func deletePath(w http.ResponseWriter, workbenchPath, rel string) {
+	if rel == "" {
+		writeJSONError(w, http.StatusBadRequest, errInvalidPath.Error())
+		return
+	}
+	if _, err := resolveWorkbenchPath(workbenchPath, rel); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	clean := filepath.Clean(filepath.FromSlash(rel))
+	if clean == "." { // the whole app
+		writeJSONError(w, http.StatusBadRequest, errInvalidPath.Error())
+		return
+	}
+	dir, err := resolveWorkbenchPath(workbenchPath, filepath.Dir(clean))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	target := filepath.Join(dir, filepath.Base(clean))
+	root, err := filepath.EvalSymlinks(workbenchPath)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, errInvalidPath.Error())
+		return
+	}
+	if undeletablePath(clean) || undeletablePath(relSlash(root, target)) {
+		writeJSONError(w, http.StatusForbidden, "This is managed by Trustant and cannot be deleted")
+		return
+	}
+
+	if _, err := os.Lstat(target); os.IsNotExist(err) {
+		writeJSONError(w, http.StatusNotFound, "It no longer exists")
+		return
+	} else if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := os.RemoveAll(target); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, map[string]string{"status": "ok"})
 }
 
 // resolveWorkbenchPath validates that rel stays inside workbenchPath.
