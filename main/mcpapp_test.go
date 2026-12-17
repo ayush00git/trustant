@@ -302,6 +302,14 @@ func TestMCPAppToolsAndResource(t *testing.T) {
 	if text, _ := callText(t, cs, "app_bundle", nil); text != page {
 		t.Error("app_bundle differs from the APP tab")
 	}
+	// In pieces (offset/next), as the views load it, the same page.
+	defer func(n int) { mcpPagePiece = n }(mcpPagePiece)
+	mcpPagePiece = 100
+	for tool, args := range map[string]map[string]any{"view_page": {"id": "app"}, "app_bundle": nil} {
+		if got := piecesOf(t, cs, tool, args); got != page {
+			t.Errorf("%s in pieces: %d bytes, want %d", tool, len(got), len(page))
+		}
+	}
 	ver, _ := callText(t, cs, "app_version", nil)
 	if !strings.Contains(ver, mcpBundle.snapshot().Version) || !strings.Contains(ver, `"stale": false`) {
 		t.Errorf("app_version %s", ver)
@@ -357,5 +365,29 @@ func TestMCPAppResourceUpdated(t *testing.T) {
 	}
 	if !strings.Contains(string(mcpBundle.snapshot().HTML), "v2") {
 		t.Fatal("not rebuilt")
+	}
+}
+
+// piecesOf joins a page fetched piece by piece with offset/next.
+func piecesOf(t *testing.T, cs *mcp.ClientSession, tool string, args map[string]any) string {
+	t.Helper()
+	var b strings.Builder
+	offset, calls := 0, 0
+	for {
+		a := map[string]any{"offset": offset}
+		for k, v := range args {
+			a[k] = v
+		}
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: tool, Arguments: a})
+		if err != nil || res.IsError {
+			t.Fatalf("%s offset %d: %v %v", tool, offset, err, res)
+		}
+		b.WriteString(res.Content[0].(*mcp.TextContent).Text)
+		sc, _ := res.StructuredContent.(map[string]any)
+		next, _ := sc["next"].(float64)
+		if calls++; next == 0 || calls > 10000 {
+			return b.String()
+		}
+		offset = int(next)
 	}
 }

@@ -77,9 +77,10 @@ async function load({ toolInfo, theme = 'dark', nested = true } = {}) {
   let attached = 0;
   const listeners = {}; const calls = []; const rpcs = [];
   let rpcAnswer = async () => ({ ok: true });
+  let callAnswer = async (name, args) => ({ content: [{ type: 'text', text: '<p>' + args.id + '</p>' }] });
   const TV = {
     ready: Promise.resolve({ hostCapabilities: { serverTools: {} }, hostContext: { theme, displayMode: 'inline', ...(toolInfo ? { toolInfo } : {}) } }),
-    call: async (name, args) => { calls.push([name, args]); return { content: [{ type: 'text', text: '<p>' + args.id + '</p>' }] }; },
+    call: (name, args) => { calls.push([name, args]); return callAnswer(name, args); },
     rpc: (method, params) => { rpcs.push([method, params]); return rpcAnswer(method, params); },
     on: (m, f) => ((listeners[m] ||= []).push(f)),
     notice() {},
@@ -98,6 +99,7 @@ async function load({ toolInfo, theme = 'dark', nested = true } = {}) {
     ids, calls, rpcs, frames, button, timers, settle, probe, document, window, written, created,
     attached: () => attached,
     setRpc: (f) => { rpcAnswer = f; },
+    setCall: (f) => { callAnswer = f; },
     notify: (m, p) => (listeners[m] || []).forEach((f) => f(p)),
     fromFrame,
   };
@@ -108,7 +110,7 @@ test('the tool result names the tab, loaded with view_page', async () => {
   assert.equal(v.frames().length, 0, 'nothing loads before the tool says which tab');
   v.notify('ui/notifications/tool-result', { structuredContent: { view: 'postgres' } });
   await v.settle();
-  assert.deepEqual(plain(v.calls), [['view_page', { id: 'postgres' }]]);
+  assert.deepEqual(plain(v.calls), [['view_page', { id: 'postgres', offset: 0 }]]);
   assert.equal(v.frames().length, 1);
   const f = v.frames()[0];
   assert.equal(f.srcdoc, '<p>postgres</p>');
@@ -119,7 +121,7 @@ test('the tool result names the tab, loaded with view_page', async () => {
 
 test('toolInfo in the handshake opens the tool tab at once', async () => {
   const v = await load({ toolInfo: { tool: { name: 'app_publish' } } });
-  assert.deepEqual(plain(v.calls), [['view_page', { id: 'publish' }]]);
+  assert.deepEqual(plain(v.calls), [['view_page', { id: 'publish', offset: 0 }]]);
   assert.ok(v.button('publish').classList.contains('on'));
 });
 
@@ -127,7 +129,7 @@ test('without any hint the view falls back to APP', async () => {
   const v = await load();
   v.timers.forEach((f) => f());
   await v.settle();
-  assert.deepEqual(plain(v.calls), [['view_page', { id: 'app' }]]);
+  assert.deepEqual(plain(v.calls), [['view_page', { id: 'app', offset: 0 }]]);
 });
 
 test('a tab is a host: handshake with the theme, requests relayed with their errors', async () => {
@@ -193,7 +195,7 @@ test('a host without nested iframes gets the flat mode: one tab written over the
 
   v.timers[0](); // the probe times out
   await v.settle();
-  assert.deepEqual(plain(v.calls), [['view_page', { id: 'publish' }]]);
+  assert.deepEqual(plain(v.calls), [['view_page', { id: 'publish', offset: 0 }]]);
   assert.equal(v.frames().length, 0, 'no nested iframe');
   assert.deepEqual(v.written, ['<p>publish</p>']);
   assert.ok(v.attached() >= 1, 'the shell bridge listens again before calling');
@@ -211,7 +213,7 @@ test('a host without nested iframes gets the flat mode: one tab written over the
   v.window.__trustant = { stop() { stopped = true; } };
   bar.children.find((b) => b.dataset.tab === 'code').onclick();
   await v.settle();
-  assert.deepEqual(plain(v.calls.at(-1)), ['view_page', { id: 'code' }]);
+  assert.deepEqual(plain(v.calls.at(-1)), ['view_page', { id: 'code', offset: 0 }]);
   assert.equal(v.written.at(-1), '<p>code</p>');
   assert.ok(stopped, 'the APP shim stops polling when its tab is left');
   assert.equal(v.window.__trustant, undefined);
@@ -220,7 +222,7 @@ test('a host without nested iframes gets the flat mode: one tab written over the
   // Reload writes the same tab again.
   v.document.body.children[0].children[9].onclick();
   await v.settle();
-  assert.deepEqual(plain(v.calls.at(-1)), ['view_page', { id: 'code' }]);
+  assert.deepEqual(plain(v.calls.at(-1)), ['view_page', { id: 'code', offset: 0 }]);
   assert.equal(v.written.at(-1), '<p>code</p>');
 });
 
@@ -264,8 +266,39 @@ test('Reload loads the shown tab again in a new frame', async () => {
   assert.ok(reload, 'the strip has a Reload button');
   reload.onclick();
   await v.settle();
-  assert.deepEqual(plain(v.calls), [['view_page', { id: 'postgres' }], ['view_page', { id: 'postgres' }]]);
+  assert.deepEqual(plain(v.calls), [['view_page', { id: 'postgres', offset: 0 }], ['view_page', { id: 'postgres', offset: 0 }]]);
   assert.equal(v.frames().length, 1, 'the old frame is gone');
   assert.notEqual(v.frames()[0], before);
   assert.ok(v.button('postgres').classList.contains('on'));
+});
+
+test('a big page arrives in pieces (offset, next) and is joined', async () => {
+  const v = await load();
+  const page = '<p>' + 'x'.repeat(25) + '</p>';
+  v.setCall(async (name, args) => {
+    const end = Math.min(page.length, args.offset + 10);
+    return { content: [{ type: 'text', text: page.slice(args.offset, end) }],
+      structuredContent: { next: end === page.length ? 0 : end, total: page.length, version: 'v1' } };
+  });
+  v.notify('ui/notifications/tool-result', { structuredContent: { view: 'app' } });
+  for (let i = 0; i < 5; i++) await v.settle();
+  assert.deepEqual(plain(v.calls.map((c) => c[1].offset)), [0, 10, 20, 30]);
+  assert.equal(v.frames()[0].srcdoc, page);
+});
+
+test('a tab that fails to load shows why; a click on it tries again', async () => {
+  const v = await load();
+  v.setCall(async () => { throw new Error('result too large'); });
+  v.notify('ui/notifications/tool-result', { structuredContent: { view: 'app' } });
+  await v.settle();
+  assert.equal(v.frames().length, 1, 'the failed frame stays in view');
+  const f = v.frames()[0];
+  assert.match(f.srcdoc, /App: result too large/);
+  assert.ok(!f.classList.contains('off'));
+  v.setCall(async (name, args) => ({ content: [{ type: 'text', text: '<p>' + args.id + '</p>' }] }));
+  v.button('app').onclick();
+  await v.settle();
+  assert.equal(v.frames().length, 1);
+  assert.notEqual(v.frames()[0], f, 'a new frame');
+  assert.equal(v.frames()[0].srcdoc, '<p>app</p>');
 });

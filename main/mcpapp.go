@@ -673,6 +673,10 @@ func bundleStatus(app string) map[string]any {
 	return out
 }
 
+type mcpBundleArgs struct {
+	Offset *int `json:"offset,omitempty" jsonschema:"byte offset of the piece to return; omitted: the whole page"`
+}
+
 func registerMCPAppTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "app_show",
@@ -717,11 +721,14 @@ func registerMCPAppTools(s *mcp.Server) {
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "app_bundle", Description: "the current app's bundled page (for the app view's live reload).", Meta: appOnly()},
-		func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
+		func(ctx context.Context, req *mcp.CallToolRequest, a mcpBundleArgs) (*mcp.CallToolResult, any, error) {
 			app := mcpApp()
 			cur := mcpBundle.snapshot()
 			if cur == nil || cur.App != app || cur.Version == "" {
 				return mcpError("no bundle for %s: call app_show", app), nil, nil
+			}
+			if a.Offset != nil {
+				return pagePiece(string(cur.HTML), *a.Offset), nil, nil
 			}
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(cur.HTML)}}}, nil, nil
 		})

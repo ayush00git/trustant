@@ -255,6 +255,27 @@
     document.body.appendChild(d);
   }
 
+  // bundle loads the page with app_bundle piece by piece (offset, next), as
+  // the workbench view loads it: megabytes may not fit one tool result.
+  function bundle() {
+    var parts = [], version = null, tries = 0;
+    function piece(offset) {
+      return call("app_bundle", { offset: offset }).then(function (r) {
+        var sc = (r && r.structuredContent) || {};
+        if (typeof sc.next !== "number") return text(r);
+        if (offset > 0 && sc.version !== version) {
+          if (++tries > 3) throw new Error("the bundle keeps changing");
+          parts = [];
+          return piece(0);
+        }
+        version = sc.version;
+        parts.push(text(r));
+        return sc.next ? piece(sc.next) : parts.join("");
+      });
+    }
+    return piece(0);
+  }
+
   // Live reload: when the server built a new bundle, swap the document in place.
   var busy = false;
   function poll() {
@@ -263,8 +284,7 @@
     call("app_version", {}).then(function (r) {
       var o = structured(r);
       if (!o.version || o.version === T.version) return;
-      return call("app_bundle", {}).then(function (b) {
-        var html = text(b);
+      return bundle().then(function (html) {
         if (!html) throw new Error("empty bundle");
         T.version = o.version;
         document.open();

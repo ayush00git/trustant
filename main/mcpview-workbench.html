@@ -212,12 +212,40 @@
   // ---------------------------------------------------------------- frames
   function loadingPage(text) {
     var dark = currentTheme() === "dark";
-    return '<!doctype html><html><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;' +
+    return '<!doctype html><html><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;text-align:center;white-space:pre-wrap;' +
       'font:13px system-ui,sans-serif;background:' + (dark ? "#1c1c1c" : "#fff") + ";color:" + (dark ? "#b3b3b3" : "#6b7280") + '">' +
       text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</body></html>";
   }
 
+  // pageOf loads a tab's page with view_page piece by piece (offset, next):
+  // an app's page is megabytes, more than a host may relay as one tool
+  // result. A piece of another version (the page changed meanwhile) starts
+  // again; a server without pieces answers the whole page at once.
+  function pageOf(call, id, progress) {
+    var parts = [], version = null, tries = 0;
+    function piece(offset) {
+      return call("view_page", { id: id, offset: offset }).then(function (r) {
+        var text = ((r && r.content) || []).filter(function (c) { return c.type === "text"; }).map(function (c) { return c.text; }).join("");
+        var sc = (r && r.structuredContent) || {};
+        if (typeof sc.next !== "number") return text;
+        if (offset > 0 && sc.version !== version) {
+          if (++tries > 3) throw new Error("the page keeps changing");
+          parts = [];
+          return piece(0);
+        }
+        version = sc.version;
+        parts.push(text);
+        if (!sc.next) return parts.join("");
+        if (progress) progress(sc.next, sc.total);
+        return piece(sc.next);
+      });
+    }
+    return piece(0);
+  }
+
   function ensure(id) {
+    // A tab that failed to load is loaded again (a click on it, Reload).
+    if (frames[id] && frames[id].failed) { frames[id].remove(); delete frames[id]; }
     if (frames[id]) return frames[id];
     var f = document.createElement("iframe");
     // Never allow-same-origin: the tab must not reach this page or the host.
@@ -227,8 +255,10 @@
     f.srcdoc = loadingPage("Loading " + tab(id).title + "…");
     stage.insertBefore(f, divider);
     frames[id] = f;
-    TV.call("view_page", { id: id }).then(function (r) {
-      var html = ((r && r.content) || []).filter(function (c) { return c.type === "text"; }).map(function (c) { return c.text; }).join("");
+    pageOf(TV.call, id, function (done, total) {
+      if (frames[id] === f) f.srcdoc = loadingPage("Loading " + tab(id).title + "… " + Math.round(100 * done / total) + "%");
+    }).then(function (html) {
+      if (frames[id] !== f) return;
       f.srcdoc = html || loadingPage("Empty page");
       // The probe passed, but a real page must also complete its handshake:
       // if it never does, nested frames do not work here after all.
@@ -237,9 +267,9 @@
       }, TAB_MS);
     }, function (e) {
       if (e && e.unsupportedHost) { TV.notice(); return; }
-      f.srcdoc = loadingPage((e && e.message) || "Loading failed");
-      // Let a later click try again.
-      setTimeout(function () { if (frames[id] === f) { f.remove(); delete frames[id]; } }, 0);
+      // Keep the error in view; a click on the tab or Reload tries again.
+      f.failed = true;
+      f.srcdoc = loadingPage(tab(id).title + ": " + ((e && e.message) || "loading failed") + "\n\nClick the tab or Reload to try again.");
     });
     return f;
   }
@@ -430,8 +460,7 @@
       flatBar(id);
     };
     shellTV.attach();                  // the last page written erased its listener
-    shellTV.call("view_page", { id: id }).then(function (r) {
-      var html = ((r && r.content) || []).filter(function (x) { return x.type === "text"; }).map(function (x) { return x.text; }).join("");
+    pageOf(shellTV.call, id).then(function (html) {
       show(html || loadingPage("Empty page"));
     }, function (e) {
       if (e && e.unsupportedHost) { show(loadingPage(e.message)); return; }

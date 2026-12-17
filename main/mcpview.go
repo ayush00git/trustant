@@ -25,8 +25,11 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"fmt"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -117,7 +120,41 @@ func viewPage(ctx context.Context, id string) (string, error) {
 }
 
 type mcpViewPageArgs struct {
-	ID string `json:"id" jsonschema:"the tab: app, publish, postgres, redis, milvus, web, data, api or code"`
+	ID     string `json:"id" jsonschema:"the tab: app, publish, postgres, redis, milvus, web, data, api or code"`
+	Offset *int   `json:"offset,omitempty" jsonschema:"byte offset of the piece to return; omitted: the whole page"`
+}
+
+// mcpPagePiece is the most of a page one view_page/app_bundle call returns
+// when the caller asks for pieces (offset). An app's bundled page is 0.5-3 MB:
+// as one tool result it may exceed what the host relays to a view (Claude
+// Desktop showed a blank APP tab), so the views fetch it piece by piece.
+var mcpPagePiece = 64 << 10
+
+// pagePiece returns the piece of page at offset: the text (cut on a UTF-8
+// boundary), next (the offset of the following piece, 0 after the last),
+// total and version (a hash of the page: a piece of another version means
+// the page changed meanwhile and the caller starts again).
+func pagePiece(page string, offset int) *mcp.CallToolResult {
+	if offset < 0 || offset > len(page) {
+		return mcpError("offset %d outside the page (%d bytes)", offset, len(page))
+	}
+	end := offset + mcpPagePiece
+	if end >= len(page) {
+		end = len(page)
+	} else {
+		for end > offset && !utf8.RuneStart(page[end]) {
+			end--
+		}
+	}
+	next := end
+	if end == len(page) {
+		next = 0
+	}
+	sum := sha256.Sum256([]byte(page))
+	return &mcp.CallToolResult{
+		Content:           []mcp.Content{&mcp.TextContent{Text: page[offset:end]}},
+		StructuredContent: map[string]any{"next": next, "total": len(page), "version": hex.EncodeToString(sum[:8])},
+	}
 }
 
 func registerMCPWorkbenchView(s *mcp.Server) {
@@ -126,6 +163,9 @@ func registerMCPWorkbenchView(s *mcp.Server) {
 			page, err := viewPage(ctx, a.ID)
 			if err != nil {
 				return mcpError("%s", err), nil, nil
+			}
+			if a.Offset != nil {
+				return pagePiece(page, *a.Offset), nil, nil
 			}
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: page}}}, nil, nil
 		})

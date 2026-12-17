@@ -36,6 +36,8 @@ The separate publish view goes away (`ui://trustant/publish.html` is no longer r
    - SQL…DATA: `mcpview-postgres/redis/milvus/bucket.html` unchanged.
    - CODE: new `mcpview-code.html` — file tree + viewer/editor of the current app over the existing `files_list`/`files_read`/`files_write`/`files_delete` tools (write deploys as today; read-only files shown read-only).
    - Pages come from a new app-only tool `view_page {id}` returning the rendered HTML (bridge inlined), so the shell resource stays small and each page loads only when its tab is first opened.
+   - **Pages in pieces.** `view_page {id, offset}` and `app_bundle {offset}` return at most 64 KiB of the page (UTF-8 boundary) with `structuredContent {next, total, version}` (`next` 0 after the last piece; another `version` mid-way restarts). Without `offset`: the whole page. The shell and the shim's live reload always fetch in pieces: a 537 KB app page in one tool result left the APP tab blank in Claude Desktop. The tab shows "Loading App… n%".
+   - **Load errors.** A tab whose page fails keeps its frame and shows the error with "Click the tab or Reload to try again"; a click on the tab or Reload loads it anew. (Before, the frame was dropped at once, leaving an empty pane.)
 4. **Go side**:
    - `mcpview.go`: register `ui://trustant/workbench.html`, `view_page`, `app_api`, `app_code`; `viewMeta(mcpWorkbenchURI)` on `app_show`, `app_publish`, the five browser tools, `app_api` and `app_code`.
    - Remove the `publish.html` and the per-browser `ui://trustant/<id>.html` resources and `ui://trustant/app.html`; keep the tools' text results (so agents without MCP Apps still work). Resource subscribe/watch keyed on the workbench URI.
@@ -47,8 +49,8 @@ The separate publish view goes away (`ui://trustant/publish.html` is no longer r
 - Fullscreen: APP asks for fullscreen today; the shell asks for it once for all tabs.
 
 ## Tests
-- Go: every view tool's `_meta.ui.resourceUri` is the workbench URI and its result carries `view`; `view_page` serves each page with the bridge; no model-visible tool takes a secret (existing test still passes); publish/app/browser resources are gone.
-- `node --test`: shell relay (handshake, tools/call relay, tab from tool-result, dock/undock) with a stub DOM.
+- Go: every view tool's `_meta.ui.resourceUri` is the workbench URI and its result carries `view`; `view_page` serves each page with the bridge; `view_page`/`app_bundle` in pieces join to the whole page, a piece never cuts a UTF-8 rune; no model-visible tool takes a secret (existing test still passes); publish/app/browser resources are gone.
+- `node --test`: shell relay (handshake, tools/call relay, tab from tool-result, dock/undock) with a stub DOM; a page in pieces is joined; a failed tab shows its error and a click loads it again.
 
 ## Docs
 Update `spec/22-mcpserver.md` (§ views), `spec/23-browsers.md`, AGENTS.md MCP section, the server instructions text (db_*/app_publish/app_show now open tabs of one view).

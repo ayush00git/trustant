@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -129,5 +130,35 @@ func TestWithView(t *testing.T) {
 	res = withView(structuredResult(map[string]any{"x": 1}), "data")
 	if sc := res.StructuredContent.(map[string]any); sc["x"] != 1 || sc["view"] != "data" {
 		t.Errorf("%v", sc)
+	}
+}
+
+func TestPagePiece(t *testing.T) {
+	defer func(n int) { mcpPagePiece = n }(mcpPagePiece)
+	mcpPagePiece = 4
+	page := "abcàèìxyz" // multi-byte runes across the piece boundaries
+	var got strings.Builder
+	offset := 0
+	for i := 0; i < 20; i++ {
+		res := pagePiece(page, offset)
+		text := res.Content[0].(*mcp.TextContent).Text
+		if !utf8.ValidString(text) {
+			t.Fatalf("piece at %d cuts a rune: %q", offset, text)
+		}
+		got.WriteString(text)
+		sc := res.StructuredContent.(map[string]any)
+		if sc["total"] != len(page) || sc["version"] == "" {
+			t.Fatalf("piece meta %v", sc)
+		}
+		if sc["next"] == 0 {
+			break
+		}
+		offset = sc["next"].(int)
+	}
+	if got.String() != page {
+		t.Errorf("pieces join to %q", got.String())
+	}
+	if res := pagePiece(page, len(page)+1); !res.IsError {
+		t.Error("offset past the end must fail")
 	}
 }
