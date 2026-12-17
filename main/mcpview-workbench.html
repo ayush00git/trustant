@@ -100,6 +100,15 @@
     b.appendChild(s);
     return s;
   }
+  var RELOAD_ICON = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 11a8 8 0 1 0-2.3 5.7\"/><path d=\"M20 4v7h-7\"/></svg>";
+  // reloadButton: icon over "Reload"; reloads the tab on show (see reload()).
+  function reloadButton() {
+    var b = document.createElement("button");
+    b.className = "reload";
+    b.title = "Reload this tab";
+    b.innerHTML = RELOAD_ICON + "<span>Reload</span>";
+    return b;
+  }
   var HEAD = 28, SPLIT = 4;
   // This page's own bridge: in flat mode it outlives the pages written over it.
   var shellTV = TV;
@@ -133,6 +142,21 @@
     strip.insertBefore(b, strip.querySelector(".grow"));
     buttons[t.id] = b;
   });
+  var reloadBtn = reloadButton();
+  reloadBtn.onclick = function () { reload(); };
+  strip.appendChild(reloadBtn);
+
+  // reload drops the shown tab's frame and loads its page again (view_page),
+  // so a rebuilt app or a changed page shows up without reopening the view.
+  function reload() {
+    var id = state.active || state.docked;
+    if (!id) return;
+    if (nested === false) { flat(id); return; }
+    var f = frames[id];
+    if (f) { f.remove(); delete frames[id]; }
+    ensure(id);
+    layout();
+  }
 
   function paintStrip() {
     TABS.forEach(function (t) {
@@ -431,6 +455,12 @@
       if (svg) svg.style.cssText = "width:22px;height:22px;display:block";
       nav.appendChild(b);
     });
+    var rb = reloadButton();
+    rb.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:3px;margin-left:auto;font:inherit;letter-spacing:.06em;" +
+      "text-transform:uppercase;background:none;border:0;cursor:pointer;white-space:nowrap;padding:9px 12px 7px;color:" + (dark ? "#b3b3b3" : "#555");
+    rb.querySelector("svg").style.cssText = "width:22px;height:22px;display:block";
+    rb.onclick = function () { rb.querySelector("span").textContent = "Reload…"; flat(id); };
+    nav.appendChild(rb);
     var body = document.body;
     if (body) body.insertBefore(nav, body.firstChild);
   }

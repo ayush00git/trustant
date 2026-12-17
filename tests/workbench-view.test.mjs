@@ -205,7 +205,8 @@ test('a host without nested iframes gets the flat mode: one tab written over the
   // The tab bar on top of the written page switches tab by writing the next one.
   const bar = v.document.body.children[0];
   assert.equal(bar.id, 'trustantFlatBar');
-  assert.equal(bar.children.length, 8);
+  assert.equal(bar.children.length, 9, 'eight tabs and Reload');
+  assert.equal(bar.children[8].className, 'reload');
   let stopped = false;
   v.window.__trustant = { stop() { stopped = true; } };
   bar.children.find((b) => b.dataset.tab === 'code').onclick();
@@ -215,6 +216,12 @@ test('a host without nested iframes gets the flat mode: one tab written over the
   assert.ok(stopped, 'the APP shim stops polling when its tab is left');
   assert.equal(v.window.__trustant, undefined);
   assert.equal(v.document.body.children[0].id, 'trustantFlatBar');
+
+  // Reload writes the same tab again.
+  v.document.body.children[0].children[8].onclick();
+  await v.settle();
+  assert.deepEqual(plain(v.calls.at(-1)), ['view_page', { id: 'code' }]);
+  assert.equal(v.written.at(-1), '<p>code</p>');
 });
 
 test('a late probe answer changes nothing once the view went flat', async () => {
@@ -246,4 +253,19 @@ test('a tab that starts keeps the nested mode', async () => {
   await v.settle();
   assert.deepEqual(v.written, []);
   assert.match(v.window.TRUSTANT_VIEW_MODE, /nested mode \(the probe iframe answered\)/);
+});
+
+test('Reload loads the shown tab again in a new frame', async () => {
+  const v = await load();
+  v.notify('ui/notifications/tool-result', { structuredContent: { view: 'postgres' } });
+  await v.settle();
+  const before = v.frames()[0];
+  const reload = v.created.find((e) => e.tag === 'button' && e.className === 'reload');
+  assert.ok(reload, 'the strip has a Reload button');
+  reload.onclick();
+  await v.settle();
+  assert.deepEqual(plain(v.calls), [['view_page', { id: 'postgres' }], ['view_page', { id: 'postgres' }]]);
+  assert.equal(v.frames().length, 1, 'the old frame is gone');
+  assert.notEqual(v.frames()[0], before);
+  assert.ok(v.button('postgres').classList.contains('on'));
 });
