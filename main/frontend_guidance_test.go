@@ -31,7 +31,8 @@ func TestFrontendQualityGuidance(t *testing.T) {
 		"prefers-reduced-motion",
 		"do not default to a grid of\n  identical cards",
 		"frontend npm packages",
-		"apply to Python actions only",
+		"requirement and virtualenv restrictions below apply to Python actions only",
+		"credential and secret rules apply everywhere",
 	} {
 		if !strings.Contains(openserverlessInstructionsMd, want) {
 			t.Errorf("openserverless-instructions.md lacks %q", want)

@@ -59,3 +59,10 @@ server instructions in `main/mcpserver.go`. Findings:
 
 Out of scope: the model and its config; security, platform and architecture
 rules (unchanged).
+
+## Review fixes (PR #326)
+
+- `app_show` (`runViteBuild`) now runs `ensureFreshNodeModules` first, so npm
+  packages an MCP agent adds to `package.json` get installed before the build.
+- Dependencies wording narrowed: only the Python import/requirement/virtualenv
+  rules are Python-only; credential and secret rules apply everywhere.

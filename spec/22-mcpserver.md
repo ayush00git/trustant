@@ -209,7 +209,7 @@ This uses the MCP Apps extension (`@modelcontextprotocol/ext-apps`, protocol `20
 
 ### 6.2 Bundling into one file
 
-1. Write `.trustant/vite.mcpapp.config.mjs` and run `node_modules/.bin/vite build --config <it> --mode development` in the workbench: one build at a time, 5-minute limit.
+1. Run `npm install` when `node_modules` is older than `package.json`/the lockfile (an MCP agent has no shell, so packages it adds are installed here — #307). Write `.trustant/vite.mcpapp.config.mjs` and run `node_modules/.bin/vite build --config <it> --mode development` in the workbench: one build at a time, 5-minute limit.
    - The config loads the app's own `vite.config.*` (`loadConfigFromFile`) and merges in: `base: "./"`, `outDir: .trustant/mcpapp/dist`, `assetsInlineLimit` 1 GiB, `cssCodeSplit: false`, `modulePreload: false`, `copyPublicDir: false`, and `inlineDynamicImports` with `manualChunks` removed.
    - The app's config and `package.json` are never changed, and no npm package is added.
 2. Go inlines the files Vite emitted:

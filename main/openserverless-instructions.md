@@ -868,8 +868,9 @@ Examples of idempotent setup:
 ## Dependencies
 
 - Add frontend dependencies to `package.json`, then run `npm install`. Frontend
-  packages are allowed whenever they improve the result; the restrictions below
-  apply to Python actions only.
+  packages are allowed whenever they improve the result; the Python import,
+  requirement and virtualenv restrictions below apply to Python actions only.
+  The credential and secret rules apply everywhere, `src/` included.
 - Python actions may import only the standard library and the libraries the
   OpenServerless Python 3.12 runtime already ships
   ([requirements.txt](https://raw.githubusercontent.com/trustable-ai/openserverless-runtimes/refs/heads/0.9.0/runtime/python/v3.12/requirements.txt)):
