@@ -285,7 +285,7 @@ Issue #322. Every view of the current app is a tab of **one** MCP App, `ui://tru
 | `app_publish` | PUBLISH (§7a) |
 | `db_postgres`, `db_redis`, `db_milvus` | SQL, CACHE, VECTORDB (§7b): PostgreSQL, Redis, Milvus |
 | `bucket_web`, `bucket_data` | WEB, DATA (§7b) |
-| `app_api` | API: the app's functions (`action_list`); pick one, add key/value parameters (+ Add, ✕ removes) and Call it through `app_fetch` — GET puts them in the query string, POST sends them as a JSON object (a value that parses as JSON is sent typed, any other as a string); the request is previewed and the response shown with status, content type, time and body (pretty-printed when JSON) |
+| `app_api` | API: the app's functions (`action_list`); pick one, add key/value parameters (+ Add, ✕ removes), an optional sub-path (`/api/my/<pkg>/<name>/<path>`) and key/value headers, and Call it through `app_fetch` — GET puts the parameters in the query string, POST sends them as a JSON object (a value that parses as JSON is sent typed, any other as a string; `Content-Type: application/json` unless a typed header sets it); the request is previewed and the response shown with status, content type, time and body (pretty-printed when JSON). The same page is the API tab of the workbench Chat panel (spec/23-browsers.md §2) |
 | `app_code` | CODE: the app's files over `files_list`/`files_read`/`files_write`/`files_delete` (same rules as for the agent: managed files read-only, credentials never read, a write under `packages/` deploys; a new file is written with `deploy:false`) |
 
 There is no other `ui://` resource but the apps view (§3a): `ui://trustant/app.html`, `publish.html` and `<browser>.html` are gone.

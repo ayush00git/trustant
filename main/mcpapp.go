@@ -548,6 +548,11 @@ var fetchSkipped = map[string]bool{"host": true, "connection": true, "content-le
 // to OPS_HOST (opsHost), with that host as Host (changeOrigin). Any other path
 // is a 404, since the page itself is already inlined.
 func appFetch(ctx context.Context, a mcpFetchArgs) (map[string]any, error) {
+	return appFetchFor(ctx, mcpApp(), a)
+}
+
+// appFetchFor is appFetch for any app of the workbench (the Chat panel's API tab).
+func appFetchFor(ctx context.Context, app string, a mcpFetchArgs) (map[string]any, error) {
 	if !strings.HasPrefix(a.Path, "/") || strings.HasPrefix(a.Path, "//") {
 		return nil, fmt.Errorf("path must start with a single /: %q", a.Path)
 	}
@@ -578,7 +583,7 @@ func appFetch(ctx context.Context, a mcpFetchArgs) (map[string]any, error) {
 			"headers": map[string]string{"content-type": "text/plain"},
 			"body":    base64.StdEncoding.EncodeToString([]byte("not an API path: only /api/my/... is served"))}, nil
 	}
-	host, err := opsHost()
+	host, err := opsHostFor(app)
 	if err != nil {
 		return nil, err
 	}

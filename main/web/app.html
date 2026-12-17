@@ -1270,8 +1270,9 @@
             { id: 'app', label: 'App' }
         ];
         // The tabs of the Chat panel (spec/3-app.md "Chat tabs"): the chat
-        // itself, the code (spec/11-files.md) and the data browsers
-        // (spec/23-browsers.md). A browser tab
+        // itself, the code (spec/11-files.md), the data browsers
+        // (spec/23-browsers.md) and the API tab (the app's functions,
+        // spec/22-mcpserver.md §6a). A browser tab
         // shows its view in place of the chat.
         const CHAT_TABS = [
             { id: 'chat', label: 'Chat' },
@@ -1280,7 +1281,8 @@
             { id: 'redis', label: 'Redis', browser: true },
             { id: 'milvus', label: 'Milvus', browser: true },
             { id: 'web', label: 'Web', browser: true },
-            { id: 'data', label: 'Data', browser: true }
+            { id: 'data', label: 'Data', browser: true },
+            { id: 'api', label: 'API', browser: true }
         ];
         const PANELS_KEY = 'trustant.panels';
         const PANEL_MIN_WIDTH = 160;

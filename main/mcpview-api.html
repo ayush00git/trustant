@@ -6,8 +6,10 @@
 <title>API</title>
 <!-- Trustant API view (spec/22-mcpserver.md §6a, issue #322): the API tab of
      the workbench view. Lists the current app's functions (action_list) and
-     calls one through app_fetch (/api/my/<pkg>/<name>): key/value parameters
-     become the query string of a GET or the JSON body of a POST. -->
+     calls one through app_fetch (/api/my/<pkg>/<name>[/<path>]): key/value
+     parameters become the query string of a GET or the JSON body of a POST,
+     key/value headers are sent as they are. Also a tab of the workbench Chat
+     panel (web/js/viewhost.js), where the same calls go to /api/browse/call. -->
 <style>
   :root { --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; --soft:#f9fafb; --err:#b91c1c; --ok:#047857; --bg:#fff; --sel:#f3f3f3; --accent-ink:var(--accent); --on-accent:#fff; }
   html[data-theme="light"] { color-scheme:light; --bg:#fff; --fg:#191919; --muted:#555555; --line:#e5e5e5; --soft:#f5f5f5; --sel:#ededed; --accent:#0284c7; --accent-ink:#0369a1; --on-accent:#fff; --err:#d32f2f; --ok:#15803d; }
@@ -48,6 +50,7 @@
   .row { display:flex; gap:6px; margin-bottom:6px; }
   .row input.k { width:34%; }
   .row input.v { flex:1; }
+  #subpath { width:30%; min-width:90px; }
   pre { margin:0; padding:8px 10px; background:var(--soft); border:1px solid var(--line); border-radius:6px; overflow:auto; white-space:pre-wrap; word-break:break-word;
     font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; max-height:50vh; }
   .status { font-weight:600; }
@@ -82,12 +85,17 @@
         <div class="bar">
           <select id="method" title="HTTP method"><option>GET</option><option>POST</option></select>
           <span class="mono url grow" id="url"></span>
+          <input id="subpath" class="mono" placeholder="/sub/path" title="A path after the function's URL (optional)" autocomplete="off">
           <button id="callBtn" class="primary" title="Call the function (Ctrl/Cmd+Enter)">Call</button>
         </div>
         <div class="block">
           <h2><span class="grow">Parameters</span><button id="addBtn" title="Add a parameter">+ Add</button></h2>
           <div id="params"></div>
           <div class="muted" id="hint"></div>
+        </div>
+        <div class="block">
+          <h2><span class="grow">Headers</span><button id="addHeaderBtn" title="Add a header">+ Add</button></h2>
+          <div id="headers"></div>
         </div>
         <div class="block">
           <h2>Request</h2>
@@ -105,7 +113,8 @@
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var fns = [], cur = null;
-  var forms = {}; // function -> { method, params: [[key, value], ...] }, kept while the tab lives
+  // function -> { method, path, params: [[key, value], ...], headers: [[name, value], ...] }, kept while the tab lives
+  var forms = {};
 
   function note(t, cls) {
     var n = $("note");
@@ -155,7 +164,8 @@
       s.className = "d" + (f.deployed === "never" || f.changed_since ? " warn" : "");
       s.textContent = f.deployed === "never" ? "not deployed" : f.changed_since ? "changed since its deploy" : "deployed " + when(f.deployed);
       d.appendChild(n);
-      d.appendChild(s);
+      // Without a deploy record (the workbench Chat panel) there is nothing to say.
+      if (f.deployed) d.appendChild(s);
       d.onclick = function () { select(f.action); };
       list.appendChild(d);
     });
@@ -166,7 +176,7 @@
   }
 
   // ------------------------------------------------------------------ form
-  function form() { return forms[cur] || (forms[cur] = { method: "GET", params: [["", ""]] }); }
+  function form() { return forms[cur] || (forms[cur] = { method: "GET", path: "", params: [["", ""]], headers: [["", ""]] }); }
 
   function select(name) {
     cur = name;
@@ -176,30 +186,33 @@
     draw();
     if (!name) return;
     $("method").value = form().method;
-    drawParams();
+    $("subpath").value = form().path;
+    drawPairs("params", form().params, "key", "value", "parameter");
+    drawPairs("headers", form().headers, "Header-Name", "value", "header");
   }
 
-  function drawParams() {
-    var box = $("params"), f = form();
-    box.innerHTML = "";
-    f.params.forEach(function (p, i) {
+  // drawPairs draws the key/value rows of list (parameters or headers) in box.
+  function drawPairs(box, list, kph, vph, what) {
+    var el = $(box);
+    el.innerHTML = "";
+    list.forEach(function (p, i) {
       var row = document.createElement("div");
       row.className = "row";
       var k = document.createElement("input");
-      k.className = "k mono"; k.placeholder = "key"; k.value = p[0]; k.autocomplete = "off";
+      k.className = "k mono"; k.placeholder = kph; k.value = p[0]; k.autocomplete = "off";
       var v = document.createElement("input");
-      v.className = "v mono"; v.placeholder = "value"; v.value = p[1]; v.autocomplete = "off";
+      v.className = "v mono"; v.placeholder = vph; v.value = p[1]; v.autocomplete = "off";
       k.oninput = function () { p[0] = k.value; preview(); };
       v.oninput = function () { p[1] = v.value; preview(); };
       var x = document.createElement("button");
-      x.className = "x"; x.textContent = "✕"; x.title = "Remove this parameter";
+      x.className = "x"; x.textContent = "✕"; x.title = "Remove this " + what;
       x.onclick = function () {
-        f.params.splice(i, 1);
-        if (!f.params.length) f.params.push(["", ""]);
-        drawParams();
+        list.splice(i, 1);
+        if (!list.length) list.push(["", ""]);
+        drawPairs(box, list, kph, vph, what);
       };
       row.appendChild(k); row.appendChild(v); row.appendChild(x);
-      box.appendChild(row);
+      el.appendChild(row);
     });
     preview();
   }
@@ -208,33 +221,44 @@
   function value(s) {
     try { return JSON.parse(s); } catch (e) { return s; }
   }
-  function pairs() {
-    return form().params.filter(function (p) { return p[0].trim() !== ""; });
+  function pairs(list) {
+    return list.filter(function (p) { return p[0].trim() !== ""; });
+  }
+  // subpath: the typed path, as /a/b (leading slashes folded, none if empty).
+  function subpath() {
+    var p = form().path.trim().replace(/^\/+/, "");
+    return p ? "/" + p : "";
   }
 
   // request builds what Call sends: path (with the query of a GET) and body.
   function request() {
-    var f = form(), path = "/api/my/" + cur, body = "";
+    var f = form(), path = "/api/my/" + cur + subpath(), body = "", query = "", headers = {};
+    pairs(f.headers).forEach(function (h) { headers[h[0].trim()] = h[1]; });
     if (f.method === "GET") {
-      var q = pairs().map(function (p) { return encodeURIComponent(p[0].trim()) + "=" + encodeURIComponent(p[1]); }).join("&");
-      if (q) path += "?" + q;
+      var q = pairs(f.params).map(function (p) { return encodeURIComponent(p[0].trim()) + "=" + encodeURIComponent(p[1]); }).join("&");
+      if (q) query = "?" + q;
     } else {
       var o = {};
-      pairs().forEach(function (p) { o[p[0].trim()] = value(p[1]); });
+      pairs(f.params).forEach(function (p) { o[p[0].trim()] = value(p[1]); });
       body = JSON.stringify(o, null, 2);
+      var typed = Object.keys(headers).some(function (k) { return k.toLowerCase() === "content-type"; });
+      if (!typed) headers["Content-Type"] = "application/json";
     }
-    return { method: f.method, path: path, body: body };
+    return { method: f.method, path: path + query, sub: subpath() + query, body: body, headers: headers };
   }
 
   function preview() {
     if (!cur) return;
     var r = request(), fn = fns.filter(function (f) { return f.action === cur; })[0];
-    $("url").textContent = (fn && fn.url) || r.path;
-    $("url").title = (fn && fn.url) || r.path;
+    var url = fn && fn.url ? fn.url + r.sub : r.path;
+    $("url").textContent = (fn && fn.url ? fn.url : "/api/my/" + cur) + subpath();
+    $("url").title = url;
     $("hint").textContent = r.method === "GET"
       ? "GET: the parameters go in the query string."
       : "POST: the parameters become a JSON object. A value that is valid JSON (42, true, null, {…}, […]) is sent as such, any other as a string.";
-    $("request").textContent = r.method + " " + r.path + (r.method === "POST" ? "\nContent-Type: application/json\n\n" + r.body : "");
+    var lines = [r.method + " " + r.path];
+    Object.keys(r.headers).forEach(function (k) { lines.push(k + ": " + r.headers[k]); });
+    $("request").textContent = lines.join("\n") + (r.method === "POST" ? "\n\n" + r.body : "");
   }
 
   // ------------------------------------------------------------------ call
@@ -253,7 +277,8 @@
     if (!cur) return;
     var r = request(), btn = $("callBtn"), t0 = Date.now();
     var args = { method: r.method, path: r.path };
-    if (r.method === "POST") { args.headers = { "Content-Type": "application/json" }; args.body = b64(r.body); }
+    if (Object.keys(r.headers).length) args.headers = r.headers;
+    if (r.method === "POST") args.body = b64(r.body);
     btn.disabled = true;
     btn.textContent = "Calling…";
     note("");
@@ -274,12 +299,15 @@
   }
 
   $("method").onchange = function () { form().method = $("method").value; preview(); };
-  $("addBtn").onclick = function () {
-    form().params.push(["", ""]);
-    drawParams();
-    var keys = $("params").querySelectorAll("input.k");
+  function addRow(box, list, kph, what) {
+    list.push(["", ""]);
+    drawPairs(box, list, kph, "value", what);
+    var keys = $(box).querySelectorAll("input.k");
     if (keys.length) keys[keys.length - 1].focus();
-  };
+  }
+  $("addBtn").onclick = function () { addRow("params", form().params, "key", "parameter"); };
+  $("addHeaderBtn").onclick = function () { addRow("headers", form().headers, "Header-Name", "header"); };
+  $("subpath").oninput = function () { form().path = $("subpath").value; preview(); };
   $("callBtn").onclick = call;
   $("refreshBtn").onclick = load;
   $("filter").oninput = draw;

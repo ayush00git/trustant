@@ -54,7 +54,8 @@ added by `trustant-auth.js`).
   title, reason?}}}`. `app.html` uses it to disable the browsers whose service
   is missing (the reason is the item's tooltip). Reasons: not launched; no
   PostgreSQL URL; no Redis service/port, or an invalid prefix; no Milvus host;
-  no S3 host; no web/data bucket.
+  no S3 host; no web/data bucket. It also lists `api` (always configured):
+  the API tab, see below.
 - `GET /api/browse/view/<id>` → the view with the bridge inlined;
   `Content-Security-Policy` (`browseViewCSP`: `default-src 'none'`, inline
   script/style, `data:`/`blob:` images and media, `frame-ancestors 'self'`, and
@@ -67,6 +68,13 @@ added by `trustant-auth.js`).
   bad JSON → 400; non-POST → 405. A service error is a **tool error**
   (200, `isError: true`, the message as text), which the view shows. Body
   limit 16 MB; each call has a 30 s timeout.
+- **API tab** (`browseAPICall`). `view/api` is the MCP API tab page
+  (`mcpview-api.html`, spec/22-mcpserver.md §6a), and `call` also takes its two
+  tools for the given app, without the services snapshot: `action_list` (the
+  app's functions in `$WORKBENCH_DIR/<app>/packages`, with their URL on the
+  app's `OPS_HOST`; no `deployed` field, since only `/mcp` deploys keep
+  records) and `app_fetch` (`/api/my/...` only, to that app's `OPS_HOST`). An
+  app that is not checked out is a tool error.
 
 Every other `/api/browse/…` path is 404.
 

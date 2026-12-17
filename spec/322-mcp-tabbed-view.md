@@ -16,7 +16,7 @@ Every view tool opens it with its own tab selected:
 | `app_publish` | PUBLISH |
 | `db_postgres` / `db_redis` / `db_milvus` | SQL / CACHE / VECTORDB (PostgreSQL / Redis / Milvus) |
 | `bucket_web` / `bucket_data` | WEB / DATA |
-| `app_api` (new) | API: the functions (`action_list`), each called through `app_fetch` with key/value parameters — GET query string or POST JSON (values typed when they parse as JSON); request preview and response (status, type, time, body) |
+| `app_api` (new) | API: the functions (`action_list`), each called through `app_fetch` with key/value parameters — GET query string or POST JSON (values typed when they parse as JSON) — an optional sub-path and key/value headers; request preview and response (status, type, time, body). Also a tab of the workbench Chat panel, served by `/api/browse/{view/api,call}` for the panel's app |
 | `app_code` (new) | CODE |
 
 The separate publish view goes away (`ui://trustant/publish.html` is no longer registered); publishing happens in the PUBLISH tab. The apps view (`apps_list`) stays separate.

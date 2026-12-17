@@ -333,14 +333,22 @@ func handleBrowse(w http.ResponseWriter, r *http.Request) {
 		}
 		app := r.URL.Query().Get("app")
 		cfg, err := loadBrowseServices(app)
-		writeJSONStatus(w, http.StatusOK, map[string]any{"app": app, "services": browseServiceStatus(cfg, err)})
+		services := browseServiceStatus(cfg, err)
+		// The API tab needs no service: only the app's functions.
+		services["api"] = map[string]any{"configured": true, "title": "API"}
+		writeJSONStatus(w, http.StatusOK, map[string]any{"app": app, "services": services})
 	case strings.HasPrefix(rest, "view/"):
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		b, ok := browserByID(strings.TrimPrefix(rest, "view/"))
-		if !ok {
+		id := strings.TrimPrefix(rest, "view/")
+		var page string
+		if b, ok := browserByID(id); ok {
+			page = b.page()
+		} else if id == "api" {
+			page = renderView(mcpViewAPI)
+		} else {
 			http.NotFound(w, r)
 			return
 		}
@@ -348,7 +356,7 @@ func handleBrowse(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", browseViewCSP)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		_, _ = io.WriteString(w, b.page())
+		_, _ = io.WriteString(w, page)
 	case rest == "call":
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -363,7 +371,8 @@ func handleBrowse(w http.ResponseWriter, r *http.Request) {
 			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "invalid request: " + err.Error()})
 			return
 		}
-		if _, ok := browseTools()[req.Name]; !ok {
+		_, known := browseTools()[req.Name]
+		if !known && !browseAPITools[req.Name] {
 			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("unknown browser tool %q", req.Name)})
 			return
 		}
@@ -371,9 +380,48 @@ func handleBrowse(w http.ResponseWriter, r *http.Request) {
 			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "invalid app name"})
 			return
 		}
+		if !known {
+			writeJSONStatus(w, http.StatusOK, browseAPICall(r.Context(), req.App, req.Name, req.Arguments))
+			return
+		}
 		writeJSONStatus(w, http.StatusOK, browseCall(r.Context(), req.App, req.Name, req.Arguments))
 	default:
 		http.NotFound(w, r)
+	}
+}
+
+// browseAPITools are the calls of the API tab (mcpview-api.html), which on
+// /mcp are the tools of the same name. Here they work on the app the panel
+// was opened for: its functions, called on its own OPS_HOST, /api/my/... only.
+var browseAPITools = map[string]bool{"action_list": true, "app_fetch": true}
+
+func browseAPICall(ctx context.Context, app, name string, raw json.RawMessage) *browseResult {
+	if _, err := os.Stat(appRootFor(app)); err != nil {
+		return browseErrorResult(fmt.Errorf("%s is not checked out: launch it once", app))
+	}
+	switch name {
+	case "action_list":
+		actions := actionStatusFor(app)
+		// Deploy records are kept by /mcp deploys only: a function deployed
+		// from the workbench would read "never", so leave the field out.
+		for _, a := range actions {
+			if a["deployed"] == "never" {
+				delete(a, "deployed")
+			}
+		}
+		return browseOKResult(name, map[string]any{"actions": actions})
+	default: // app_fetch
+		var a mcpFetchArgs
+		if len(raw) > 0 && string(raw) != "null" {
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return browseErrorResult(fmt.Errorf("invalid arguments: %w", err))
+			}
+		}
+		out, err := appFetchFor(ctx, app, a)
+		if err != nil {
+			return browseErrorResult(err)
+		}
+		return browseOKResult(name, out)
 	}
 }
 

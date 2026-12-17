@@ -17,11 +17,13 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -327,5 +329,57 @@ func TestBrowseViewsFollowHostTheme(t *testing.T) {
 		if strings.Contains(page, "button:hover:not(:disabled) { background:var(--soft)") {
 			t.Errorf("%s view: the hover background also hits primary/danger buttons", b.ID)
 		}
+	}
+}
+
+// TestBrowseAPITab: the API tab of the Chat panel lists and calls the
+// functions of the app it was opened for, not of the MCP current app.
+func TestBrowseAPITab(t *testing.T) {
+	mcpTestEnv(t)
+	var got string
+	ops := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("X-Trace") + " " + string(b)
+		w.Write([]byte(`{"ok":true}`))
+	}))
+	defer ops.Close()
+	other := filepath.Join(WorkbenchDir, "otherapp")
+	putFile(t, filepath.Join(other, ".env"), "OPS_HOST="+ops.URL+"\n")
+	putFile(t, filepath.Join(other, "packages", "api", "hello.js"), "function main(){}\n")
+
+	if w := browseReq(t, http.MethodGet, "/api/browse/view/api", ""); w.Code != 200 || !strings.Contains(w.Body.String(), "window.TV") ||
+		w.Header().Get("Content-Security-Policy") != browseViewCSP {
+		t.Fatalf("view/api: %d %.200s", w.Code, w.Body.String())
+	}
+	w := browseReq(t, http.MethodGet, "/api/browse/status?app=otherapp", "")
+	if !strings.Contains(w.Body.String(), `"api":{"configured":true`) {
+		t.Errorf("status without api: %s", w.Body.String())
+	}
+
+	w = browseReq(t, http.MethodPost, "/api/browse/call", `{"app":"otherapp","name":"action_list"}`)
+	var res browseResult
+	json.Unmarshal(w.Body.Bytes(), &res)
+	acts, _ := res.StructuredContent["actions"].([]any)
+	if res.IsError || len(acts) != 1 {
+		t.Fatalf("action_list: %s", w.Body.String())
+	}
+	a := acts[0].(map[string]any)
+	if a["action"] != "api/hello" || a["url"] != ops.URL+"/api/my/api/hello" || a["deployed"] != nil {
+		t.Errorf("action %v", a)
+	}
+
+	body := base64.StdEncoding.EncodeToString([]byte(`{"n":1}`))
+	w = browseReq(t, http.MethodPost, "/api/browse/call", `{"app":"otherapp","name":"app_fetch","arguments":{"method":"POST","path":"/api/my/api/hello/x?y=1","headers":{"X-Trace":"t1"},"body":"`+body+`"}}`)
+	res = browseResult{}
+	json.Unmarshal(w.Body.Bytes(), &res)
+	if res.IsError || res.StructuredContent["status"] != float64(200) || got != `POST /api/my/api/hello/x?y=1 t1 {"n":1}` {
+		t.Errorf("app_fetch: %s / %q", w.Body.String(), got)
+	}
+
+	w = browseReq(t, http.MethodPost, "/api/browse/call", `{"app":"missingapp","name":"action_list"}`)
+	res = browseResult{}
+	json.Unmarshal(w.Body.Bytes(), &res)
+	if !res.IsError {
+		t.Errorf("an app not checked out must be an error: %s", w.Body.String())
 	}
 }

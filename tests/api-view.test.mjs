@@ -17,7 +17,8 @@
 
 // The API tab of the workbench view (spec/22-mcpserver.md §6a): it lists the
 // functions with action_list and calls one through app_fetch, the key/value
-// parameters going in the query of a GET or in the JSON body of a POST.
+// parameters going in the query of a GET or in the JSON body of a POST, with an
+// optional sub-path and key/value headers.
 // Run: node --test tests/api-view.test.mjs
 
 import test from 'node:test';
@@ -47,7 +48,7 @@ class El {
   focus() {}
 }
 
-async function load() {
+async function load({ records = true } = {}) {
   const ids = {};
   const document = {
     getElementById: (id) => (ids[id] ||= new El(id)),
@@ -62,8 +63,8 @@ async function load() {
       calls.push([name, args]);
       if (name === 'action_list') {
         return { structuredContent: { actions: [
-          { action: 'api/hello', url: 'http://app.example/api/my/api/hello', deployed: '2026-12-17T10:00:00Z' },
-          { action: 'api/add', url: 'http://app.example/api/my/api/add', deployed: 'never' },
+          { action: 'api/hello', url: 'http://app.example/api/my/api/hello', ...(records ? { deployed: '2026-12-17T10:00:00Z' } : {}) },
+          { action: 'api/add', url: 'http://app.example/api/my/api/add', ...(records ? { deployed: 'never' } : {}) },
         ] } };
       }
       return { structuredContent: reply };
@@ -139,4 +140,43 @@ test('a removed parameter is not sent, and an error status is shown as such', as
   assert.equal(v.calls.at(-1)[1].path, '/api/my/api/hello');
   assert.ok(v.ids.respStatus.className.includes('bad'));
   assert.equal(v.ids.response.textContent, 'boom');
+});
+
+test('a sub-path goes after the function, headers are sent as typed', async () => {
+  const v = await load();
+  v.fn('api/hello').onclick();
+  v.ids.subpath.value = '//items/42';
+  v.ids.subpath.oninput();
+  v.type(v.rows()[0].children[0], 'q');
+  v.type(v.rows()[0].children[1], 'x');
+  const hdr = () => v.ids.headers.children;
+  v.type(hdr()[0].children[0], 'Authorization');
+  v.type(hdr()[0].children[1], 'Bearer abc');
+  v.ids.addHeaderBtn.onclick();
+  v.type(hdr()[1].children[0], 'X-Trace');
+  v.type(hdr()[1].children[1], '1');
+  assert.equal(v.ids.url.textContent, 'http://app.example/api/my/api/hello/items/42');
+  assert.equal(v.ids.request.textContent, 'GET /api/my/api/hello/items/42?q=x\nAuthorization: Bearer abc\nX-Trace: 1');
+  v.ids.callBtn.onclick();
+  await v.settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(v.calls.at(-1))), ['app_fetch', {
+    method: 'GET', path: '/api/my/api/hello/items/42?q=x', headers: { Authorization: 'Bearer abc', 'X-Trace': '1' },
+  }]);
+});
+
+test('POST keeps a Content-Type the user typed', async () => {
+  const v = await load();
+  v.fn('api/add').onclick();
+  v.ids.method.value = 'POST';
+  v.ids.method.onchange();
+  v.type(v.ids.headers.children[0].children[0], 'content-type');
+  v.type(v.ids.headers.children[0].children[1], 'application/vnd.api+json');
+  v.ids.callBtn.onclick();
+  await v.settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(v.calls.at(-1)[1].headers)), { 'content-type': 'application/vnd.api+json' });
+});
+
+test('functions without a deploy record show no deploy line (workbench Chat panel)', async () => {
+  const v = await load({ records: false });
+  assert.equal(v.fn('api/add').children.length, 1);
 });
