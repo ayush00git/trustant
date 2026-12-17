@@ -23,9 +23,9 @@ migration.
 
 Issue #320. The provider choice modal has an **MCP card** after the provider
 cards, in the same style (dashed border: it is not a provider). It shows the
-MCP icon and title, "Build apps from your agent.", "Claude, Claude Code or
-Codex.", a short text, and the Claude / Claude Code / Codex icons at the
-bottom. The grid is `md:grid-cols-4`, `md:grid-cols-3` when the Sovereign AI
+MCP icon and title, "Build apps from your agent.", "Claude, Claude Code,
+Codex or any MCP Apps compatible UI.", a short text, and at the bottom the
+Claude icon once for "Claude, Claude Code", then the Codex icon for "Codex". The grid is `md:grid-cols-4`, `md:grid-cols-3` when the Sovereign AI
 card is removed. Clicking the card opens a modal (`web/js/mcpconnect.js`)
 explaining how to connect Claude (the desktop app), Claude Code and Codex to
 the local Trustant (`trumcp`, registered as `trustant-desktop`):
