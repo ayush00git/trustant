@@ -33,7 +33,7 @@ import (
 
 // legacyNames are the names trumcp registered under before: registering and
 // --clean remove them too, so an agent never lists the server twice.
-var legacyNames = []string{"trustant"}
+var legacyNames = []string{"trustant", "trumcp"}
 
 const (
 	serverName  = "trustant-desktop"
