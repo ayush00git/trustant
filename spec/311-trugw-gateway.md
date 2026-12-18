@@ -123,8 +123,11 @@ created over HTTP (below), so it needs neither the `ops` CLI nor an admin kubeco
   workbench is wiped at restart, which would lose unsaved work when a pod sleeps.
 - Tools left out: `apps_list` and the other app tools, Git push, and the publish **view**
   with its tools (`license_set`, `publish_provision`, `publish_run`, ...). Kept:
-  `app_show`, `app_status`, `app_save`, `app_publish` (below), `publish_status`, files,
-  actions, data browsers, proxied servers.
+  `app_show`, `app_api`, `app_code`, `app_status`, `app_save`, `app_publish` (below),
+  `publish_status`, files, actions, data browsers, proxied servers.
+- The app is shown in the tabbed workbench view (`ui://trustant/workbench.html`, #322),
+  **without its PUBLISH tab**: `view_page` refuses that page and the MCP instructions do not
+  name it.
 - The MCP instructions and `app_status` give the removal time, so Claude can tell the user.
 - The MCP instructions drop `apps_list` and the license text, and say that `app_publish`
   makes the app public.
@@ -274,7 +277,8 @@ volume size, so disk use must be watched.
   PKCE, redirect and refresh-reuse failures; name proposal and simultaneous sign-ups;
   no token before activation; token of user A never reaches pod B; undo on failure;
   removal after 24 hours, activated or not, with retry, and the same email
-  registering again; hosted tool list (no `apps_list`, no publish view tools) and refused routes; hosted
+  registering again; hosted tool list (no `apps_list`, no publish view tools) and refused routes; the hosted
+  workbench view has every tab but PUBLISH; hosted
   `app_publish` asks for no license, and a failed build is a failed publish; the normal
   mode's tools are unchanged. Cluster and Fastmail are faked;
   no mail has a Cc; the activation mail has the one-day notice and the trustant.ai link; one
@@ -302,6 +306,8 @@ Deviations and findings, all included in the text above:
 - The gateway has its own namespace, `trustant-gateway`; the firewall also closes the node
   ports and VXLAN; Traefik gets `externalTrafficPolicy: Local`.
 - OAuth client ids are signed and stateless: registrations use no storage.
+- Rebased on the tabbed workbench view (#322), which came after this plan: hosted mode hides
+  its PUBLISH tab. Not yet checked on the cluster.
 - `app_version`, which an open app view polls, neither wakes a pod nor keeps it awake.
 - User pods get the DNS search domain `openserverless.svc.cluster.local` (the Redis URL has the
   bare service name).

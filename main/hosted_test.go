@@ -121,17 +121,55 @@ func TestHostedTools(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"app_status", "app_save", "app_show", "app_fetch", "app_publish", "publish_status",
-		"files_write", "files_read", "action_deploy", "db_postgres", "bucket_web"} {
+		"files_write", "files_read", "action_deploy", "db_postgres", "bucket_web",
+		"app_env", "app_api", "app_code", "view_page"} {
 		if !tools[name] {
 			t.Errorf("%s is missing in hosted mode", name)
 		}
 	}
 	text := cs.InitializeResult().Instructions
-	if strings.Contains(text, "apps_list") || strings.Contains(text, "license") || !strings.Contains(text, "2 January 2030 at 03:04 UTC") {
+	if strings.Contains(text, "apps_list") || strings.Contains(text, "license") || strings.Contains(text, "PUBLISH") || !strings.Contains(text, "2 January 2030 at 03:04 UTC") {
 		t.Errorf("hosted instructions:\n%s", text)
 	}
 	if out, bad := callText(t, cs, "app_status", nil); bad || !strings.Contains(out, "https://mcpapp.try.example.com") || !strings.Contains(out, "2 January 2030") {
 		t.Errorf("app_status: %s", out)
+	}
+}
+
+// The workbench view has no PUBLISH tab: app_publish publishes by itself.
+func TestHostedWorkbenchView(t *testing.T) {
+	cs := hostedTestEnv(t)
+	ctx := context.Background()
+	for tool, err := range cs.Tools(ctx, nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tool.Name == "app_publish" && tool.Meta["ui"] != nil {
+			t.Errorf("app_publish must open no view: %v", tool.Meta)
+		}
+	}
+	for r, err := range cs.Resources(ctx, nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(r.URI, "ui://") && r.URI != mcpWorkbenchURI {
+			t.Errorf("unexpected view %s", r.URI)
+		}
+	}
+	res, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: mcpWorkbenchURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Contents[0].Text, `window.TRUSTANT_HIDDEN_TABS = ["publish"];`) {
+		t.Error("the hosted view must hide the PUBLISH tab")
+	}
+	if out, bad := callText(t, cs, "view_page", map[string]any{"id": "publish"}); !bad || !strings.Contains(out, "unknown view") {
+		t.Errorf("view_page publish: %v %.200s", bad, out)
+	}
+	for _, id := range []string{"env", "api", "code", "postgres", "redis", "milvus", "web", "data"} {
+		if out, bad := callText(t, cs, "view_page", map[string]any{"id": id}); bad || !strings.Contains(out, "window.TV") {
+			t.Errorf("view_page %s: %.200s", id, out)
+		}
 	}
 }
 

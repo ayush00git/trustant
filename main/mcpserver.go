@@ -335,9 +335,9 @@ src/ is the React frontend.
 - Writing a function deploys it at once (ops ide deploy packages/<pkg>/<name>) and the result gives its URL
   $OPS_HOST/api/my/<pkg>/<name>; a failed deploy is an error with the output. Use deploy:false while writing
   several files of one function, then action_deploy. action_list shows the functions, action_invoke tests one.
-- The user sees the app in one Trustant view with the tabs APP ENV API SQL CACHE VECTORDB WEB DATA CODE PUBLISH;
-  each view tool opens it on its own tab: app_show (APP), app_publish (PUBLISH), db_postgres, db_redis,
-  db_milvus, bucket_web, bucket_data (the data tabs), app_api (API, where the user calls the functions),
+- The user sees the app in one Trustant view with the tabs APP ENV API SQL CACHE VECTORDB WEB DATA CODE;
+  each view tool opens it on its own tab: app_show (APP), db_postgres, db_redis, db_milvus,
+  bucket_web, bucket_data (the data tabs), app_api (API, where the user calls the functions),
   app_code (CODE, the app's files) and app_env (ENV, where the user edits the environment variables: you
   get their names, never their values; saving there redeploys the functions).
 - Call app_show after every change to the frontend (src/, package.json, ...): it bundles the frontend into one
@@ -353,7 +353,7 @@ src/ is the React frontend.
   or check their data.
 `
 
-const mcpPublishing = `- app_save commits the work. app_publish opens the PUBLISH tab, where the user installs the license,
+const mcpPublishing = `- app_save commits the work. app_publish opens the PUBLISH tab of the view, where the user installs the license,
   creates the app on the licensed host or enters a production apihost, and publishes; never ask the user
   for a license, token or password in the conversation. publish_status reports the outcome.
 `

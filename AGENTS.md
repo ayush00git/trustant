@@ -245,7 +245,7 @@ Maps merge key-by-key. The workspace file uses `omitempty` so it stays small. `p
 
 ### Public gateway
 
-`trugw` (`cmd/trugw/`, own Go module and Dockerfile) is the public, multi-user MCP server: OAuth sign-up and sign-in, one pod per user running the Trustant image in **hosted mode** ([hosted.go](main/hosted.go), `TRUSTANT_HOSTED=1`: one app, only `/mcp`, no UI, `app_publish` publishes directly and returns the URL), everything removed after 24 hours. Manifests are in `cmd/trugw/k8s/`. See [spec/311-trugw-gateway.md](spec/311-trugw-gateway.md).
+`trugw` (`cmd/trugw/`, own Go module and Dockerfile) is the public, multi-user MCP server: OAuth sign-up and sign-in, one pod per user running the Trustant image in **hosted mode** ([hosted.go](main/hosted.go), `TRUSTANT_HOSTED=1`: one app, only `/mcp`, no UI, no PUBLISH tab in the workbench view: `app_publish` publishes directly and returns the URL), everything removed after 24 hours. Manifests are in `cmd/trugw/k8s/`. See [spec/311-trugw-gateway.md](spec/311-trugw-gateway.md).
 
 ### Publishing authorization (server-side, license-based)
 
