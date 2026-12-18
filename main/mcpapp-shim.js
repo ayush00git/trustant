@@ -1,6 +1,7 @@
 // Trustant MCP App shim (spec/22-mcpserver.md, "The frontend as an MCP App").
 // Injected first in <head> of the bundle app_show builds. Inside an MCP App host
-// it speaks the ui/* protocol over postMessage, asks for full screen, routes the
+// it speaks the ui/* protocol over postMessage (it never asks for full screen:
+// the user does, in the host), tells the workbench view when it drew, routes the
 // app's same-origin fetch() calls to the app_fetch tool, and replaces the page
 // when the bundle version changes. In a normal browser it does nothing.
 (function () {
@@ -128,24 +129,34 @@
     }
   }
 
-  T.ready = request("ui/initialize", {
+  // TV_PRESET: written over the workbench view in flat mode, after its
+  // handshake with the host: reuse it (mcpview-bridge.js does the same).
+  T.ready = (window.TV_PRESET ? Promise.resolve(window.TV_PRESET.init) : request("ui/initialize", {
     protocolVersion: PROTOCOL,
     appInfo: { name: "trustant-app", version: VERSION || "0" },
     appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] }
   }).then(function (r) {
     notify("ui/notifications/initialized", {});
+    return r;
+  })).then(function (r) {
     T.host = r;
     return r;
   });
-  T.ready.then(function () {
-    return request("ui/request-display-mode", { mode: "fullscreen" });
-  }).catch(function () { /* the host keeps it inline */ });
-
   // Inline hosts size the frame from the content.
   var lastW = 0, lastH = 0;
+  // drew: something of the page takes room. The workbench view keeps its
+  // loading indicator (and Reload button) over the tab until then.
+  function drew() {
+    var kids = document.body ? document.body.children : [];
+    for (var i = 0; i < kids.length; i++) if (kids[i].offsetHeight > 0 && kids[i].offsetWidth > 0) return true;
+    return false;
+  }
+  var shown = false;
   function checkSize() {
     var el = document.documentElement;
     if (!el) return;
+    // Not in flat mode (TV_PRESET): there the parent is the real host.
+    if (!shown && !window.TV_PRESET && drew()) { shown = true; notify("trustant/shown", {}); }
     var w = el.scrollWidth, h = el.scrollHeight;
     if (w !== lastW || h !== lastH) {
       lastW = w; lastH = h;
@@ -251,6 +262,44 @@
     document.body.appendChild(d);
   }
 
+  // bundle loads the page with app_bundle piece by piece (offset, next), as
+  // the workbench view loads it: megabytes may not fit one tool result.
+  var PIECE_MS = 15000;
+  // ask repeats a call the host drops, refuses or never answers: one lost
+  // piece must not stop the live reload. The first piece has no time
+  // limit, the server may be building the app.
+  function ask(run, offset) {
+    var left = 2;
+    function once() {
+      return new Promise(function (resolve, reject) {
+        if (offset > 0) setTimeout(function () { reject(new Error("no answer from the host")); }, PIECE_MS);
+        run().then(resolve, reject);
+      }).catch(function (e) {
+        if (T.unsupported || offset === 0 || left-- <= 0) throw e;
+        return new Promise(function (r) { setTimeout(r, 500); }).then(once);
+      });
+    }
+    return once();
+  }
+  function bundle() {
+    var parts = [], version = null, tries = 0;
+    function piece(offset) {
+      return ask(function () { return call("app_bundle", { offset: offset }); }, offset).then(function (r) {
+        var sc = (r && r.structuredContent) || {};
+        if (typeof sc.next !== "number") return text(r);
+        if (offset > 0 && sc.version !== version) {
+          if (++tries > 3) throw new Error("the bundle keeps changing");
+          parts = [];
+          return piece(0);
+        }
+        version = sc.version;
+        parts.push(text(r));
+        return sc.next ? piece(sc.next) : parts.join("");
+      });
+    }
+    return piece(0);
+  }
+
   // Live reload: when the server built a new bundle, swap the document in place.
   var busy = false;
   function poll() {
@@ -259,13 +308,14 @@
     call("app_version", {}).then(function (r) {
       var o = structured(r);
       if (!o.version || o.version === T.version) return;
-      return call("app_bundle", {}).then(function (b) {
-        var html = text(b);
+      return bundle().then(function (html) {
         if (!html) throw new Error("empty bundle");
         T.version = o.version;
         document.open();
         document.write(html);
         document.close();
+        // The workbench view's flat mode puts its tab bar back.
+        if (window.TV_AFTER_WRITE) window.TV_AFTER_WRITE();
       }).catch(function () {
         banner("The app changed: ask the agent to run app_show.");
       });
@@ -278,7 +328,15 @@
     window.removeEventListener("message", onMessage);
     window.addEventListener("message", onMessage);
     timers.forEach(clearInterval);
-    timers = [setInterval(checkSize, 500), setInterval(poll, 2000)];
+    shown = false; // a page written by the live reload says it again (harmless)
+    timers = [setInterval(checkSize, 200), setInterval(poll, 2000)];
+  };
+  // stop: the workbench view's flat mode leaves the APP tab; no more polls
+  // (a live reload would write the app over the next tab).
+  T.stop = function () {
+    window.removeEventListener("message", onMessage);
+    timers.forEach(clearInterval);
+    timers = [];
   };
   T.attach();
 })();

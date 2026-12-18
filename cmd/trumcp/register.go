@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,7 +44,7 @@ func warn(format string, a ...any) { fmt.Fprintf(os.Stderr, "⚠ "+format+"\n", 
 
 func register(o options) error {
 	exe := ""
-	if !o.clean {
+	if o.claude || o.desktop || o.code {
 		var err error
 		if exe, err = os.Executable(); err != nil {
 			return err
@@ -62,35 +63,100 @@ func isGoRun(exe string) bool {
 	return strings.Contains(filepath.ToSlash(exe), "/go-build")
 }
 
+// registerAs registers (-c -d -x) and deregisters (-C -D -X) in each agent.
 func registerAs(o options, exe string) error {
-	picked := o.claude || o.desktop || o.code
-	all := o.all || (o.clean && !picked)
 	args := []string{}
 	if o.port != defaultPort {
 		args = append(args, "--port", strconv.Itoa(o.port))
 	}
 	var errs []error
-	if o.claude || all {
-		if bin, err := claudeBin(); err != nil {
-			if o.claude {
-				errs = append(errs, fmt.Errorf("Claude Code: %w", err))
-			} else {
-				warn("Claude Code: %v, skipped", err)
-			}
-		} else {
-			errs = append(errs, claudeCode(bin, o.clean, exe, args))
+	for _, a := range []struct {
+		add, remove bool
+		fn          func(bool, string, []string) error
+	}{
+		{o.claude, o.unClaude, claudeCode},
+		{o.desktop, o.unDesktop, desktop},
+		{o.code, o.unCode, codex},
+	} {
+		if a.add {
+			errs = append(errs, a.fn(false, exe, args))
 		}
-	}
-	if o.desktop || all {
-		errs = append(errs, desktop(desktopConfig(), o.clean, exe, args))
-	}
-	if o.code || all {
-		errs = append(errs, codex(o.clean, exe, args))
+		if a.remove {
+			errs = append(errs, a.fn(true, "", nil))
+		}
 	}
 	return errors.Join(errs...)
 }
 
-func claudeCode(bin string, clean bool, exe string, args []string) error {
+// needConfig is the rule of issue #320: trumcp registers only in an agent
+// whose config file already exists, so it never creates one.
+func needConfig(agent, path string) error {
+	if _, err := os.Stat(path); err != nil {
+		return fmt.Errorf("%s: %s not found, not registered (start %s once first)", agent, path, agent)
+	}
+	return nil
+}
+
+// claudeCodeConfig is where Claude Code keeps its user-scope MCP servers.
+func claudeCodeConfig() string {
+	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+		return filepath.Join(d, ".claude.json")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".claude.json")
+}
+
+// jsonServers reads the mcpServers object of a JSON config ({} when absent).
+func jsonServers(path string) (map[string]json.RawMessage, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var cfg struct {
+		Servers map[string]json.RawMessage `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil, err
+	}
+	return cfg.Servers, nil
+}
+
+// stdioEntry is the command and args of an mcpServers entry.
+func stdioEntry(raw json.RawMessage) (string, []string) {
+	var e struct {
+		Command string   `json:"command"`
+		Args    []string `json:"args"`
+	}
+	json.Unmarshal(raw, &e)
+	return e.Command, e.Args
+}
+
+func claudeCode(clean bool, exe string, args []string) error {
+	// On PATH or in ~/.local/bin (issue #279).
+	bin, err := claudeBin()
+	if err != nil {
+		if clean {
+			warn("Claude Code: %v, skipped", err)
+			return nil
+		}
+		return fmt.Errorf("Claude Code: %w", err)
+	}
+	path := claudeCodeConfig()
+	if !clean {
+		if err := needConfig("Claude Code", path); err != nil {
+			return err
+		}
+	}
+	// Legacy entries are removed whatever they run (see legacyNames).
+	if servers, err := jsonServers(path); err == nil {
+		for _, name := range legacyNames {
+			if _, ok := servers[name]; ok {
+				if exec.Command(bin, "mcp", "remove", "--scope", "user", name).Run() == nil {
+					done("Claude Code: legacy %s removed", name)
+				}
+			}
+		}
+	}
 	out, err := exec.Command(bin, "mcp", "remove", "--scope", "user", serverName).CombinedOutput()
 	if clean {
 		if err != nil {
@@ -108,12 +174,16 @@ func claudeCode(bin string, clean bool, exe string, args []string) error {
 	return nil
 }
 
-func desktop(path string, clean bool, exe string, args []string) error {
+func desktop(clean bool, exe string, args []string) error {
+	path := desktopConfig()
 	old, err := os.ReadFile(path)
-	if os.IsNotExist(err) && clean {
-		return nil
+	if os.IsNotExist(err) {
+		if clean {
+			return nil
+		}
+		return needConfig("Claude Desktop", path)
 	}
-	if err != nil && !os.IsNotExist(err) {
+	if err != nil {
 		return fmt.Errorf("Claude Desktop: %w", err)
 	}
 	// RawMessage keeps everything we do not touch exactly as it is.
@@ -131,8 +201,15 @@ func desktop(path string, clean bool, exe string, args []string) error {
 	if cfg == nil || servers == nil {
 		return fmt.Errorf("Claude Desktop: unexpected null in %s, left untouched", path)
 	}
+	legacy := false
+	for _, name := range legacyNames {
+		if _, ok := servers[name]; ok {
+			delete(servers, name)
+			legacy = true
+		}
+	}
 	if clean {
-		if _, ok := servers[serverName]; !ok {
+		if _, ok := servers[serverName]; !ok && !legacy {
 			return nil
 		}
 		delete(servers, serverName)
@@ -158,6 +235,78 @@ func desktop(path string, clean bool, exe string, args []string) error {
 	return nil
 }
 
+// listRegistrations prints, for each agent, where trumcp is registered (-l).
+func listRegistrations(w io.Writer) {
+	show := func(agent, path string, entry func() (string, bool, error)) {
+		if _, err := os.Stat(path); err != nil {
+			fmt.Fprintf(w, "%-15s no config (%s)\n", agent, path)
+			return
+		}
+		line, ok, err := entry()
+		switch {
+		case err != nil:
+			fmt.Fprintf(w, "%-15s %s: %v\n", agent, path, err)
+		case !ok:
+			fmt.Fprintf(w, "%-15s not registered (%s)\n", agent, path)
+		default:
+			fmt.Fprintf(w, "%-15s %s -> %s (%s)\n", agent, serverName, line, path)
+		}
+	}
+	fromJSON := func(path string) func() (string, bool, error) {
+		return func() (string, bool, error) {
+			servers, err := jsonServers(path)
+			if err != nil {
+				return "", false, err
+			}
+			raw, ok := servers[serverName]
+			if !ok {
+				return "", false, nil
+			}
+			cmd, args := stdioEntry(raw)
+			return strings.Join(append([]string{cmd}, args...), " "), true, nil
+		}
+	}
+	show("Claude Code", claudeCodeConfig(), fromJSON(claudeCodeConfig()))
+	show("Claude Desktop", desktopConfig(), fromJSON(desktopConfig()))
+	show("Codex", codexConfig(), func() (string, bool, error) {
+		data, err := os.ReadFile(codexConfig())
+		if err != nil {
+			return "", false, err
+		}
+		cmd, args, ok := codexEntry(string(data))
+		return strings.Join(append([]string{cmd}, args...), " "), ok, nil
+	})
+}
+
+// codexEntry finds command and args of the [mcp_servers.trumcp] table.
+func codexEntry(text string) (string, []string, bool) {
+	var cmd string
+	var args []string
+	in, found := false, false
+	for _, line := range strings.Split(text, "\n") {
+		s := strings.TrimSpace(line)
+		if strings.HasPrefix(s, "[") {
+			in = s == "[mcp_servers."+serverName+"]"
+			found = found || in
+			continue
+		}
+		if !in {
+			continue
+		}
+		k, v, ok := strings.Cut(s, "=")
+		if !ok {
+			continue
+		}
+		switch strings.TrimSpace(k) {
+		case "command":
+			json.Unmarshal([]byte(strings.TrimSpace(v)), &cmd)
+		case "args":
+			json.Unmarshal([]byte(strings.TrimSpace(v)), &args)
+		}
+	}
+	return cmd, args, found
+}
+
 func backup(path string, old []byte) error {
 	if len(old) == 0 {
 		return nil
@@ -168,7 +317,13 @@ func backup(path string, old []byte) error {
 func codex(clean bool, exe string, args []string) error {
 	path := codexConfig()
 	old, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
+	if os.IsNotExist(err) {
+		if clean {
+			return nil
+		}
+		return needConfig("Codex", path)
+	}
+	if err != nil {
 		return fmt.Errorf("Codex: %w", err)
 	}
 	text := codexStrip(string(old))
@@ -203,7 +358,8 @@ func codexBlock(exe string, args []string) string {
 	return fmt.Sprintf("%s\n[mcp_servers.%s]\ncommand = %s\nargs = %s\n%s\n", codexBegin, serverName, command, list, codexEnd)
 }
 
-// codexStrip drops the managed block and any other [mcp_servers.trustant] table.
+// codexStrip drops the managed block (whatever table it holds) and any other
+// [mcp_servers.<serverName>] table, legacy names included.
 func codexStrip(text string) string {
 	lines := strings.Split(text, "\n")
 	hasEnd := func(from int) bool {
@@ -229,8 +385,11 @@ func codexStrip(text string) string {
 			continue
 		}
 		if strings.HasPrefix(s, "[") {
-			prefix := "[mcp_servers." + serverName
-			table = strings.HasPrefix(s, prefix+"]") || strings.HasPrefix(s, prefix+".")
+			table = false
+			for _, name := range append([]string{serverName}, legacyNames...) {
+				prefix := "[mcp_servers." + name
+				table = table || strings.HasPrefix(s, prefix+"]") || strings.HasPrefix(s, prefix+".")
+			}
 		}
 		if table {
 			changed = true

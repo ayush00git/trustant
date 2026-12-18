@@ -27,17 +27,23 @@ func TestStartScriptsOwnMCPRegistrationLifetime(t *testing.T) {
 	for file, wants := range map[string][]string{
 		"../start.sh": {
 			`"$MCP_BIN" --up "${MCP_FLAGS[@]}" --port 8910 &`,
-			`"$MCP_BIN" --clean "${MCP_FLAGS[@]}"`,
+			`"$MCP_BIN" "${MCP_UNFLAGS[@]}"`,
+			`"$TRUMCP" --clean ||`,
 			`trap 'restore_tty; mcp_down; exit 130' INT TERM`,
 			`env TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh`,
 			`TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh || rc=$?`,
+			`-v) OPEN_VSCODE=1; RUN_APP=0; SKIP_MCP=1; shift ;;`,
+			`[[ "${TRUSTANT_SKIP_MCP:-}" == 1 ]] && return 0`,
+			`warn "no MCP server has been registered (-v): add it with ./start.sh -m"`,
 		},
 		"../start.ps1": {
 			`@('--up') + $script:McpFlags + @('--port', '8910')`,
 			`} finally {`,
-			`& $script:McpBin --clean @cleanFlags`,
+			`& $script:McpBin @cleanFlags`,
+			`& $bin --clean`,
 			`env "TRUSTANT_FROM_START=$fromStart" bash ./run.sh`,
-			`TRUSTANT_SKIP_MCP=1 bash ./start.sh -n`,
+			`TRUSTANT_SKIP_MCP=1 bash ./start.sh -m`,
+			`Write-Warn 'no MCP server has been registered (-v): add it with .\start.ps1 -m'`,
 		},
 		"../run.sh": {`if [[ "${TRUSTANT_FROM_START:-}" != 1 ]]; then`},
 	} {

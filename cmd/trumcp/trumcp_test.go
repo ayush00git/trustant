@@ -271,7 +271,23 @@ func TestArgs(t *testing.T) {
 	if err != nil || !o.claude || !o.desktop || !o.code || o.port != 8910 {
 		t.Fatalf("%+v %v", o, err)
 	}
-	for _, bad := range [][]string{{"start"}, {"--nope"}, {"--port", "0"}} {
+	o, err = parseArgs([]string{"-C", "-D", "-X", "-l"}, io.Discard)
+	if err != nil || !o.unClaude || !o.unDesktop || !o.unCode || !o.list || o.claude || !o.registering() {
+		t.Fatalf("%+v %v", o, err)
+	}
+	if o, _ = parseArgs([]string{"--clean"}, io.Discard); !o.unClaude || !o.unDesktop || !o.unCode || o.claude {
+		t.Fatalf("--clean: %+v", o)
+	}
+	if o, _ = parseArgs([]string{"--clean", "-x"}, io.Discard); o.unClaude || !o.unCode || o.code {
+		t.Fatalf("--clean -x: %+v", o)
+	}
+	if o, _ = parseArgs([]string{"--all"}, io.Discard); !o.claude || !o.desktop || !o.code {
+		t.Fatalf("--all: %+v", o)
+	}
+	if o, _ = parseArgs([]string{"-l"}, io.Discard); !o.list || o.registering() {
+		t.Fatalf("-l: %+v", o)
+	}
+	for _, bad := range [][]string{{"start"}, {"--nope"}, {"--port", "0"}, {"-c", "-C"}, {"--up", "-X"}, {"--up", "-l"}} {
 		if _, err := parseArgs(bad, io.Discard); err == nil {
 			t.Errorf("%v accepted", bad)
 		}
@@ -359,8 +375,11 @@ func TestBridgeForwards(t *testing.T) {
 	s := agent(t, v, &mcp.ClientOptions{ProgressNotificationHandler: func(_ context.Context, r *mcp.ProgressNotificationClientRequest) {
 		progress <- fmt.Sprint(r.Params.ProgressToken, r.Params.Message)
 	}})
-	if in := s.InitializeResult().Instructions; in != "fake instructions" {
+	if in := s.InitializeResult().Instructions; in != localNote+"fake instructions" {
 		t.Errorf("instructions %q", in)
+	}
+	if ic := s.InitializeResult().ServerInfo.Icons; len(ic) != 1 || !strings.HasPrefix(ic[0].Source, "data:image/png;base64,iVBOR") {
+		t.Errorf("server icon %v", ic)
 	}
 	p := &mcp.CallToolParams{Name: "echo", Arguments: map[string]any{"k": 1}}
 	p.SetProgressToken("mine")
@@ -518,43 +537,72 @@ func TestRegister(t *testing.T) {
 	dp, cp := desktopConfig(), codexConfig()
 	os.MkdirAll(filepath.Dir(dp), 0755)
 	os.MkdirAll(filepath.Dir(cp), 0755)
-	os.WriteFile(dp, []byte(`{"keep":1,"mcpServers":{"other":{"command":"o"},"trustant":{"command":"npx"}}}`), 0644)
-	os.WriteFile(cp, []byte("model = \"m\"\n\n[mcp_servers.trustant]\nurl = \"http://127.0.0.1:8912/mcp\"\n\n[mcp_servers.other]\ncommand = \"o\"\n"), 0644)
 	read := func(p string) string { b, _ := os.ReadFile(p); return string(b) }
 
+	// No config file: registration fails and creates none (#320).
+	if err := registerAs(options{claude: true, desktop: true, code: true, port: 80}, "/x"); err == nil ||
+		!strings.Contains(err.Error(), "Claude Code") || !strings.Contains(err.Error(), "Claude Desktop") || !strings.Contains(err.Error(), "Codex") {
+		t.Errorf("missing configs must fail: %v", err)
+	}
+	for _, p := range []string{dp, cp, claudeCodeConfig()} {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("%s created", p)
+		}
+	}
+	if err := registerAs(options{unDesktop: true, unCode: true, port: 80}, ""); err != nil {
+		t.Errorf("deregistering without config: %v", err)
+	}
+	os.WriteFile(claudeCodeConfig(), []byte(`{"mcpServers":{"trustant":{"type":"stdio","command":"/old/trumcp","args":[]}}}`), 0644)
+	// The legacy names trustant and trumcp go whatever they run; only
+	// trustant-desktop (ours) and trustant-cloud are left.
+	os.WriteFile(dp, []byte(`{"keep":1,"mcpServers":{"other":{"command":"o"},"trustant":{"command":"npx","args":["mcp-remote","https://try.trustant.ai/mcp"]},"trumcp":{"command":"npx"},"trustant-cloud":{"command":"cloud"}}}`), 0644)
+	os.WriteFile(cp, []byte("model = \"m\"\n\n"+codexBegin+"\n[mcp_servers.trustant]\ncommand = \"/old/trumcp\"\n"+codexEnd+"\n\n[mcp_servers.trustant.env]\nX = \"1\"\n\n[mcp_servers.trumcp]\nurl = \"http://127.0.0.1:8912/mcp\"\n\n[mcp_servers.other]\ncommand = \"o\"\n"), 0644)
+
 	for range 2 { // idempotent
-		if err := registerAs(options{all: true, port: 8910}, "/opt/tru mcp"); err != nil {
+		if err := registerAs(options{claude: true, desktop: true, code: true, port: 8910}, "/opt/tru mcp"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if l := read(home + "/claude.log"); !strings.Contains(l, "mcp add --scope user trustant -- /opt/tru mcp --port 8910") {
+	if l := read(home + "/claude.log"); !strings.Contains(l, "mcp add --scope user trustant-desktop -- /opt/tru mcp --port 8910") || !strings.Contains(l, "mcp remove --scope user trustant") {
 		t.Error(l)
 	}
-	if d := read(dp); !strings.Contains(d, `"/opt/tru mcp"`) || !strings.Contains(d, "8910") || !strings.Contains(d, `"other"`) || !strings.Contains(d, `"keep"`) || strings.Contains(d, "npx") {
+	if d := read(dp); !strings.Contains(d, `"/opt/tru mcp"`) || !strings.Contains(d, "8910") || !strings.Contains(d, `"other"`) || !strings.Contains(d, `"keep"`) || strings.Contains(d, "npx") || strings.Contains(d, `"trustant"`) || strings.Contains(d, `"trumcp"`) || !strings.Contains(d, `"trustant-desktop"`) || !strings.Contains(d, `"trustant-cloud"`) {
 		t.Error(d)
 	}
 	c := read(cp)
-	if strings.Count(c, "[mcp_servers.trustant]") != 1 || strings.Contains(c, "8912") || !strings.Contains(c, "[mcp_servers.other]") || !strings.Contains(c, `args = ["--port","8910"]`) {
+	if strings.Count(c, "[mcp_servers.trustant-desktop]") != 1 || strings.Contains(c, "[mcp_servers.trumcp]") || strings.Contains(c, "8912") || strings.Contains(c, "/old/trumcp") || strings.Contains(c, "[mcp_servers.trustant.env]") || !strings.Contains(c, "[mcp_servers.other]") || !strings.Contains(c, `args = ["--port","8910"]`) {
 		t.Error(c)
 	}
 	registerAs(options{code: true, port: 80}, "/opt/x")
 	if c := read(cp); !strings.Contains(c, "args = []") {
 		t.Error(c)
 	}
-	if err := registerAs(options{clean: true, code: true, port: 80}, ""); err != nil {
+	var lst strings.Builder
+	listRegistrations(&lst)
+	if l := lst.String(); !strings.Contains(l, "Codex           trustant-desktop -> /opt/x (") || !strings.Contains(l, `trustant-desktop -> /opt/tru mcp --port 8910`) || !strings.Contains(l, "Claude Code     not registered") {
+		t.Error(l) // the claude stub does not write ~/.claude.json
+	}
+	if err := registerAs(options{unCode: true, port: 80}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if c := read(cp); strings.Contains(c, "trustant") || !strings.Contains(c, "model = ") || !strings.Contains(c, "[mcp_servers.other]") {
+	if c := read(cp); strings.Contains(c, "trustant-desktop") || !strings.Contains(c, "model = ") || !strings.Contains(c, "[mcp_servers.other]") {
 		t.Error(c)
 	}
-	if !strings.Contains(read(dp), "trustant") {
+	if !strings.Contains(read(dp), "trustant-desktop") {
 		t.Error("--clean -x must leave the others")
 	}
-	if err := registerAs(options{clean: true, port: 80}, ""); err != nil {
+	if err := registerAs(options{unClaude: true, unDesktop: true, unCode: true, port: 80}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if d := read(dp); strings.Contains(d, "trustant") || !strings.Contains(d, "other") {
+	if d := read(dp); strings.Contains(d, "trustant-desktop") || !strings.Contains(d, "other") {
 		t.Error(d)
+	}
+	os.WriteFile(dp, []byte(`{"mcpServers":{"trustant":{"command":"npx"},"trumcp":{"command":"x"},"trustant-cloud":{"command":"cloud"}}}`), 0644)
+	if err := registerAs(options{unDesktop: true, port: 80}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if d := read(dp); strings.Contains(d, `"trustant"`) || strings.Contains(d, `"trumcp"`) || !strings.Contains(d, `"trustant-cloud"`) {
+		t.Error("deregistering must drop the legacy names and keep trustant-cloud:", d)
 	}
 	os.WriteFile(dp, []byte("{bad"), 0644)
 	if err := registerAs(options{desktop: true, port: 80}, "/x"); err == nil || read(dp) != "{bad" {

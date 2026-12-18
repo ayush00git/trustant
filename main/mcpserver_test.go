@@ -247,6 +247,9 @@ func TestMCPToolsResourcesAndFiles(t *testing.T) {
 	if cs.InitializeResult().Instructions == "" {
 		t.Fatal("initialize must carry the Trustant instructions")
 	}
+	if ic := cs.InitializeResult().ServerInfo.Icons; len(ic) != 1 || !strings.HasPrefix(ic[0].Source, "data:image/png;base64,iVBOR") {
+		t.Errorf("server icon %v", ic)
+	}
 	tools := map[string]bool{}
 	for tool, err := range cs.Tools(context.Background(), nil) {
 		if err != nil {

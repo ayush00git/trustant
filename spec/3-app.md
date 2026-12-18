@@ -131,9 +131,14 @@ once. The order in the workspace is the order of the menu.
 ## Chat tabs
 
 The Chat panel starts with a tab strip (`#chatTabs`, `.wb-tabs`, one
-`#chatTab-<id>` button each): **Chat**, **Code** — the files and the editor of
-[11-files.md](11-files.md) — then **PostgreSQL**, **Redis**, **Milvus**, **Web** and
-**Data**, the data browsers of [23-browsers.md](23-browsers.md).
+`#chatTab-<id>` button each), in the order of the MCP workbench view: **Chat**,
+**API** — the app's functions called with parameters, a sub-path and headers
+(the API tab of [22-mcpserver.md](22-mcpserver.md) §6a, served like a browser) —
+then **SQL** (PostgreSQL), **Cache** (Redis), **VectorDB** (Milvus), **Web** and
+**Data**, the data browsers of [23-browsers.md](23-browsers.md), and **Code**, the
+files and the editor of [11-files.md](11-files.md). Each tab shows a 14px icon
+left of its label, the same icons as the MCP workbench view (a speech bubble
+for Chat).
 The strip wears the chat header's colour in the workbench theme (see
 "Theme"): white with black labels (`#191919`) in light, `#222222` with white
 labels in dark, with a 1px rule under it. The active tab is underlined in the

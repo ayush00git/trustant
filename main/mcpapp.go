@@ -50,7 +50,6 @@ import (
 )
 
 const (
-	mcpAppURI          = "ui://trustant/app.html"
 	mcpAppMIME         = "text/html;profile=mcp-app"
 	mcpAppDir          = ".trustant/mcpapp"
 	mcpAppConfig       = ".trustant/vite.mcpapp.config.mjs"
@@ -249,7 +248,7 @@ func mcpSessionsOpen() bool {
 
 func notifyAppBundle(ctx context.Context) {
 	if mcpServer != nil {
-		mcpServer.ResourceUpdated(context.WithoutCancel(ctx), &mcp.ResourceUpdatedNotificationParams{URI: mcpAppURI})
+		mcpServer.ResourceUpdated(context.WithoutCancel(ctx), &mcp.ResourceUpdatedNotificationParams{URI: mcpWorkbenchURI})
 	}
 }
 
@@ -360,8 +359,12 @@ func tailLines(s string, n int) string {
 }
 
 var (
-	scriptSrcTag   = regexp.MustCompile(`(?is)<script\b([^>]*)\bsrc=["']([^"']+)["']([^>]*)>\s*</script>`)
-	stylesheetTag  = regexp.MustCompile(`(?is)<link\b[^>]*\brel=["']stylesheet["'][^>]*>`)
+	scriptSrcTag  = regexp.MustCompile(`(?is)<script\b([^>]*)\bsrc=["']([^"']+)["']([^>]*)>\s*</script>`)
+	stylesheetTag = regexp.MustCompile(`(?is)<link\b[^>]*\brel=["']stylesheet["'][^>]*>`)
+	// headOnlyImage: the favicon, the web manifest and the social-preview images.
+	// An MCP App view shows none of them, and inlined they can outweigh the app.
+	headOnlyImage = regexp.MustCompile(`(?is)<link\b[^>]*\brel=["'](?:shortcut icon|icon|mask-icon|apple-touch-icon(?:-precomposed)?|manifest)["'][^>]*>|` +
+		`<meta\b[^>]*\b(?:property|name)=["'](?:og|twitter):image[^"']*["'][^>]*>`)
 	modulePreload  = regexp.MustCompile(`(?is)<link\b[^>]*\brel=["']modulepreload["'][^>]*>`)
 	hrefAttr       = regexp.MustCompile(`(?is)\bhref=["']([^"']+)["']`)
 	typeModuleAttr = regexp.MustCompile(`(?i)\btype=["']module["']`)
@@ -394,7 +397,9 @@ func inlineBundle(dist, public string) ([]byte, []string, error) {
 	}
 	used := map[string]bool{"index.html": true}
 	var firstErr error
-	html := scriptSrcTag.ReplaceAllStringFunc(string(page), func(tag string) string {
+	// Before any code is inlined, so only the page's own tags are dropped.
+	head := headOnlyImage.ReplaceAllString(string(page), "")
+	html := scriptSrcTag.ReplaceAllStringFunc(head, func(tag string) string {
 		m := scriptSrcTag.FindStringSubmatch(tag)
 		p := localAsset(dist, m[2])
 		if p == "" {
@@ -554,6 +559,11 @@ var fetchSkipped = map[string]bool{"host": true, "connection": true, "content-le
 // to OPS_HOST (opsHost), with that host as Host (changeOrigin). Any other path
 // is a 404, since the page itself is already inlined.
 func appFetch(ctx context.Context, a mcpFetchArgs) (map[string]any, error) {
+	return appFetchFor(ctx, mcpApp(), a)
+}
+
+// appFetchFor is appFetch for any app of the workbench (the Chat panel's API tab).
+func appFetchFor(ctx context.Context, app string, a mcpFetchArgs) (map[string]any, error) {
 	if !strings.HasPrefix(a.Path, "/") || strings.HasPrefix(a.Path, "//") {
 		return nil, fmt.Errorf("path must start with a single /: %q", a.Path)
 	}
@@ -584,7 +594,7 @@ func appFetch(ctx context.Context, a mcpFetchArgs) (map[string]any, error) {
 			"headers": map[string]string{"content-type": "text/plain"},
 			"body":    base64.StdEncoding.EncodeToString([]byte("not an API path: only /api/my/... is served"))}, nil
 	}
-	host, err := opsHost()
+	host, err := opsHostFor(app)
 	if err != nil {
 		return nil, err
 	}
@@ -674,22 +684,26 @@ func bundleStatus(app string) map[string]any {
 	return out
 }
 
+type mcpBundleArgs struct {
+	Offset *int `json:"offset,omitempty" jsonschema:"byte offset of the piece to return; omitted: the whole page"`
+}
+
 func registerMCPAppTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "app_show",
-		Description: "Show the current app's frontend to the user as an MCP App (full screen). Builds the frontend into one HTML file " +
+		Description: "Show the current app's frontend to the user in the APP tab of the Trustant view. Builds the frontend into one HTML file " +
 			"(vite build, everything inlined); the page's fetch() calls to /api/my/... reach the deployed functions through the app_fetch tool. " +
 			"Call it again after every change to the frontend (sources, package.json, dependencies) to show the new version. " +
 			"Returns the bundle version and size, or the build error.",
-		Meta: mcp.Meta{"ui": map[string]any{"resourceUri": mcpAppURI}, "ui/resourceUri": mcpAppURI},
+		Meta: viewMeta(mcpWorkbenchURI),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
 		if bad := mcpNotReady(ctx); bad != nil {
-			return bad, nil, nil
+			return withView(bad, "app"), nil, nil
 		}
 		app := mcpApp()
 		b := mcpBundle.ensure(ctx, app)
 		if b.Version == "" {
-			return mcpError("building %s failed:\n%s", app, b.Err), nil, nil
+			return withView(mcpError("building %s failed:\n%s", app, b.Err), "app"), nil, nil
 		}
 		out := map[string]any{"app": app, "version": b.Version, "bytes": len(b.HTML), "build_time": b.Took.String(),
 			"shown": "the app is displayed in the MCP App view; it reloads by itself when the bundle changes"}
@@ -699,9 +713,9 @@ func registerMCPAppTools(s *mcp.Server) {
 		if b.Err != "" {
 			res := mcpText(map[string]any{"app": app, "error": "the latest build failed; showing the previous version " + b.Version, "build_error": b.Err})
 			res.IsError = true
-			return res, nil, nil
+			return withView(res, "app"), nil, nil
 		}
-		return mcpText(out), nil, nil
+		return withView(mcpText(out), "app"), nil, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "app_version", Description: "Version of the current app's bundle (for the app view's live reload).", Meta: appOnly()},
@@ -718,11 +732,14 @@ func registerMCPAppTools(s *mcp.Server) {
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "app_bundle", Description: "the current app's bundled page (for the app view's live reload).", Meta: appOnly()},
-		func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
+		func(ctx context.Context, req *mcp.CallToolRequest, a mcpBundleArgs) (*mcp.CallToolResult, any, error) {
 			app := mcpApp()
 			cur := mcpBundle.snapshot()
 			if cur == nil || cur.App != app || cur.Version == "" {
 				return mcpError("no bundle for %s: call app_show", app), nil, nil
+			}
+			if a.Offset != nil {
+				return pagePiece(string(cur.HTML), *a.Offset), nil, nil
 			}
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(cur.HTML)}}}, nil, nil
 		})
@@ -735,27 +752,13 @@ func registerMCPAppTools(s *mcp.Server) {
 			}
 			return structuredResult(out), nil, nil
 		})
-
-	s.AddResource(&mcp.Resource{URI: mcpAppURI, Name: "app-view", Title: "Trustant app",
-		Description: "the current app's frontend as one HTML page (MCP App view of app_show).", MIMEType: mcpAppMIME, Meta: mcpAppMeta()},
-		func(ctx context.Context, _ *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-			var page []byte
-			app := mcpApp()
-			if st := mcpInit.snapshot(); st.State != "ready" {
-				page = placeholderPage(mcpAppLabel() + " is not ready yet (" + st.State + "): the view reloads by itself.")
-			} else if b := mcpBundle.ensure(ctx, app); b.Version != "" {
-				page = b.HTML
-			} else {
-				page = placeholderPage("Building " + app + " failed: " + b.Err)
-			}
-			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: mcpAppURI, MIMEType: mcpAppMIME, Text: string(page), Meta: mcpAppMeta()}}}, nil
-		})
 }
 
 // mcpAppSubscribe starts the bundle watcher when a client subscribes to the
-// app view; other resources never change, so their subscriptions are no-ops.
+// workbench view (its APP tab); other resources never change, so their
+// subscriptions are no-ops.
 func mcpAppSubscribe(_ context.Context, req *mcp.SubscribeRequest) error {
-	if req.Params != nil && req.Params.URI == mcpAppURI {
+	if req.Params != nil && req.Params.URI == mcpWorkbenchURI {
 		mcpBundle.watch()
 	}
 	return nil

@@ -28,6 +28,7 @@ web | @tailwindcss/browser (web/tailwind.js) | 4.1.18 | MIT | https://github.com
 web | marked (web/js/marked.min.js) | 15.0.12 | MIT | https://github.com/markedjs/marked | npm:marked@15.0.12
 web | codejar (web/js/codejar.min.js) | 4.2.0 | MIT | https://github.com/antonmedv/codejar | npm:codejar@4.2.0
 web | @xterm/xterm (web/js/xterm.min.js, xterm.css) | 6.0.0 | MIT | https://github.com/xtermjs/xterm.js | npm:@xterm/xterm@6.0.0
+web | simple-icons (Claude, OpenAI, MCP icons in web/js/mcpconnect.js) | 16.41.0 | CC0-1.0 | https://simpleicons.org | npm:simple-icons@16.41.0
 web | @xterm/addon-fit (web/js/xterm-addon-fit.min.js) | 0.11.0 | MIT | https://github.com/xtermjs/xterm.js | npm:@xterm/addon-fit@0.11.0
 
 # --- 3. Git submodules ------------------------------------------------------

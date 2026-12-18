@@ -347,11 +347,22 @@ func actionSourceTime(root, action string) time.Time {
 // mcpAppEnv is the workbench .env of the current app.
 func mcpAppEnv() map[string]string { return parseEnvFile(filepath.Join(mcpAppRoot(), ".env")) }
 
+// appRootFor is an app's workbench checkout; mcpAppRoot is the current app's.
+func appRootFor(app string) string {
+	if app == "" {
+		return filepath.Join(WorkbenchDir, ".no-current-app")
+	}
+	return filepath.Join(WorkbenchDir, app)
+}
+
 // opsHost is where /api/my is served for the current app, as the app's vite.config.ts
 // proxies it: OPS_HOST, else OPSDEV_HOST, else what `ops ide login` computes
 // for OPSDEV_HOST: <scheme>://<user>.<host of OPS_APIHOST>.
-func opsHost() (string, error) {
-	env := mcpAppEnv()
+func opsHost() (string, error) { return opsHostFor(mcpApp()) }
+
+// opsHostFor is opsHost for any app of the workbench (the Chat panel's API tab).
+func opsHostFor(app string) (string, error) {
+	env := parseEnvFile(filepath.Join(appRootFor(app), ".env"))
 	for _, k := range []string{"OPS_HOST", "OPSDEV_HOST"} {
 		if v := strings.TrimSpace(env[k]); v != "" {
 			return strings.TrimRight(v, "/"), nil
@@ -360,17 +371,19 @@ func opsHost() (string, error) {
 	api := strings.TrimSpace(env["OPS_APIHOST"])
 	u, err := url.Parse(api)
 	if api == "" || err != nil || u.Host == "" {
-		return "", fmt.Errorf("no OPS_APIHOST in %s/.env: is %s initialized?", mcpApp(), mcpApp())
+		return "", fmt.Errorf("no OPS_APIHOST in %s/.env: is %s initialized?", app, app)
 	}
 	user := strings.TrimSpace(env["OPS_USER"])
 	if user == "" {
-		user = mcpApp()
+		user = app
 	}
 	return u.Scheme + "://" + user + "." + u.Host, nil
 }
 
-func actionURL(action string) string {
-	host, err := opsHost()
+func actionURL(action string) string { return actionURLFor(mcpApp(), action) }
+
+func actionURLFor(app, action string) string {
+	host, err := opsHostFor(app)
 	if err != nil {
 		return "/api/my/" + actionName(action)
 	}
@@ -483,13 +496,16 @@ func registerMCPActionTools(s *mcp.Server) {
 }
 
 // actionStatus is action_list's and app_status's view of the actions.
-func actionStatus() []map[string]any {
-	root := mcpAppRoot()
+func actionStatus() []map[string]any { return actionStatusFor(mcpApp()) }
+
+// actionStatusFor is actionStatus for any app of the workbench.
+func actionStatusFor(app string) []map[string]any {
+	root := appRootFor(app)
 	recs := loadDeployRecords(root)
 	out := []map[string]any{}
 	for _, a := range listActions(root) {
 		name := actionName(a)
-		entry := map[string]any{"action": name, "path": a, "url": actionURL(a)}
+		entry := map[string]any{"action": name, "path": a, "url": actionURLFor(app, a)}
 		if r, ok := recs[name]; ok {
 			entry["deployed"] = r.Deployed.Format(time.RFC3339)
 			entry["changed_since"] = actionSourceTime(root, a).After(r.Source)
