@@ -319,6 +319,11 @@ func mcpAppAffects(rel string) bool {
 // ---------------------------------------------------------------------------
 
 func runViteBuild(ctx context.Context, root string) ([]byte, error) {
+	// An MCP agent has no shell: a package it added to package.json is
+	// installed here (no-op while node_modules is fresh).
+	if err := ensureFreshNodeModules(ctx, root); err != nil {
+		return nil, err
+	}
 	vite := filepath.Join(root, "node_modules", ".bin", "vite")
 	if _, err := os.Stat(vite); err != nil {
 		return nil, fmt.Errorf("vite is not installed in the app (node_modules/.bin/vite): npm install failed during init?")

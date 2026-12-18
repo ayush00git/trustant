@@ -211,6 +211,13 @@ matches its non-retryable provider-limit list. Setup therefore adds
 fail-closed on a missing anchor. A plain 429 rate limit is still retried. Drop
 the patch once upstream Pi ships the pattern.
 
+The user is told why the turn stopped. The Trustant pi-acp fork forwards the
+error of a failed turn as `_meta.piAcp.providerError`, and TruACP shows a banner:
+"Ollama session usage limit reached" (wait for the reset or pick another
+provider in Configure), "Not connected to the provider" (unreachable host or
+rejected credentials; check Configure), or a generic "Provider error". The raw
+provider text is shown under it. See `acp/SPEC.md` §10c.
+
 The optional `agentireact` server is generated only when `vite.config.js` or
 `vite.config.ts` contains executable configuration that both references the
 `@agentic-react/vite` package and invokes `AgenticReact()`. Detection ignores

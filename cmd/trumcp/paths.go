@@ -16,7 +16,9 @@
 package main
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -91,6 +93,24 @@ func storeDesktopConfig(localAppData string) string {
 		}
 	}
 	return ""
+}
+
+// claudeBin finds the Claude Code CLI: on PATH, else where the native
+// installer puts it (~/.local/bin), which is often not on PATH on Windows.
+func claudeBin() (string, error) {
+	if p, err := exec.LookPath("claude"); err == nil {
+		return p, nil
+	}
+	home, _ := os.UserHomeDir()
+	name := "claude"
+	if runtime.GOOS == "windows" {
+		name = "claude.exe"
+	}
+	p := filepath.Join(home, ".local", "bin", name)
+	if st, err := os.Stat(p); err == nil && !st.IsDir() {
+		return p, nil
+	}
+	return "", errors.New("the claude command is not on PATH nor in ~/.local/bin")
 }
 
 func codexConfig() string {
