@@ -363,6 +363,17 @@ const mcpPublishingHosted = `- app_save commits the work. app_publish puts the a
   If it answers state "running", call publish_status for the URL.
 `
 
+// mcpWalkthrough answers the first question Claude proposes once the
+// connector is added ("I have the Trustant plugin. Please walk me through
+// what it can do."): show the app, then invite the user to build theirs.
+const mcpWalkthrough = `
+When the user asks what Trustant can do, or to be walked through it: first call app_show, so they see the
+live preview of the current app in the APP tab. Then explain in a few lines what you can do with it: build
+the React frontend and the backend functions, store data (PostgreSQL, Redis, vector search, files), show
+every change live, browse the data in the other tabs, save and publish. End by inviting them to build the
+app they want: "Describe the app you want, and I will build it here, step by step."
+`
+
 const mcpReadFirst = `
 Before writing code read the resources trustant://instructions/openserverless and
 trustant://instructions/contract (or use the build_fullstack_app prompt): they are the rules
@@ -381,9 +392,9 @@ func mcpServerIcons() []mcp.Icon {
 // mcpInstructions is the server's instructions, in the mode it runs in.
 func mcpInstructions() string {
 	if hosted.Enabled {
-		return mcpIntroHosted + hostedRemovalText() + "\n" + mcpBody + mcpPublishingHosted + mcpReadFirst
+		return mcpIntroHosted + hostedRemovalText() + "\n" + mcpBody + mcpPublishingHosted + mcpWalkthrough + mcpReadFirst
 	}
-	return mcpIntro + mcpBody + mcpPublishing + mcpReadFirst
+	return mcpIntro + mcpBody + mcpPublishing + mcpWalkthrough + mcpReadFirst
 }
 
 func newTrustantMCPServer() *mcp.Server {

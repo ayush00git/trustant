@@ -371,7 +371,8 @@ With `TRUSTANT_HOSTED=1` the server is the pod of one user behind the public gat
   - writing a function deploys it, at its URL;
   - call `app_show` after frontend changes;
   - `app_fetch` is the browser path and `action_invoke` the test path;
-  - `db_postgres`, `db_redis`, `db_milvus`, `bucket_web`, `bucket_data` show the app's data to the user.
+  - `db_postgres`, `db_redis`, `db_milvus`, `bucket_web`, `bucket_data` show the app's data to the user;
+  - the walkthrough (both modes): when the user asks what Trustant can do (Claude proposes "I have the Trustant plugin. Please walk me through what it can do." once the connector is added), call `app_show` first so the live preview of the current app is on screen, explain the capabilities in a few lines, and end with "Describe the app you want, and I will build it here, step by step."
 - **Resources:**
   - `trustant://instructions/openserverless`;
   - `trustant://instructions/contract`;
