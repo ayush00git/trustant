@@ -52,6 +52,15 @@ their own code on the server (`npm install`, `vite build`).
    Claude then gets a 401 and opens the sign-in page, where the user can register again
    with the same email and a new user name.
 
+**Look.** Every page wears the trustant.ai look (the website's "Terracotta theme"):
+dark only, ground `#100c0a`, cards `#1c1512`, text `#f0e9e4`/`#c2b3a8`, the burnt
+orange `#e2703a` for buttons (dark ink `#17100c` on it), links and the active tab,
+Inter, 8–16px radii. Each page starts with the Trustant logo (`logo-trustant.png`,
+inverted as on the website), linking to `https://trustant.ai`. The logo and
+`InterVariable.woff2` are embedded in `trugw` (`cmd/trugw/static/`, with the Inter
+OFL licence) and served at `/static/` (no directory listing); the page CSP allows
+`font-src 'self'`. No remote font service.
+
 ## Architecture
 
 ```

@@ -16,7 +16,7 @@
 -->
 
 {{template "head" .}}
-<main><p class="brand">Trustant</p><div class="card"><h1>{{.Title}}</h1>
+<main>{{template "brand"}}<div class="card"><h1>{{.Title}}</h1>
 {{template "oneday"}}
 <form method="post" action="/activate"><input type="hidden" name="token" value="{{.Token}}"><button>Activate</button></form></div></main>
 {{template "foot"}}

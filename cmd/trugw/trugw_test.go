@@ -943,6 +943,15 @@ func TestPages(t *testing.T) {
 	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") || resp.Header.Get("Referrer-Policy") != "no-referrer" {
 		t.Error("security headers")
 	}
+	// The trustant.ai look: the logo and the Inter font, served by the gateway.
+	if !strings.Contains(body, `src="/static/logo-trustant.png"`) || !strings.Contains(resp.Header.Get("Content-Security-Policy"), "font-src 'self'") {
+		t.Error("home page lacks the logo or the font-src policy")
+	}
+	for path, want := range map[string]int{"/static/logo-trustant.png": 200, "/static/InterVariable.woff2": 200, "/static/": 404} {
+		if resp, _ := e.get(e.browser(), e.srv.URL+path); resp.StatusCode != want {
+			t.Errorf("%s: %d, want %d", path, resp.StatusCode, want)
+		}
+	}
 	_, body = e.get(e.browser(), e.srv.URL+"/reset?token="+url.QueryEscape(`"><script>alert(1)</script>`))
 	if strings.Contains(body, "<script>alert") {
 		t.Error("not escaped")

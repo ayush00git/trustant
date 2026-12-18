@@ -16,7 +16,7 @@
 -->
 
 {{template "head" .}}
-<main><p class="brand">Trustant</p><div class="card"><h1>{{.Title}}</h1>
+<main>{{template "brand"}}<div class="card"><h1>{{.Title}}</h1>
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
 {{if .Message}}<p>{{.Message}}</p>{{end}}</div></main>
 {{template "foot"}}

@@ -35,6 +35,12 @@ var pageFiles embed.FS
 
 var pages = template.Must(template.ParseFS(pageFiles, "pages/*.html"))
 
+// The trustant.ai look: its logo and its Inter font, served from the binary
+// (no remote font service).
+//
+//go:embed static/logo-trustant.png static/InterVariable.woff2
+var staticFiles embed.FS
+
 const sessionCookie = "__Host-trugw" // __Host-: no <user>.<domain> page can set it
 
 type pageData struct {
@@ -54,7 +60,7 @@ func (g *Gateway) render(w http.ResponseWriter, status int, page string, d pageD
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; script-src 'nonce-"+d.Nonce+"'")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; script-src 'nonce-"+d.Nonce+"'")
 	h.Set("Referrer-Policy", "no-referrer") // links carry their secret in the address
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Strict-Transport-Security", "max-age=31536000")
@@ -70,6 +76,19 @@ func (g *Gateway) errorPage(w http.ResponseWriter, status int, message string) {
 
 func (g *Gateway) registerPages(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", g.handleHome)
+	static := http.FileServerFS(staticFiles)
+	mux.Handle("GET /static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r) // no directory listing
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, ".woff2") {
+			w.Header().Set("Content-Type", "font/woff2")
+		}
+		static.ServeHTTP(w, r)
+	}))
 	mux.HandleFunc("GET /oauth/authorize", g.handleAuthorize)
 	mux.HandleFunc("GET /oauth/suggest", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"name": g.suggestName(r.FormValue("email"))})

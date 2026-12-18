@@ -16,7 +16,7 @@
 -->
 
 {{template "head" .}}
-<main><p class="brand">Trustant</p><div class="card"><h1>{{.Title}}</h1>
+<main>{{template "brand"}}<div class="card"><h1>{{.Title}}</h1>
 <p>We send you a link to choose a new one.</p>
 <form method="post" action="/forgot"><label>Email<input name="email" type="email" autocomplete="email" required></label><button>Send the link</button></form></div></main>
 {{template "foot"}}
