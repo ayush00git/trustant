@@ -102,9 +102,14 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 	if !strings.Contains(src, `id="codeDivider" class="code-divider"`) {
 		t.Error("#codeDivider must not be a .wb-divider")
 	}
-	// Code comes right after Chat.
-	if chat, code, pg := strings.Index(src[tabs:], "id: 'chat'"), strings.Index(src[tabs:], "id: 'code'"), strings.Index(src[tabs:], "id: 'postgres'"); chat < 0 || code < chat || pg < code {
-		t.Error("CHAT_TABS must start with chat, then code")
+	// The MCP workbench view's order: chat api sql cache vectordb web data code.
+	last := -1
+	for _, id := range []string{"chat", "api", "postgres", "redis", "milvus", "web", "data", "code"} {
+		i := strings.Index(src[tabs:], "id: '"+id+"'")
+		if i < last {
+			t.Errorf("CHAT_TABS: %s out of order (chat api postgres redis milvus web data code)", id)
+		}
+		last = i
 	}
 	// The Code tab scripts, which tests/code-tab.test.mjs loads on their own.
 	for _, js := range []string{"code-highlight", "code-tab"} {

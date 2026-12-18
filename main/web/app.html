@@ -1274,15 +1274,26 @@
         // (spec/23-browsers.md) and the API tab (the app's functions,
         // spec/22-mcpserver.md §6a). A browser tab
         // shows its view in place of the chat.
+        // Tab icons, the same as the MCP workbench view's (mcpview-workbench.html).
+        const CHAT_TAB_ICONS = {
+            chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
+            api: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13M13 4l4 4-4 4"/><path d="M20 16H7M11 12l-4 4 4 4"/></svg>',
+            postgres: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>',
+            redis: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
+            milvus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9z"/><path d="M18.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>',
+            web: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg>',
+            data: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="8" ry="2.5"/><path d="M4 5.5 6 19c.2 1.2 2.9 2 6 2s5.8-.8 6-2l2-13.5"/><text x="12" y="16" font-size="6.5" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="system-ui,sans-serif">S3</text></svg>',
+            code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>'
+        };
         const CHAT_TABS = [
-            { id: 'chat', label: 'Chat' },
-            { id: 'code', label: 'Code' },
-            { id: 'postgres', label: 'PostgreSQL', browser: true },
-            { id: 'redis', label: 'Redis', browser: true },
-            { id: 'milvus', label: 'Milvus', browser: true },
-            { id: 'web', label: 'Web', browser: true },
-            { id: 'data', label: 'Data', browser: true },
-            { id: 'api', label: 'API', browser: true }
+            { id: 'chat', label: 'Chat', icon: CHAT_TAB_ICONS.chat },
+            { id: 'api', label: 'API', browser: true, icon: CHAT_TAB_ICONS.api },
+            { id: 'postgres', label: 'SQL', browser: true, icon: CHAT_TAB_ICONS.postgres },
+            { id: 'redis', label: 'Cache', browser: true, icon: CHAT_TAB_ICONS.redis },
+            { id: 'milvus', label: 'VectorDB', browser: true, icon: CHAT_TAB_ICONS.milvus },
+            { id: 'web', label: 'Web', browser: true, icon: CHAT_TAB_ICONS.web },
+            { id: 'data', label: 'Data', browser: true, icon: CHAT_TAB_ICONS.data },
+            { id: 'code', label: 'Code', icon: CHAT_TAB_ICONS.code }
         ];
         const PANELS_KEY = 'trustant.panels';
         const PANEL_MIN_WIDTH = 160;
@@ -1473,7 +1484,10 @@
                 tab.className = 'wb-tab' + (def.id === active ? ' is-active' : '');
                 tab.setAttribute('role', 'tab');
                 tab.setAttribute('aria-selected', def.id === active ? 'true' : 'false');
-                tab.textContent = def.label;
+                tab.innerHTML = def.icon || '';
+                const label = document.createElement('span');
+                label.textContent = def.label;
+                tab.appendChild(label);
                 const unavailable = chatTabUnavailable(def);
                 if (unavailable) {
                     tab.disabled = true;

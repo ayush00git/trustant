@@ -302,3 +302,58 @@ test('a tab that fails to load shows why; a click on it tries again', async () =
   assert.notEqual(v.frames()[0], f, 'a new frame');
   assert.equal(v.frames()[0].srcdoc, '<p>app</p>');
 });
+
+test('a piece the host never answers is asked again, then reported', async () => {
+  const v = await load();
+  let mode = 'lost';
+  v.setCall((name, args) => {
+    if (args.offset === 0) return Promise.resolve({ content: [{ type: 'text', text: 'ab' }], structuredContent: { next: 2, total: 4, version: 'v1' } });
+    if (mode === 'lost') return new Promise(() => {});
+    return Promise.resolve({ content: [{ type: 'text', text: 'cd' }], structuredContent: { next: 0, total: 4, version: 'v1' } });
+  });
+  const fire = async () => { v.timers.splice(0).forEach((f) => f()); await v.settle(); };
+  v.notify('ui/notifications/tool-result', { structuredContent: { view: 'app' } });
+  await v.settle();
+  await fire(); // the time limit
+  mode = 'ok';
+  await fire(); // the pause before asking again
+  assert.equal(v.frames()[0].srcdoc, 'abcd');
+
+  mode = 'lost';
+  v.button('code').onclick();
+  await v.settle();
+  for (let i = 0; i < 6; i++) await fire();
+  assert.match(v.frames()[1].srcdoc, /Code: no answer from the host/);
+});
+
+test('a loading indicator covers the tab, with progress, until the page has loaded', async () => {
+  const v = await load();
+  const answer = [];
+  v.setCall(() => new Promise((r) => answer.push(r)));
+  v.notify('ui/notifications/tool-result', { structuredContent: { view: 'app' } });
+  await v.settle();
+  const loader = () => v.ids.stage.children.find((c) => c.className === 'trustantLoader');
+  const label = () => loader().children[2].textContent;
+  assert.equal(label(), 'App initializing…');
+  assert.equal(loader().children[4].textContent, 'Reload', 'a Reload button in the middle of the tab');
+  assert.equal(loader().style.width, '1000px', 'over the whole pane');
+  v.timers.splice(0).forEach((f) => f()); // 3 s without a piece: a build
+  assert.match(label(), /Building the app/);
+  answer[0]({ content: [{ type: 'text', text: 'ab' }], structuredContent: { next: 2, total: 4, version: 'v1' } });
+  await v.settle();
+  assert.equal(label(), 'App initializing… 50%');
+  v.button('code').onclick();
+  assert.equal(loader().style.display, 'none', 'hidden with its tab');
+  v.button('app').onclick();
+  assert.equal(loader().style.display, 'flex');
+  answer[1]({ content: [{ type: 'text', text: 'cd' }], structuredContent: { next: 0, total: 4, version: 'v1' } });
+  await v.settle();
+  const f = v.frames()[0];
+  assert.equal(f.srcdoc, 'abcd');
+  assert.equal(label(), 'App initializing…');
+  f.fire('load');
+  assert.ok(v.ids.stage.children.includes(f.loader.el), 'a loaded app that drew nothing keeps the indicator and its Reload button');
+  v.fromFrame(f, { jsonrpc: '2.0', method: 'trustant/shown', params: {} });
+  assert.ok(!v.ids.stage.children.includes(f.loader?.el));
+  assert.equal(v.ids.stage.children.filter((c) => c.className === 'trustantLoader').length, 1, 'only the Code tab is still loading');
+});

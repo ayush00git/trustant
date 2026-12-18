@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trustant</title>
 <!-- Trustant workbench view (spec/22-mcpserver.md §6a, issue #322). One MCP App
-     with the tabs APP PUBLISH SQL CACHE VECTORDB WEB DATA API CODE. Each tab is
+     with the tabs APP API SQL CACHE VECTORDB WEB DATA CODE PUBLISH. Each tab is
      a sandboxed srcdoc iframe holding the page view_page returns; this page
      plays the MCP Apps host for it and relays its ui/* requests to the real
      host. Tabs can be docked in a second pane (drag a tab to the right or
@@ -23,7 +23,7 @@
   .strip { display:flex; align-items:stretch; gap:0; padding:0 8px; border-bottom:1px solid var(--line); flex-shrink:0; overflow-x:auto; scrollbar-width:none; }
   .strip button { font:inherit; font-size:12px; letter-spacing:.06em; text-transform:uppercase; background:none; border:0; border-bottom:2px solid transparent;
     color:var(--muted); padding:8px 12px 6px; cursor:pointer; white-space:nowrap; user-select:none;
-    position:relative; display:flex; flex-direction:column; align-items:center; gap:3px; }
+    position:relative; display:flex; flex:none; flex-direction:column; align-items:center; gap:3px; line-height:1.2; }
   .strip button svg { width:22px; height:22px; display:block; }
   .strip button:hover { color:var(--fg); }
   .strip button.on { color:var(--accent-ink); border-bottom-color:var(--accent); }
@@ -75,15 +75,17 @@
   var PROTOCOL = "2026-01-26";
   var TABS = [
     { id: "app", title: "App", tool: "app_show" },
-    { id: "publish", title: "Publish", tool: "app_publish" },
+    { id: "api", title: "API", tool: "app_api" },
     { id: "postgres", title: "SQL", tool: "db_postgres" },
     { id: "redis", title: "Cache", tool: "db_redis" },
     { id: "milvus", title: "VectorDB", tool: "db_milvus" },
     { id: "web", title: "Web", tool: "bucket_web" },
     { id: "data", title: "Data", tool: "bucket_data" },
-    { id: "api", title: "API", tool: "app_api" },
-    { id: "code", title: "Code", tool: "app_code" }
+    { id: "code", title: "Code", tool: "app_code" },
+    { id: "publish", title: "Publish", tool: "app_publish" }
   ];
+  // The last tab sits at the right edge, after Reload.
+  var LAST = "publish";
   // Tab icons, drawn over the title.
   var ICONS = {
     app: "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M3 9h18\"/><path d=\"M6 6.5h.01M8.5 6.5h.01\"/></svg>",
@@ -149,15 +151,16 @@
   var reloadBtn = reloadButton();
   reloadBtn.onclick = function () { reload(); };
   strip.appendChild(reloadBtn);
+  strip.appendChild(buttons[LAST]);
 
   // reload drops the shown tab's frame and loads its page again (view_page),
   // so a rebuilt app or a changed page shows up without reopening the view.
-  function reload() {
-    var id = state.active || state.docked;
+  function reload() { reloadTab(state.active || state.docked); }
+  function reloadTab(id) {
     if (!id) return;
     if (nested === false) { flat(id); return; }
     var f = frames[id];
-    if (f) { f.remove(); delete frames[id]; }
+    if (f) drop(id);
     ensure(id);
     layout();
   }
@@ -217,14 +220,94 @@
       text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</body></html>";
   }
 
+  // loader is the loading indicator drawn over a tab: spinner, label, a
+  // progress bar, which slides until the size is known, and a Reload button
+  // for a tab that never shows up. It carries its own
+  // styles, since flat mode shows it over documents the shell did not write.
+  function loader(id) {
+    var dark = currentTheme() === "dark", title = tab(id).title;
+    var ink = dark ? "#b3b3b3" : "#555", line = dark ? "#363636" : "#e5e5e5", accent = dark ? "#38bdf8" : "#0284c7";
+    var el = document.createElement("div");
+    el.className = "trustantLoader";
+    el.style.cssText = "position:absolute;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;box-sizing:border-box;" +
+      "text-align:center;font:13px system-ui,-apple-system,sans-serif;background:" + (dark ? "#1c1c1c" : "#fff") + ";color:" + ink;
+    var css = document.createElement("style");
+    css.textContent = "@keyframes trustantSpin{to{transform:rotate(360deg)}}@keyframes trustantSlide{from{margin-left:-35%}to{margin-left:100%}}";
+    var spin = document.createElement("div");
+    spin.style.cssText = "width:32px;height:32px;box-sizing:border-box;border-radius:50%;border:3px solid " + line + ";border-top-color:" + accent + ";animation:trustantSpin .8s linear infinite";
+    var label = document.createElement("div");
+    label.setAttribute("role", "status");
+    label.textContent = title + " initializing…";
+    var track = document.createElement("div");
+    track.style.cssText = "width:200px;max-width:70%;height:4px;border-radius:2px;overflow:hidden;background:" + line;
+    var bar = document.createElement("div");
+    bar.style.cssText = "height:100%;width:35%;border-radius:2px;background:" + accent + ";animation:trustantSlide 1.2s ease-in-out infinite";
+    track.appendChild(bar);
+    var again = document.createElement("button");
+    again.textContent = "Reload";
+    again.title = "Load this tab again";
+    again.style.cssText = "margin-top:8px;font:inherit;padding:6px 16px;border-radius:6px;cursor:pointer;background:none;color:" + ink + ";border:1px solid " + line;
+    again.onclick = function () { reloadTab(id); };
+    [css, spin, label, track, again].forEach(function (c) { el.appendChild(c); });
+    var started = false;
+    // The first piece of APP waits for the build when the app changed.
+    if (id === "app") setTimeout(function () {
+      if (!started) label.textContent = "Building the app… the first time can take a minute";
+    }, 3000);
+    return {
+      el: el, label: label, bar: bar,
+      progress: function (done, total) {
+        started = true;
+        var pc = Math.round(100 * done / total);
+        label.textContent = title + " initializing… " + pc + "%";
+        bar.style.animation = "none";
+        bar.style.transition = "width .2s";
+        bar.style.width = pc + "%";
+      },
+      // loaded: every piece is here, the page itself is starting.
+      loaded: function () {
+        started = true;
+        label.textContent = title + " initializing…";
+        bar.style.animation = "none";
+        bar.style.width = "100%";
+      }
+    };
+  }
+
+  // drop removes a tab's frame with its loading indicator.
+  function drop(id) {
+    var f = frames[id];
+    if (!f) return;
+    if (f.loader) f.loader.el.remove();
+    f.remove();
+    delete frames[id];
+  }
+
   // pageOf loads a tab's page with view_page piece by piece (offset, next):
   // an app's page is megabytes, more than a host may relay as one tool
   // result. A piece of another version (the page changed meanwhile) starts
   // again; a server without pieces answers the whole page at once.
+  var PIECE_MS = 15000;
+  // ask repeats a call the host drops, refuses or never answers: one lost
+  // piece must not leave the tab loading forever. The first piece has no time
+  // limit, the server may be building the app.
+  function ask(run, offset) {
+    var left = 2;
+    function once() {
+      return new Promise(function (resolve, reject) {
+        if (offset > 0) setTimeout(function () { reject(new Error("no answer from the host")); }, PIECE_MS);
+        run().then(resolve, reject);
+      }).catch(function (e) {
+        if ((e && e.unsupportedHost) || offset === 0 || left-- <= 0) throw e;
+        return new Promise(function (r) { setTimeout(r, 500); }).then(once);
+      });
+    }
+    return once();
+  }
   function pageOf(call, id, progress) {
     var parts = [], version = null, tries = 0;
     function piece(offset) {
-      return call("view_page", { id: id, offset: offset }).then(function (r) {
+      return ask(function () { return call("view_page", { id: id, offset: offset }); }, offset).then(function (r) {
         var text = ((r && r.content) || []).filter(function (c) { return c.type === "text"; }).map(function (c) { return c.text; }).join("");
         var sc = (r && r.structuredContent) || {};
         if (typeof sc.next !== "number") return text;
@@ -245,20 +328,28 @@
 
   function ensure(id) {
     // A tab that failed to load is loaded again (a click on it, Reload).
-    if (frames[id] && frames[id].failed) { frames[id].remove(); delete frames[id]; }
+    if (frames[id] && frames[id].failed) drop(id);
     if (frames[id]) return frames[id];
     var f = document.createElement("iframe");
     // Never allow-same-origin: the tab must not reach this page or the host.
     f.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-downloads");
     f.setAttribute("title", tab(id).title);
     f.className = "off";
-    f.srcdoc = loadingPage("Loading " + tab(id).title + "…");
     stage.insertBefore(f, divider);
     frames[id] = f;
+    var load = f.loader = loader(id);
+    stage.insertBefore(load.el, divider);
+    var ready = function () { load.el.remove(); if (f.loader === load) f.loader = null; };
     pageOf(TV.call, id, function (done, total) {
-      if (frames[id] === f) f.srcdoc = loadingPage("Loading " + tab(id).title + "… " + Math.round(100 * done / total) + "%");
+      load.progress(done, total);
     }).then(function (html) {
       if (frames[id] !== f) return;
+      load.loaded();
+      // The indicator goes once the page has run its scripts, not before. The
+      // app's page must also say it drew something (trustant/shown, from its
+      // shim): until then the indicator and its Reload button stay, no blank pane.
+      if (id === "app" && html) f.shown = ready;
+      else f.addEventListener("load", ready);
       f.srcdoc = html || loadingPage("Empty page");
       // The probe passed, but a real page must also complete its handshake:
       // if it never does, nested frames do not work here after all.
@@ -269,6 +360,7 @@
       if (e && e.unsupportedHost) { TV.notice(); return; }
       // Keep the error in view; a click on the tab or Reload tries again.
       f.failed = true;
+      ready();
       f.srcdoc = loadingPage(tab(id).title + ": " + ((e && e.message) || "loading failed") + "\n\nClick the tab or Reload to try again.");
     });
     return f;
@@ -311,6 +403,9 @@
     }
     Object.keys(frames).forEach(function (id) {
       var f = frames[id];
+      var at = id === state.active && main ? main
+        : id === state.docked && dockR ? { x: dockR.x, y: dockR.y + HEAD, w: dockR.w, h: dockR.h - HEAD } : null;
+      if (f.loader) { f.loader.el.style.display = at ? "flex" : "none"; if (at) place(f.loader.el, at); }
       if (id === state.active && main) { f.classList.remove("off"); place(f, main); }
       else if (id === state.docked && dockR) { f.classList.remove("off"); place(f, { x: dockR.x, y: dockR.y + HEAD, w: dockR.w, h: dockR.h - HEAD }); }
       else f.classList.add("off");
@@ -460,7 +555,13 @@
       flatBar(id);
     };
     shellTV.attach();                  // the last page written erased its listener
-    pageOf(shellTV.call, id).then(function (html) {
+    var load = loader(id);
+    load.el.style.position = "fixed";
+    load.el.style.left = load.el.style.right = load.el.style.bottom = "0";
+    load.el.style.top = "57px";        // below the tab bar
+    load.el.style.zIndex = "2147483646";
+    if (document.body) document.body.appendChild(load.el);
+    pageOf(shellTV.call, id, load.progress).then(function (html) {
       show(html || loadingPage("Empty page"));
     }, function (e) {
       if (e && e.unsupportedHost) { show(loadingPage(e.message)); return; }
@@ -472,7 +573,9 @@
     var nav = document.createElement("nav");
     nav.id = "trustantFlatBar";
     nav.title = window.TRUSTANT_VIEW_MODE || "Trustant view: flat mode";
-    nav.style.cssText = "position:sticky;top:0;z-index:2147483647;display:flex;gap:0;overflow-x:auto;padding:0 8px;" +
+    // flex:none: the tab page's body is often a full-height flex column, where an
+    // overflow:auto bar would shrink to nothing and clip the labels.
+    nav.style.cssText = "position:sticky;top:0;z-index:2147483647;display:flex;flex:none;gap:0;overflow-x:auto;overflow-y:hidden;padding:0 8px;" +
       "font:12px system-ui,-apple-system,sans-serif;background:" + (dark ? "#1c1c1c" : "#fff") +
       ";border-bottom:1px solid " + (dark ? "#363636" : "#e5e5e5");
     TABS.forEach(function (t) {
@@ -480,7 +583,7 @@
       var label = tabLabel(b, t);
       b.dataset.tab = t.id;
       var on = t.id === id;
-      b.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:3px;font:inherit;letter-spacing:.06em;text-transform:uppercase;background:none;border:0;cursor:pointer;" +
+      b.style.cssText = "display:flex;flex:none;flex-direction:column;align-items:center;gap:3px;font:inherit;line-height:1.2;letter-spacing:.06em;text-transform:uppercase;background:none;border:0;cursor:pointer;" +
         "white-space:nowrap;padding:9px 12px 7px;border-bottom:2px solid " + (on ? (dark ? "#38bdf8" : "#0284c7") : "transparent") +
         ";color:" + (on ? (dark ? "#38bdf8" : "#0369a1") : (dark ? "#b3b3b3" : "#555"));
       b.onclick = function () { if (t.id !== id) { label.textContent = t.title + "…"; flat(t.id); } };
@@ -489,11 +592,11 @@
       nav.appendChild(b);
     });
     var rb = reloadButton();
-    rb.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:3px;margin-left:auto;font:inherit;letter-spacing:.06em;" +
+    rb.style.cssText = "display:flex;flex:none;flex-direction:column;align-items:center;gap:3px;margin-left:auto;font:inherit;line-height:1.2;letter-spacing:.06em;" +
       "text-transform:uppercase;background:none;border:0;cursor:pointer;white-space:nowrap;padding:9px 12px 7px;color:" + (dark ? "#b3b3b3" : "#555");
     rb.querySelector("svg").style.cssText = "width:22px;height:22px;display:block";
     rb.onclick = function () { rb.querySelector("span").textContent = "Reload…"; flat(id); };
-    nav.appendChild(rb);
+    nav.insertBefore(rb, nav.querySelector('[data-tab="' + LAST + '"]'));
     var body = document.body;
     if (body) body.insertBefore(nav, body.firstChild);
   }
@@ -512,7 +615,10 @@
     if (!f) return; // the host's messages are the bridge's
     var m = ev.data;
     if (!m || m.jsonrpc !== "2.0" || typeof m.method !== "string") return;
-    if (m.id === undefined || m.id === null) return; // initialized, size-changed: the pane sizes the tab
+    if (m.id === undefined || m.id === null) {
+      if (m.method === "trustant/shown" && f.shown) { f.shown(); f.shown = null; }
+      return; // initialized, size-changed: the pane sizes the tab
+    }
     var reply = function (result) { post(f, { jsonrpc: "2.0", id: m.id, result: result }); };
     var fail = function (e) { post(f, { jsonrpc: "2.0", id: m.id, error: { code: (e && e.code) || -32603, message: (e && e.message) || String(e) } }); };
     if (m.method === "ui/initialize") {

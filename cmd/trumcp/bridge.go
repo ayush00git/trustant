@@ -147,7 +147,7 @@ func (b *bridge) newServer(instructions string) {
 		Prompts:   &mcp.PromptCapabilities{ListChanged: true},
 		Resources: &mcp.ResourceCapabilities{ListChanged: true, Subscribe: true},
 	}
-	b.server = mcp.NewServer(&mcp.Implementation{Name: serverName, Title: "Trustant Local", Version: "1.0.0"},
+	b.server = mcp.NewServer(&mcp.Implementation{Name: serverName, Title: "Trustant Local", Version: "1.0.0", Icons: serverIcons()},
 		&mcp.ServerOptions{Instructions: localNote + instructions, Capabilities: caps, Logger: quietLogger(),
 			SubscribeHandler: b.subscribe, UnsubscribeHandler: b.unsubscribe})
 	b.server.AddTool(&mcp.Tool{

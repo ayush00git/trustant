@@ -65,7 +65,8 @@ renamed.
 
 Issue #322 later renamed the registered server to **`trustant-desktop`** (the
 binary stays `trumcp`). When #320 was merged into #322, `trumcp` became a legacy
-name too: registering and deregistering remove a `trumcp` entry always and a
-`trustant` entry only when it runs trumcp (`ownLegacy` in `register.go`). Everything
+name too: registering and deregistering remove every `trumcp` and `trustant` entry,
+whatever it runs: the only Trustant names left are `trustant-desktop` and
+`trustant-cloud` (the #311 gateway). Everything
 else of this plan (config file must exist, `-C/-D/-X`, `-l`, the splash card)
 is kept.

@@ -260,7 +260,8 @@ Usage: .\start.ps1 [options]
 
 # --- -c / -Clean: remove the MCP installations --------------------------------
 # The counterpart of ./start.sh -c. Touches no distro, so it runs before any
-# WSL check. trumcp -C -D -X deregisters from all of them.
+# WSL check. trumcp --clean deregisters from all of them (not -C -D -X: the
+# installed trumcp may predate #320).
 if ($Clean) {
     $bin = Get-TrumcpBin
     Remove-OldTrumcp $bin
@@ -269,8 +270,8 @@ if ($Clean) {
         Restore-Console
         exit 0
     }
-    & $bin -C -D -X
-    if ($LASTEXITCODE -ne 0) { Write-Warn 'trumcp -C -D -X reported errors' }
+    & $bin --clean
+    if ($LASTEXITCODE -ne 0) { Write-Warn 'trumcp --clean reported errors' }
     # A running agent holds the exe: it cannot be deleted, only renamed aside
     # (issue #296); the next start deletes it once the agents have restarted.
     try {
@@ -713,7 +714,10 @@ $script:McpBin = $null
 $script:McpFlags = @()
 $script:McpNames = ''
 function Register-Mcp {
-    if ($VSCode) { return }
+    if ($VSCode) {
+        Write-Warn 'no MCP server has been registered (-v): add it with .\start.ps1 -m'
+        return
+    }
     $flags = @(); $names = @()
     $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
     # An agent counts only when its config file exists: trumcp registers only

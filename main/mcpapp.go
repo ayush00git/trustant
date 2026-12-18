@@ -354,8 +354,12 @@ func tailLines(s string, n int) string {
 }
 
 var (
-	scriptSrcTag   = regexp.MustCompile(`(?is)<script\b([^>]*)\bsrc=["']([^"']+)["']([^>]*)>\s*</script>`)
-	stylesheetTag  = regexp.MustCompile(`(?is)<link\b[^>]*\brel=["']stylesheet["'][^>]*>`)
+	scriptSrcTag  = regexp.MustCompile(`(?is)<script\b([^>]*)\bsrc=["']([^"']+)["']([^>]*)>\s*</script>`)
+	stylesheetTag = regexp.MustCompile(`(?is)<link\b[^>]*\brel=["']stylesheet["'][^>]*>`)
+	// headOnlyImage: the favicon, the web manifest and the social-preview images.
+	// An MCP App view shows none of them, and inlined they can outweigh the app.
+	headOnlyImage = regexp.MustCompile(`(?is)<link\b[^>]*\brel=["'](?:shortcut icon|icon|mask-icon|apple-touch-icon(?:-precomposed)?|manifest)["'][^>]*>|` +
+		`<meta\b[^>]*\b(?:property|name)=["'](?:og|twitter):image[^"']*["'][^>]*>`)
 	modulePreload  = regexp.MustCompile(`(?is)<link\b[^>]*\brel=["']modulepreload["'][^>]*>`)
 	hrefAttr       = regexp.MustCompile(`(?is)\bhref=["']([^"']+)["']`)
 	typeModuleAttr = regexp.MustCompile(`(?i)\btype=["']module["']`)
@@ -388,7 +392,9 @@ func inlineBundle(dist, public string) ([]byte, []string, error) {
 	}
 	used := map[string]bool{"index.html": true}
 	var firstErr error
-	html := scriptSrcTag.ReplaceAllStringFunc(string(page), func(tag string) string {
+	// Before any code is inlined, so only the page's own tags are dropped.
+	head := headOnlyImage.ReplaceAllString(string(page), "")
+	html := scriptSrcTag.ReplaceAllStringFunc(head, func(tag string) string {
 		m := scriptSrcTag.FindStringSubmatch(tag)
 		p := localAsset(dist, m[2])
 		if p == "" {
@@ -680,7 +686,7 @@ type mcpBundleArgs struct {
 func registerMCPAppTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "app_show",
-		Description: "Show the current app's frontend to the user in the APP tab of the Trustant view (full screen). Builds the frontend into one HTML file " +
+		Description: "Show the current app's frontend to the user in the APP tab of the Trustant view. Builds the frontend into one HTML file " +
 			"(vite build, everything inlined); the page's fetch() calls to /api/my/... reach the deployed functions through the app_fetch tool. " +
 			"Call it again after every change to the frontend (sources, package.json, dependencies) to show the new version. " +
 			"Returns the bundle version and size, or the build error.",

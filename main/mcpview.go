@@ -16,8 +16,8 @@
 package main
 
 // The workbench view (spec/22-mcpserver.md §6a, issue #322): one MCP App,
-// ui://trustant/workbench.html, with the tabs APP PUBLISH SQL CACHE
-// VECTORDB WEB DATA API CODE. Every view tool (app_show, app_publish, db_*,
+// ui://trustant/workbench.html, with the tabs APP API SQL CACHE
+// VECTORDB WEB DATA CODE PUBLISH (Reload before PUBLISH). Every view tool (app_show, app_publish, db_*,
 // bucket_*, app_api, app_code) opens it on its own tab. The shell
 // (mcpview-workbench.html) loads each tab's page with the app-only view_page
 // tool into a sandboxed srcdoc iframe and plays the MCP Apps host for it,
@@ -52,14 +52,14 @@ var mcpViewAPI string
 // mcpViewTabs are the workbench tabs, in order, with the tool that opens each.
 var mcpViewTabs = []struct{ ID, Title, Tool string }{
 	{"app", "App", "app_show"},
-	{"publish", "Publish", "app_publish"},
+	{"api", "API", "app_api"},
 	{"postgres", "SQL", "db_postgres"},
 	{"redis", "Cache", "db_redis"},
 	{"milvus", "VectorDB", "db_milvus"},
 	{"web", "Web", "bucket_web"},
 	{"data", "Data", "bucket_data"},
-	{"api", "API", "app_api"},
 	{"code", "Code", "app_code"},
+	{"publish", "Publish", "app_publish"},
 }
 
 // withView marks a view tool's result with the tab the workbench opens on.

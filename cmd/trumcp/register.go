@@ -145,10 +145,10 @@ func claudeCode(clean bool, exe string, args []string) error {
 			return err
 		}
 	}
-	// A legacy entry is removed only when it runs trumcp (see legacyNames).
+	// Legacy entries are removed whatever they run (see legacyNames).
 	if servers, err := jsonServers(path); err == nil {
 		for _, name := range legacyNames {
-			if ownLegacy(servers, name) {
+			if _, ok := servers[name]; ok {
 				if exec.Command("claude", "mcp", "remove", "--scope", "user", name).Run() == nil {
 					done("Claude Code: legacy %s removed", name)
 				}
@@ -201,7 +201,7 @@ func desktop(clean bool, exe string, args []string) error {
 	}
 	legacy := false
 	for _, name := range legacyNames {
-		if ownLegacy(servers, name) {
+		if _, ok := servers[name]; ok {
 			delete(servers, name)
 			legacy = true
 		}
@@ -231,23 +231,6 @@ func desktop(clean bool, exe string, args []string) error {
 		done("Claude Desktop: %s -> %s (restart Claude Desktop)", serverName, exe)
 	}
 	return nil
-}
-
-// isTrumcp tells whether a command runs trumcp.
-// ownLegacy tells whether servers holds a legacy entry of trumcp under name:
-// "trustant" only when it runs trumcp (the cloud gateway uses that name too),
-// "trumcp" always.
-func ownLegacy(servers map[string]json.RawMessage, name string) bool {
-	raw, ok := servers[name]
-	if !ok {
-		return false
-	}
-	cmd, _ := stdioEntry(raw)
-	return name != "trustant" || isTrumcp(filepath.Base(cmd))
-}
-
-func isTrumcp(s string) bool {
-	return strings.Contains(strings.ToLower(s), "trumcp")
 }
 
 // listRegistrations prints, for each agent, where trumcp is registered (-l).
@@ -373,9 +356,8 @@ func codexBlock(exe string, args []string) string {
 	return fmt.Sprintf("%s\n[mcp_servers.%s]\ncommand = %s\nargs = %s\n%s\n", codexBegin, serverName, command, list, codexEnd)
 }
 
-// codexStrip drops the managed block (whatever table it holds, a legacy
-// "trustant" one included) and any other [mcp_servers.<serverName>] or
-// [mcp_servers.trumcp] table.
+// codexStrip drops the managed block (whatever table it holds) and any other
+// [mcp_servers.<serverName>] table, legacy names included.
 func codexStrip(text string) string {
 	lines := strings.Split(text, "\n")
 	hasEnd := func(from int) bool {
@@ -402,8 +384,7 @@ func codexStrip(text string) string {
 		}
 		if strings.HasPrefix(s, "[") {
 			table = false
-			// Not "trustant": outside the managed block that is the cloud gateway's.
-			for _, name := range []string{serverName, "trumcp"} {
+			for _, name := range append([]string{serverName}, legacyNames...) {
 				prefix := "[mcp_servers." + name
 				table = table || strings.HasPrefix(s, prefix+"]") || strings.HasPrefix(s, prefix+".")
 			}

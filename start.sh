@@ -102,7 +102,7 @@ Usage: ./start.sh [-h | -m | -v | -s | -k | -c]
   -s      stop the VM, keeping it; ./start.sh restarts it (macOS only)
   -k      stop and DELETE the VM (macOS only)
   -c      remove every MCP installation: unregister trumcp from Claude Code,
-          Claude Desktop and Codex (trumcp -C -D -X), and delete
+          Claude Desktop and Codex (trumcp --clean), and delete
           ~/.local/bin/trumcp. trumcp -l shows where it is registered
   -h      this help
 
@@ -121,7 +121,8 @@ case "${1:-}" in
       warn "$TRUMCP not found: no MCP installation to clean"
       exit 0
     fi
-    "$TRUMCP" -C -D -X || warn "trumcp -C -D -X reported errors"
+    # --clean, not -C -D -X: the installed trumcp may predate #320.
+    "$TRUMCP" --clean || warn "trumcp --clean reported errors"
     rm -f "$TRUMCP"
     ok "MCP server removed from Claude Code, Claude Desktop and Codex, and $TRUMCP deleted"
     echo "  restart the agents to drop it; ./start.sh -m registers it again (./start.sh: while it runs)"
@@ -1864,7 +1865,11 @@ MCP_UP_PID=""
 BROWSER_UP_PID=""
 MCP_FROM_START=0
 ensure_mcp() {
-  [[ "${TRUSTANT_SKIP_MCP:-}" == 1 || "$SKIP_MCP" == 1 ]] && return 0
+  [[ "${TRUSTANT_SKIP_MCP:-}" == 1 ]] && return 0
+  if [[ "$SKIP_MCP" == 1 ]]; then
+    warn "no MCP server has been registered (-v): add it with ./start.sh -m"
+    return 0
+  fi
   # An agent counts only when its config file exists: trumcp registers only
   # there (issue #320) and never creates one.
   local flags=() unflags=() names=() desktop_dir

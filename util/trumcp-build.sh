@@ -40,5 +40,5 @@ EXT=""
 test "$GOOS_ARG" = windows && EXT=".exe"
 OUT="$PWD/dist/trumcp-$GOOS_ARG-$GOARCH_ARG$EXT"
 mkdir -p dist
-(cd cmd/trumcp && CGO_ENABLED=0 GOOS="$GOOS_ARG" GOARCH="$GOARCH_ARG" go build -o "$OUT" .) >&2
+(cd cmd/trumcp && CGO_ENABLED=0 GOOS="$GOOS_ARG" GOARCH="$GOARCH_ARG" go build -buildvcs=false -o "$OUT" .) >&2
 echo "$OUT"

@@ -325,7 +325,7 @@ src/ is the React frontend.
 - Writing a function deploys it at once (ops ide deploy packages/<pkg>/<name>) and the result gives its URL
   $OPS_HOST/api/my/<pkg>/<name>; a failed deploy is an error with the output. Use deploy:false while writing
   several files of one function, then action_deploy. action_list shows the functions, action_invoke tests one.
-- The user sees the app in one Trustant view with the tabs APP PUBLISH SQL CACHE VECTORDB WEB DATA API CODE;
+- The user sees the app in one Trustant view with the tabs APP API SQL CACHE VECTORDB WEB DATA CODE PUBLISH;
   each view tool opens it on its own tab: app_show (APP), app_publish (PUBLISH), db_postgres, db_redis,
   db_milvus, bucket_web, bucket_data (the data tabs), app_api (API, where the user calls the functions)
   and app_code (CODE, the app's files).
@@ -344,12 +344,22 @@ Before writing code read the resources trustant://instructions/openserverless an
 trustant://instructions/contract (or use the build_fullstack_app prompt): they are the rules
 every Trustant app must follow. trustant://app/agents is the current app's AGENTS.md.`
 
+// mcpServerIcons is the Trustant logo, as a data URI, that agents show next
+// to the server.
+func mcpServerIcons() []mcp.Icon {
+	png, err := embeddedWeb.ReadFile("web/trustant-logo-small.png")
+	if err != nil {
+		return nil
+	}
+	return []mcp.Icon{{Source: "data:image/png;base64," + base64.StdEncoding.EncodeToString(png), MIMEType: "image/png", Sizes: []string{"50x50"}}}
+}
+
 func newTrustantMCPServer() *mcp.Server {
 	version := appVersion
 	if version == "" {
 		version = "dev"
 	}
-	s := mcp.NewServer(&mcp.Implementation{Name: "trustant", Title: "Trustant", Version: version},
+	s := mcp.NewServer(&mcp.Implementation{Name: "trustant", Title: "Trustant", Version: version, Icons: mcpServerIcons()},
 		&mcp.ServerOptions{Instructions: mcpInstructions, SubscribeHandler: mcpAppSubscribe, UnsubscribeHandler: mcpAppUnsubscribe})
 	registerMCPLifecycleTools(s)
 	registerMCPFileTools(s)

@@ -83,6 +83,29 @@ func TestInlineBundle(t *testing.T) {
 	}
 }
 
+// The favicon and social-preview images are dropped, not inlined; the same
+// file used by the app's code still is, and code that looks like such a tag stays.
+func TestInlineBundleDropsHeadImages(t *testing.T) {
+	dir := t.TempDir()
+	dist, public := filepath.Join(dir, "dist"), filepath.Join(dir, "public")
+	putFile(t, filepath.Join(dist, "index.html"), `<html><head><link rel="icon" type="image/x-icon" href="./logo.png" />
+<meta property="og:image" content="./logo.png" /><meta name="twitter:image" content="./logo.png" />
+<meta property="og:title" content="T" /><script type="module" src="./a.js"></script></head></html>`)
+	putFile(t, filepath.Join(dist, "a.js"), `const img="/logo.png",tag='<link rel="icon" href="x">';`)
+	putFile(t, filepath.Join(public, "logo.png"), "\x89PNG\r\n\x1a\n")
+	html, _, err := inlineBundle(dist, public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(html)
+	if n := strings.Count(page, "data:image/png"); n != 1 {
+		t.Errorf("logo inlined %d times, want 1:\n%s", n, page)
+	}
+	if strings.Contains(page, "og:image") || !strings.Contains(page, "og:title") || !strings.Contains(page, `'<link rel="icon" href="x">'`) {
+		t.Error(page)
+	}
+}
+
 func TestInjectShim(t *testing.T) {
 	out := string(injectShim([]byte(`<html><head lang="x"><title>a</title></head></html>`), "v123"))
 	if !strings.HasPrefix(out, `<html><head lang="x"><script>`) || !strings.Contains(out, `var VERSION = "v123"`) ||

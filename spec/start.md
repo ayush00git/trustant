@@ -480,7 +480,8 @@ mirrored user); `./start.sh -v` opens VS Code over Remote-SSH instead, and
 (until `./start.sh -c`).
 
 Just before the final step (VM, existing-VM and native paths alike, also with
-`-m`; **never with `-v`**, which skips the MCP step entirely through `SKIP_MCP`),
+`-m`; **never with `-v`**, which skips the MCP step entirely through `SKIP_MCP`
+and warns `no MCP server has been registered (-v): add it with ./start.sh -m`),
 `start.sh` runs `ensure_mcp`: it builds `trumcp` **in the VM**
 (`util/trumcp-build.sh`, so the host needs no Go), installs it as
 `~/.local/bin/trumcp`, for the agents found on the host (Claude Code, Claude
@@ -581,7 +582,7 @@ Use `./start.sh -k` first only when you want a clean rebuild.
 ./start.sh -s stops the VM without deleting it, so a later `./start.sh` restarts
 it (no reinstall) — the Stopped path above.
 ./start.sh -k stops and deletes the VM.
-./start.sh -c removes every MCP installation: `~/.local/bin/trumcp -C -D -X`
+./start.sh -c removes every MCP installation: `~/.local/bin/trumcp --clean`
 (unregisters it from Claude Code, Claude Desktop and Codex), then deletes the
 binary. It touches no VM and runs before any check; a missing binary is a
 warning, nothing to clean. `.\start.ps1 -c` (`-Clean`) does the same on Windows
@@ -928,7 +929,7 @@ fi`) because a native host has no VM to shell into. `-v`/`-m` handed to
   integrated terminal, which is already the mirrored user's bash on the mount.
 - **`-m`** — finish with neither; the Windows agents keep the MCP server
   registered until `.\start.ps1 -c`. `-v` never registers it (`Register-Mcp`
-  returns at once).
+  returns at once, warning that it can be added with `.\start.ps1 -m`).
 
 `code` must be on the **Windows** PATH for `-v`, with the WSL extension
 (`ms-vscode-remote.remote-wsl`) installed. This is checked **before any
