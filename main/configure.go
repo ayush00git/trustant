@@ -1192,7 +1192,17 @@ func restorePiGlobalConfigAtStartup() error {
 	if piDefaultModel(cfg) != "" {
 		// Re-render the selected managed provider so a first upgrade can recover
 		// from workspace state and a later image cannot retain stale limits.
-		return writePiGlobalConfig(cfg)
+		if err := writePiGlobalConfig(cfg); err != nil {
+			return err
+		}
+		// Hermes always follows the stored choice (spec/331-hermes.md). In the
+		// background: four `hermes config set` runs must not delay startup.
+		go func() {
+			if _, err := writeHermesConfig(cfg); err != nil {
+				log.Printf("Hermes configuration not written at startup: %s", err)
+			}
+		}()
+		return nil
 	}
 	if restored > 0 {
 		log.Printf("Restored %d Pi configuration files; no managed default is selected", restored)

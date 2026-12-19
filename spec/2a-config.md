@@ -1062,7 +1062,8 @@ re-select the Pi model. If `applist.html` finds no `pi.default`, it redirects to
 explicit selection is required by the hard cutover. Legacy `opencode` fields
 are not used to satisfy this guard.
 
-Whenever the Pi global configuration is written, the same provider and model
+Whenever the Pi global configuration is written (server start included, in the
+background), the same provider and model
 are written to **Hermes** when it is installed (`hermes config set
 model.provider|base_url|key_env|default`, the key in `$HERMES_HOME/.env`); a
 failure only warns. The page shows a **Hermes** card with a **Hermes admin**

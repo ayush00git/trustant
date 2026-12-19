@@ -64,7 +64,8 @@ separate `hermes` account.
 ### 4. Hermes as a TruACP agent
 
 - `acp`: add agent `hermes` (`command: hermes`, `args: ["acp"]`).
-- `main/hermes.go`: whenever Pi's config is written, the same provider and
+- `main/hermes.go`: whenever Pi's config is written — Save & Configure, the
+  splash's provider setup, and every server start — the same provider and
   model go to Hermes through `hermes config set` (`model.provider custom`,
   `base_url`, `key_env`, `default`); the key goes in `$HERMES_HOME/.env`, never
   on a command line. A failure only warns.
