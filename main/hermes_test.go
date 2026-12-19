@@ -58,7 +58,7 @@ func TestHermesProxyRewritesRequest(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Body.String() != "dashboard" {
 		t.Fatalf("proxy = %d %q", rec.Code, rec.Body.String())
 	}
-	if rec.Header().Get("X-Frame-Options") != "" || rec.Header().Get("Set-Cookie") != "" {
+	if rec.Header().Get("Set-Cookie") != "" {
 		t.Fatalf("response headers not stripped: %v", rec.Header())
 	}
 	if got.URL.Path != "/api/config" || got.URL.RawQuery != "x=1" {

@@ -1067,8 +1067,8 @@ are written to **Hermes** when it is installed (`hermes config set
 model.provider|base_url|key_env|default`, the key in `$HERMES_HOME/.env`); a
 failure only warns. The page shows a **Hermes** card with a **Hermes admin**
 button when `/api/hermes/status` reports it installed: the button opens
-`/hermes/` (the Hermes dashboard, proxied behind the Trustant session) in an
-iframe modal. See [331-hermes.md](331-hermes.md).
+`/hermes/` (the Hermes dashboard, proxied behind the Trustant session) in a
+new window, not an iframe. See [331-hermes.md](331-hermes.md).
 
 After **Save & Configure** succeeds and the selected model passes its
 connection probe, navigate once to `applist.html?configured=1`. The app list

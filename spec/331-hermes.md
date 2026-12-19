@@ -79,8 +79,9 @@ separate `hermes` account.
   hostname or ingress. The dashboard cannot send Trustant's CSRF header, so
   writes under `/hermes/` are held to the same-origin check (`auth.go`).
 - `main/web/configure.html`: a "Hermes" card with a **Hermes admin** button
-  that opens the dashboard in an iframe modal; hidden when the dashboard is not
-  running (`/api/hermes/status`).
+  that opens the dashboard in a **new window** (not an iframe); the card is
+  hidden when Hermes is not installed and the button disabled when the
+  dashboard is not running (`/api/hermes/status`).
 
 ### 6. Legal
 
@@ -112,6 +113,6 @@ Implemented as planned, with these differences:
 **Hermes was never installed or run while writing this.** Unit tests cover the
 proxy, the auth rule, the config writer and the script contents. Still to check
 on a real VM and image: the installer flags, `hermes acp` under TruACP, the two
-services, and above all that the dashboard works in the iframe behind the
-proxy (prefix rewriting, token, WebSocket). The dashboard is deprecated
+services, and above all that the dashboard works behind the proxy (prefix
+rewriting, token, WebSocket). The dashboard is deprecated
 upstream; the pinned commit keeps it.

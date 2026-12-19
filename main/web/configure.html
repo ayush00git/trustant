@@ -337,7 +337,8 @@ trumcp -l         # show where it is registered</pre>
         </div>
 
         <!-- Hermes agent (spec/331-hermes.md): shown when Hermes is installed.
-             The admin is Hermes' own dashboard, proxied under /hermes/. -->
+             The admin is Hermes' own dashboard, proxied under /hermes/ and opened
+             in a new window. -->
         <div id="hermesCard" class="nu-card p-5 mb-4 hidden">
             <h2 class="text-lg font-medium mb-1">Hermes</h2>
             <p class="text-sm text-[color:var(--nu-muted)] mb-4">
@@ -372,17 +373,6 @@ trumcp -l         # show where it is registered</pre>
             <div id="saveStatus" class="hidden nu-card px-4 py-3 text-sm"></div>
         </div>
     </main>
-
-    <!-- Hermes admin: the iframe is loaded on open and emptied on close. -->
-    <div id="hermesAdminModal" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-50">
-        <div class="nu-modal p-3 w-[95vw] h-[90vh] flex flex-col">
-            <div class="flex items-center justify-between mb-2 px-2">
-                <h3 class="text-lg font-medium">Hermes admin</h3>
-                <button type="button" onclick="hideHermesAdmin()" class="nu-btn nu-btn-secondary">Close</button>
-            </div>
-            <iframe id="hermesAdminFrame" title="Hermes admin" class="flex-1 w-full rounded border border-[color:var(--nu-rule)] bg-white"></iframe>
-        </div>
-    </div>
 
     <!-- Add Model Modal -->
     <div id="addModelModal" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-50">
@@ -562,18 +552,9 @@ trumcp -l         # show where it is registered</pre>
             }
         }
 
+        // A new window, not an iframe (issue #331).
         function showHermesAdmin() {
-            document.getElementById('hermesAdminFrame').src = hermesAdminUrl;
-            const modal = document.getElementById('hermesAdminModal');
-            modal.classList.remove('hidden');
-            modal.classList.add('flex');
-        }
-
-        function hideHermesAdmin() {
-            const modal = document.getElementById('hermesAdminModal');
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
-            document.getElementById('hermesAdminFrame').src = 'about:blank';
+            window.open(hermesAdminUrl, 'hermes-admin', 'noopener');
         }
 
         async function loadLicenseStatus() {

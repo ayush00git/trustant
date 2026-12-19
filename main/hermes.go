@@ -141,7 +141,6 @@ func handleHermesProxy(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
-			resp.Header.Del("X-Frame-Options")
 			resp.Header.Del("Set-Cookie")
 			return nil
 		},
