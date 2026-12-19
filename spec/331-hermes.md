@@ -111,9 +111,13 @@ Implemented as planned, with these differences:
   Code: Hermes asks for each approval. The legacy Obsidian plugin under
   `acp/src/` still mentions both agents; it is not part of the image or the VM.
 
-**Hermes was never installed or run while writing this.** Unit tests cover the
-proxy, the auth rule, the config writer and the script contents. Still to check
-on a real VM and image: the installer flags, `hermes acp` under TruACP, the two
-services, and above all that the dashboard works behind the proxy (prefix
-rewriting, token, WebSocket). The dashboard is deprecated
+Checked in the dev VM (arm64): the installer with these flags installs the
+pinned commit (v1.0.7, 2.6 GB under `~/.hermes`, of which 0.8 GB is a cache the
+image deletes), `hermes acp --check` passes, and the `dashboard`, `gateway run`
+and `config set` options used here exist. Unit tests cover the proxy, the auth
+rule, the config writer and the script contents.
+
+**Not yet run:** the two services, `hermes acp` under TruACP, `hermes config
+set` with our keys, the image build, and the dashboard behind the `/hermes/`
+proxy (prefix rewriting, token, WebSocket). The dashboard is deprecated
 upstream; the pinned commit keeps it.
