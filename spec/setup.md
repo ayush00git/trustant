@@ -48,7 +48,7 @@ When I say add to the PATH, persist it for the bash login shell (the VM is
 Ubuntu). Write the canonical PATH line to **both `~/.profile` and `~/.bashrc`**:
 Ubuntu's stock `~/.bashrc` returns early for non-interactive shells, so a line
 appended only there is dead code under `bash -lc` and `ssh <host> <cmd>` — the
-failure mode where `pi`/`claude`/`codex` are installed yet "not found".
+failure mode where `pi` is installed yet "not found".
 `~/.profile` is read by login shells regardless of interactivity; `~/.bashrc`
 keeps the same ordering for interactive non-login shells.
 
@@ -263,8 +263,17 @@ an account and never reads a developer machine's normal `~/.config/gh`.
 - Reject any entry without an explicit version separator; setup must never
   resolve a floating Pi CLI or extension.
 - Install the complete list globally under the selected user-owned npm prefix
-  and verify the upstream Pi CLI plus the other provided agent CLIs (`pi`,
-  `claude`, and `codex`) are on `PATH`.
+  and verify the upstream Pi CLI (`pi`) is on `PATH`. Codex and Claude Code are
+  not installed (issue #331).
+
+Then install **Hermes Agent** ([331-hermes.md](331-hermes.md)): run the upstream
+installer from the commit pinned in `image/hermes.version`
+(`--non-interactive --skip-browser --skip-computer-use --no-gateway-service
+--commit <pin>`), check `hermes acp --check`, create
+`~/.hermes/dashboard.token`, and write, enable and restart two systemd system
+units that run as the guest user: `hermes-gateway` (`hermes gateway run`) and
+`hermes-dashboard` (`hermes dashboard` on `127.0.0.1:9119`). These two units
+are the only systemd state `setup.sh` changes.
 
 Do not install OpenCode, use `https://opencode.ai/install`, or replace the
 checked-in Trustant ACP adapter with a public unpinned package.

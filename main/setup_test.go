@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -168,10 +169,9 @@ func TestSetupChecksUpstreamPiBeforeNestedACPBuild(t *testing.T) {
 	}
 }
 
-// Claude Code is proprietary: neither setup.sh nor the image (which installs
-// acp/pi.version too) may install it. TruACP installs it on demand after the
-// user accepts Anthropic's terms.
-func TestSetupNeverInstallsClaudeCode(t *testing.T) {
+// Neither setup.sh nor the image (which installs acp/pi.version too) installs
+// Claude Code or Codex (issue #331): the agents are Pi and Hermes.
+func TestSetupNeverInstallsClaudeCodeOrCodex(t *testing.T) {
 	versions, err := os.ReadFile(filepath.Join("acp", "pi.version"))
 	if err != nil {
 		t.Fatalf("read acp/pi.version: %s", err)
@@ -182,16 +182,69 @@ func TestSetupNeverInstallsClaudeCode(t *testing.T) {
 			spec = spec[:i]
 		}
 		spec = strings.TrimSpace(spec)
-		if strings.HasPrefix(spec, "@anthropic-ai/") || strings.Contains(spec, "claude-agent-acp") {
-			t.Fatalf("acp/pi.version must not install Claude Code: %q", spec)
+		if strings.HasPrefix(spec, "@anthropic-ai/") || strings.Contains(spec, "claude-agent-acp") ||
+			strings.HasPrefix(spec, "@openai/codex") || strings.Contains(spec, "codex-acp") {
+			t.Fatalf("acp/pi.version must not install Claude Code or Codex: %q", spec)
 		}
 	}
 	setup, err := os.ReadFile("../setup.sh")
 	if err != nil {
 		t.Fatalf("read setup.sh: %s", err)
 	}
-	if strings.Contains(string(setup), "command -v claude") {
-		t.Fatal("setup.sh must not require the claude CLI")
+	if strings.Contains(string(setup), "command -v claude") || strings.Contains(string(setup), "command -v codex") {
+		t.Fatal("setup.sh must not require the claude or codex CLI")
+	}
+}
+
+// Hermes (spec/331-hermes.md) is installed from one pinned commit by both
+// setup.sh and the image, never with its browser or its own service, and its
+// dashboard stays on loopback: the Trustant session is its only login.
+func TestHermesIsPinnedAndRunsAsAService(t *testing.T) {
+	read := func(path string) string {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %s", path, err)
+		}
+		return string(data)
+	}
+	var pins []string
+	for _, line := range strings.Split(read("../image/hermes.version"), "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			pins = append(pins, line)
+		}
+	}
+	if len(pins) != 1 || !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(pins[0]) {
+		t.Fatalf("image/hermes.version must hold one commit SHA, got %q", pins)
+	}
+	for _, path := range []string{"../setup.sh", "../image/Dockerfile"} {
+		text := read(path)
+		for _, want := range []string{"hermes.version", "--non-interactive", "--skip-browser", "--no-gateway-service", "--commit", "acp --check"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("%s: Hermes install must use %q", path, want)
+			}
+		}
+	}
+	const dashboard = "dashboard --host 127.0.0.1 --port 9119 --no-open"
+	const gateway = "gateway run --external-supervisor"
+	setup := read("../setup.sh")
+	for _, want := range []string{dashboard, gateway, "User=$(id -un)", "hermes-gateway", "hermes-dashboard"} {
+		if !strings.Contains(setup, want) {
+			t.Fatalf("setup.sh: Hermes services must have %q", want)
+		}
+	}
+	supervisor := read("../image/supervisord.ini")
+	for _, name := range []string{"hermes-gateway", "hermes-dashboard"} {
+		_, section, found := strings.Cut(supervisor, "[program:"+name+"]")
+		if !found {
+			t.Fatalf("supervisord.ini: missing program %s", name)
+		}
+		section, _, _ = strings.Cut(section, "[program:")
+		if !strings.Contains(section, "user=trustant") || !strings.Contains(section, "HERMES_HOME=\"/home/trustant/workspace/") {
+			t.Fatalf("supervisord.ini: %s must run as trustant with HERMES_HOME on the workspace volume", name)
+		}
+	}
+	if !strings.Contains(supervisor, dashboard) || !strings.Contains(supervisor, gateway) {
+		t.Fatal("supervisord.ini: wrong Hermes commands")
 	}
 }
 
@@ -359,11 +412,19 @@ func TestSetupSelectsAvailableKubernetesClient(t *testing.T) {
 	for _, forbidden := range []string{
 		`systemd-resolved`,
 		`/etc/systemd/resolved.conf.d`,
-		`systemctl restart`,
 		`get svc kube-dns`,
 	} {
 		if strings.Contains(setup, forbidden) {
 			t.Fatalf("setup.sh must not change VM DNS or systemd state: found %q", forbidden)
+		}
+	}
+	// The one systemd state setup.sh owns is its two Hermes units (issue #331).
+	for _, line := range strings.Split(setup, "\n") {
+		if _, units, found := strings.Cut(line, "systemctl restart "); found {
+			units, _, _ = strings.Cut(units, "||")
+			if strings.TrimSpace(units) != "hermes-gateway hermes-dashboard" {
+				t.Fatalf("setup.sh may restart only the Hermes units: %q", strings.TrimSpace(line))
+			}
 		}
 	}
 }

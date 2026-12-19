@@ -88,6 +88,14 @@ echo "Changing permissions to workspace in background, lock: $INIT_LOCK"
   # covers the error and signal paths.
   rm -f "$INIT_LOCK"
 ) &
+# Hermes (spec/331-hermes.md): its data lives on the workspace volume. The
+# token is what the Trustant server sends to the loopback-only dashboard.
+HERMES_HOME="$HOME/workspace/.trustant/hermes"
+mkdir -p "$HERMES_HOME"
+[ -s "$HERMES_HOME/dashboard.token" ] \
+  || ( umask 077 && head -c 32 /dev/urandom | base64 | tr -d '=+/\n' >"$HERMES_HOME/dashboard.token" )
+chown -R trustant:trustant "$HERMES_HOME"
+
 echo "Showing ops -info:"
 sudo -u trustant bash -c "source ~/.bashrc && ~/.local/bin/ops -info"
 

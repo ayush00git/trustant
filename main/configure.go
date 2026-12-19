@@ -1582,6 +1582,12 @@ func handleConfigure(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		sendMsg("OK: Pi global configuration written")
+		// Hermes follows the same choice; it is optional, so a failure only warns.
+		if written, err := writeHermesConfig(cfg); err != nil {
+			sendMsg("WARNING: Hermes configuration not written: " + err.Error())
+		} else if written {
+			sendMsg("OK: Hermes configuration written")
+		}
 		if err := syncAISharedVariables(cfg); err != nil {
 			sendMsg("ERROR: Failed to set the AI shared variables: " + err.Error())
 			return
@@ -2789,6 +2795,9 @@ func handlePostConfiguration(w http.ResponseWriter, r *http.Request) {
 		if err := writePiGlobalConfig(merged); err != nil {
 			http.Error(w, "Failed to write Pi configuration: "+err.Error(), http.StatusInternalServerError)
 			return
+		}
+		if _, err := writeHermesConfig(merged); err != nil {
+			log.Printf("Hermes configuration not written: %s", err)
 		}
 		if err := syncAISharedVariables(merged); err != nil {
 			http.Error(w, "Failed to set the AI shared variables: "+err.Error(), http.StatusInternalServerError)

@@ -234,7 +234,15 @@ func (a *authManager) middleware(next http.Handler) http.Handler {
 			a.unauthorized(w, r)
 			return
 		}
-		if effectfulAuthRequest(r) && !a.validCSRFRequest(r, session) {
+		if strings.HasPrefix(r.URL.Path, hermesProxyPrefix+"/") {
+			// The Hermes dashboard is a foreign page: it cannot send the CSRF
+			// header, so its writes are held to the same-origin check alone
+			// (the session cookie is SameSite=Strict).
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && !sameRequestOrigin(r) {
+				writeAuthJSON(w, http.StatusForbidden, map[string]any{"error": "invalid request origin"})
+				return
+			}
+		} else if effectfulAuthRequest(r) && !a.validCSRFRequest(r, session) {
 			writeAuthJSON(w, http.StatusForbidden, map[string]any{"error": "invalid CSRF token or request origin"})
 			return
 		}

@@ -1062,6 +1062,14 @@ re-select the Pi model. If `applist.html` finds no `pi.default`, it redirects to
 explicit selection is required by the hard cutover. Legacy `opencode` fields
 are not used to satisfy this guard.
 
+Whenever the Pi global configuration is written, the same provider and model
+are written to **Hermes** when it is installed (`hermes config set
+model.provider|base_url|key_env|default`, the key in `$HERMES_HOME/.env`); a
+failure only warns. The page shows a **Hermes** card with a **Hermes admin**
+button when `/api/hermes/status` reports it installed: the button opens
+`/hermes/` (the Hermes dashboard, proxied behind the Trustant session) in an
+iframe modal. See [331-hermes.md](331-hermes.md).
+
 After **Save & Configure** succeeds and the selected model passes its
 connection probe, navigate once to `applist.html?configured=1`. The app list
 removes this marker from browser history without reloading and suppresses only
