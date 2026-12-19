@@ -776,6 +776,21 @@ func TestUp(t *testing.T) {
 	if f.starts.Load() != 1 {
 		t.Errorf("%d init POSTs, want 1", f.starts.Load())
 	}
+	// One closing block, in this order: the server, the MCP check, the
+	// registrations, the URL, the MCP server, how to stop.
+	last := -1
+	for _, want := range []string{"✓ Trustant is running on port", "Checking the MCP server...", "✓ MCP server ready",
+		"Claude Code found", "Trustant is running. Open this URL in your browser:", "    " + v.browserURL() + "\r\n",
+		"MCP server for Claude Code", "Please ask your agent", "Interrupt with ^C", "Restart with"} {
+		at := strings.Index(out, want)
+		if at <= last {
+			t.Errorf("%q is missing or out of order in\n%s", want, out)
+		}
+		last = at
+	}
+	if !strings.HasPrefix(v.browserURL(), "http://trustant.127.0.0.1.nip.io:") {
+		t.Errorf("browser URL = %s", v.browserURL())
+	}
 
 	// Issue #290: connections cut once Trustant answered are tried again.
 	f.drops[0].Store(2)
@@ -799,11 +814,13 @@ func TestUp(t *testing.T) {
 		f.init.Store(c.init)
 		f.status.Store(c.status)
 		code, out, reg := run(f, v, all)
-		if code != 1 || len(reg) != 0 || !strings.Contains(out, "MCP server check failed") || !strings.Contains(out, "Interrupt with ^C") {
+		if code != 1 || len(reg) != 0 || !strings.Contains(out, "MCP server check failed") || !strings.Contains(out, "Interrupt with ^C") ||
+			!strings.Contains(out, "Trustant is running. Open this URL") || !strings.Contains(out, "MCP server not registered") {
 			t.Errorf("%s: code=%d reg=%v\n%s", name, code, reg, out)
 		}
 	}
-	if code, out, reg := run(nil, testVM(t, 1), all); code != 1 || len(reg) != 0 || !strings.Contains(out, "check failed") {
+	if code, out, reg := run(nil, testVM(t, 1), all); code != 1 || len(reg) != 0 || !strings.Contains(out, "check failed") ||
+		!strings.Contains(out, "Trustant is NOT running") || strings.Contains(out, "Trustant is running") {
 		t.Errorf("unreachable: code=%d\n%s", code, out)
 	}
 	f.init.Store(str(ready))

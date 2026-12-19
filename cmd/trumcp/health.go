@@ -71,6 +71,16 @@ func (v *vm) authority(host string) string {
 
 func (v *vm) base() string { return "http://" + v.authority(trustantHost) }
 
+// browserURL is the address to open Trustant at: the same nip.io form run.sh
+// prints, on current.ip (127.0.0.1 when it is unknown).
+func (v *vm) browserURL() string {
+	ip, err := v.ip()
+	if err != nil || net.ParseIP(ip) == nil {
+		ip = "127.0.0.1"
+	}
+	return "http://" + v.authority("trustant."+ip+".nip.io") + "/"
+}
+
 // unavailable is an error whose text tells the user what to do. reached is
 // false when the request certainly never got to Trustant.
 type unavailable struct {

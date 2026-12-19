@@ -102,6 +102,17 @@ The services run as the user that owns the workbench (guest user in the VM,
   installed**, with **Hermes admin** (opens `/hermes/` in a new window, not an
   iframe) and **Install and services…** (the modal).
 
+### 5b. Clean start order and `mcpapp` (asked for in this issue)
+
+- `./start.sh` ends with one closing block, in order: the server is up, the
+  MCP server is checked with the current app's init completed, the agents are
+  registered, then the URL to open, the MCP server, how to interrupt and
+  restart. `run.sh` prints no banner under `start.sh` (`TRUSTANT_FROM_START=1`);
+  `trumcp --up` prints it all, the URL included (`cmd/trumcp/up.go`).
+- `mcpapp` is always recreated when no existing app is selected: a leftover
+  OpenServerless user `mcpapp` without its app is deleted first
+  (`main/mcpapps.go`).
+
 ### 6. Legal
 
 - Add Hermes (MIT, `Copyright (c) 2025 Nous Research`) to
