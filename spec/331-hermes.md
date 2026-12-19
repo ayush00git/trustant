@@ -109,11 +109,6 @@ The services run as the user that owns the workbench (guest user in the VM,
   registered, then the URL to open, the MCP server, how to interrupt and
   restart. `run.sh` prints no banner under `start.sh` (`TRUSTANT_FROM_START=1`);
   `trumcp --up` prints it all, the URL included (`cmd/trumcp/up.go`).
-- A fresh VM with truserverless `0.9.0+26l19m48` hung at "Waiting for
-  OpenWhisk" with 404s: CoreDNS and Traefik kept the preloaded cluster's
-  previous CA. `start.sh` now restarts such pods (`heal_stale_ca`, see
-  [start.md](start.md)). Confirmed by hand in the VM: restarting the two pods
-  brought `miniops.me` up.
 - `mcpapp` is always recreated when no existing app is selected: a leftover
   OpenServerless user `mcpapp` without its app is deleted first
   (`main/mcpapps.go`).

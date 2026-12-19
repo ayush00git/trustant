@@ -431,17 +431,6 @@ names the one that lost:
 Each stage retries every 4s for up to 10 minutes and then aborts the run with the
 stage that timed out (the second one also reporting the last description seen).
 
-**Stale cluster CA on a fresh install (issue #331).** The preloaded cluster of
-the truserverless package comes without its CA, so k3s generates a new one at
-its first start. A preloaded pod restarted before the new CA reached it keeps
-the old one (it is read once): every call to the API fails with `certificate
-signed by unknown authority`. For CoreDNS that means no DNS in the cluster, for
-Traefik no routes, so `http://miniops.me` answers 404 for good. `heal_stale_ca`
-deletes every running pod whose last log lines show that error (its controller
-recreates it; each pod at most once), before the first probe and again after
-every 10 failed probes of either stage. The first probe no longer prints the
-expected 404s (`curl -fs`).
-
 **Stale host-port rules on a fresh install (issue #294).** The truserverless
 package ships a preloaded k3s state built on a machine with another node IP
 (`10.1.0.218` at the time of writing). On its first start in a new VM or distro

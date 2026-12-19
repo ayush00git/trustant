@@ -925,42 +925,14 @@ prune_stale_hostports() {
   done <<<"$rules"
 }
 
-# Stale cluster CA (issue #331). The package's preloaded cluster comes without
-# its CA, so k3s's first start generates a new one. A preloaded pod that was
-# restarted before the new CA reached it keeps the old one for good: it reads
-# the CA once, and every call to the API then fails with "certificate signed by
-# unknown authority". For CoreDNS that is no DNS in the cluster, for Traefik no
-# routes: http://miniops.me answers 404 forever and both stages below time out.
-# Such a pod only needs a restart, so delete it and let its controller make a
-# new one. Idempotent and never fatal; a pod is deleted at most once.
-healed=" "
-heal_stale_ca() {
-  local ns pod
-  while read -r ns pod; do
-    [ -n "$pod" ] || continue
-    case "$healed" in *" $ns/$pod "*) continue ;; esac
-    sudo -n k3s kubectl -n "$ns" logs "$pod" --all-containers --tail=20 2>/dev/null \
-      | grep -q 'certificate signed by unknown authority' || continue
-    echo "restarting $ns/$pod: it still trusts the cluster's previous CA"
-    sudo -n k3s kubectl -n "$ns" delete pod "$pod" --wait=false >/dev/null 2>&1 || true
-    healed="$healed$ns/$pod "
-  done < <(sudo -n k3s kubectl get pods -A --no-headers --field-selector=status.phase=Running \
-             -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name 2>/dev/null || true)
-}
-
 up=0
 failed=0
 prune_stale_hostports
-heal_stale_ca
 for _ in $(seq 1 $TRIES); do
-  # -s without -S: a 404 while the cluster warms up is expected, not an error to print.
-  if curl -fs -m 5 -o /dev/null http://miniops.me; then up=1; break; fi
+  if curl -fsS -m 5 -o /dev/null http://miniops.me; then up=1; break; fi
   # k3s may still have been in its node-IP restart when we pruned: look again.
   failed=$((failed + 1))
-  if [ $((failed % 10)) -eq 0 ]; then
-    prune_stale_hostports
-    heal_stale_ca
-  fi
+  [ $((failed % 10)) -ne 0 ] || prune_stale_hostports
   sleep $DELAY
 done
 [ "$up" = 1 ] || { echo "http://miniops.me never answered" >&2; exit 1; }
@@ -970,8 +942,6 @@ ready=0
 for _ in $(seq 1 $TRIES); do
   desc="$(curl -fsS -m 5 http://miniops.me/api/info 2>/dev/null | jq -r .description 2>/dev/null || true)"
   if [ "$desc" = "OpenWhisk" ]; then ready=1; break; fi
-  failed=$((failed + 1))
-  [ $((failed % 10)) -ne 0 ] || heal_stale_ca
   sleep $DELAY
 done
 [ "$ready" = 1 ] || {
