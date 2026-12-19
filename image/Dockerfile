@@ -185,22 +185,6 @@ RUN \
     test -x "$HOME/.local/bin/trustant-acp" ;\
     rm -rf /tmp/truacp
 
-# Hermes Agent (spec/331-hermes.md), pinned by hermes.version (setup.sh reads
-# the same file). The code and its own Python/Node stay in the image under
-# ~/.hermes; at run time HERMES_HOME is on the workspace volume (supervisord.ini)
-# so config and sessions survive a redeploy, and HERMES_RUNTIME_DIR points back
-# here. No browser, no computer-use driver; supervisord runs the services.
-COPY --chown=trustant:trustant hermes.version /tmp/hermes.version
-RUN set -e ;\
-    HERMES_COMMIT="$(grep -v '^[[:space:]]*#' /tmp/hermes.version | tr -d '[:space:]')" ;\
-    curl -fsSL "https://raw.githubusercontent.com/NousResearch/hermes-agent/${HERMES_COMMIT}/scripts/install.sh" -o /tmp/hermes-install.sh ;\
-    bash /tmp/hermes-install.sh --non-interactive --skip-browser --skip-computer-use --no-gateway-service --commit "${HERMES_COMMIT}" ;\
-    "$HOME/.local/bin/hermes" acp --check ;\
-    rm -rf /tmp/hermes-install.sh /tmp/hermes.version "$HOME/.hermes/cache" ;\
-    printf '%s\n' \
-      'export HERMES_HOME=/home/trustant/workspace/.trustant/hermes' \
-      'export HERMES_RUNTIME_DIR=/home/trustant/.hermes/tools' >>"$HOME/.bashrc"
-
 # workspace
 #
 # Drop an interactive terminal into the currently-launched app's checkout.

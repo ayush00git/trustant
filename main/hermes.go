@@ -28,9 +28,9 @@ import (
 	"time"
 )
 
-// Hermes Agent (spec/331-hermes.md). Its gateway and dashboard are services
-// (systemd in the VM, supervisord in the image); TruACP spawns `hermes acp`.
-// This file proxies the dashboard under /hermes/ and writes Hermes' model.
+// Hermes Agent (spec/331-hermes.md), installed on demand by hermes_install.go.
+// Its gateway and dashboard are services; TruACP spawns `hermes acp`. This
+// file proxies the dashboard under /hermes/ and writes Hermes' model.
 
 const (
 	hermesProxyPrefix = "/hermes"
@@ -50,25 +50,22 @@ func hermesHome() string {
 	return filepath.Join(home, ".hermes")
 }
 
-// hermesBinary finds the installer's wrapper; the server's PATH does not
-// always include ~/.local/bin.
+// hermesBinary is the installed entry point, inside the checkout the on-demand
+// install makes under HERMES_HOME; "" when Hermes is not installed.
 func hermesBinary() string {
-	if path, err := exec.LookPath("hermes"); err == nil {
-		return path
-	}
-	home, _ := os.UserHomeDir()
-	path := filepath.Join(home, ".local", "bin", "hermes")
+	path := filepath.Join(hermesHome(), "hermes-agent", ".hermes", "bin", "hermes")
 	if info, err := os.Stat(path); err == nil && !info.IsDir() {
 		return path
 	}
 	return ""
 }
 
-// hermesDashboardToken reads the token the dashboard service was started with
-// (HERMES_DASHBOARD_SESSION_TOKEN=file:<this path>), written by setup.sh and
-// image/start.sh.
+func hermesTokenPath() string { return filepath.Join(hermesHome(), "dashboard.token") }
+
+// hermesDashboardToken reads the token the dashboard service is started with
+// (HERMES_DASHBOARD_SESSION_TOKEN=file:<path>); ensureHermesToken creates it.
 func hermesDashboardToken() string {
-	data, err := os.ReadFile(filepath.Join(hermesHome(), "dashboard.token"))
+	data, err := os.ReadFile(hermesTokenPath())
 	if err != nil {
 		return ""
 	}
@@ -82,15 +79,6 @@ func hermesDashboardRunning() bool {
 	}
 	conn.Close()
 	return true
-}
-
-// handleHermesStatus serves /api/hermes/status for the Configure card.
-func handleHermesStatus(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]interface{}{
-		"installed": hermesBinary() != "",
-		"running":   hermesDashboardRunning(),
-		"url":       hermesProxyPrefix + "/",
-	})
 }
 
 // hermesRelayHeaders are dropped so the dashboard sees a plain local client

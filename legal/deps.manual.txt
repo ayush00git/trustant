@@ -70,7 +70,8 @@ apt | zstd (build stage only) | distro | BSD-3-Clause OR GPL-2.0-only | https://
 # --- 6. Container image: downloaded binaries and runtimes -------------------
 binary | Node.js (NodeSource) | 24.x | MIT | https://nodejs.org | url:https://raw.githubusercontent.com/nodejs/node/v24.x/LICENSE
 binary | ollama | 0.32.14 | MIT | https://github.com/ollama/ollama | url:https://raw.githubusercontent.com/ollama/ollama/v{v}/LICENSE
-# Hermes is installed from the commit in image/hermes.version; keep this version in step with it.
+# Hermes is not shipped: the server installs it on demand from the commit in
+# main/hermes.version (spec/331-hermes.md). Keep this version in step with it.
 binary | hermes-agent | 1.0.7 | MIT | https://github.com/NousResearch/hermes-agent | url:https://raw.githubusercontent.com/NousResearch/hermes-agent/v{v}/LICENSE
 binary | gh (GitHub CLI) | 2.96.0 | MIT | https://github.com/cli/cli | url:https://raw.githubusercontent.com/cli/cli/v{v}/LICENSE
 binary | uv (/usr/bin/uv) | latest | Apache-2.0 OR MIT | https://github.com/astral-sh/uv | url:https://raw.githubusercontent.com/astral-sh/uv/main/LICENSE-MIT,https://raw.githubusercontent.com/astral-sh/uv/main/LICENSE-APACHE

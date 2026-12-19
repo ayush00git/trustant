@@ -196,10 +196,11 @@ func TestSetupNeverInstallsClaudeCodeOrCodex(t *testing.T) {
 	}
 }
 
-// Hermes (spec/331-hermes.md) is installed from one pinned commit by both
-// setup.sh and the image, never with its browser or its own service, and its
-// dashboard stays on loopback: the Trustant session is its only login.
-func TestHermesIsPinnedAndRunsAsAService(t *testing.T) {
+// Hermes (spec/331-hermes.md) is ~2 GB: it is installed on demand by the
+// server from the commit pinned in hermes.version, never by setup.sh or the
+// image. The image only declares its two services, not started until then,
+// with the dashboard on loopback: the Trustant session is its only login.
+func TestHermesIsInstalledOnDemand(t *testing.T) {
 	read := func(path string) string {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -207,44 +208,33 @@ func TestHermesIsPinnedAndRunsAsAService(t *testing.T) {
 		}
 		return string(data)
 	}
-	var pins []string
-	for _, line := range strings.Split(read("../image/hermes.version"), "\n") {
-		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
-			pins = append(pins, line)
-		}
+	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(hermesCommit()) {
+		t.Fatalf("hermes.version must hold one commit SHA, got %q", hermesCommit())
 	}
-	if len(pins) != 1 || !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(pins[0]) {
-		t.Fatalf("image/hermes.version must hold one commit SHA, got %q", pins)
-	}
-	for _, path := range []string{"../setup.sh", "../image/Dockerfile"} {
-		text := read(path)
-		for _, want := range []string{"hermes.version", "--non-interactive", "--skip-browser", "--no-gateway-service", "--commit", "acp --check"} {
-			if !strings.Contains(text, want) {
-				t.Fatalf("%s: Hermes install must use %q", path, want)
-			}
-		}
-	}
-	const dashboard = "dashboard --host 127.0.0.1 --port 9119 --no-open"
-	const gateway = "gateway run --external-supervisor"
-	setup := read("../setup.sh")
-	for _, want := range []string{dashboard, gateway, "User=$(id -un)", "hermes-gateway", "hermes-dashboard"} {
-		if !strings.Contains(setup, want) {
-			t.Fatalf("setup.sh: Hermes services must have %q", want)
+	for _, path := range []string{"../setup.sh", "../image/Dockerfile", "../image/start.sh"} {
+		if strings.Contains(strings.ToLower(read(path)), "hermes-agent") || strings.Contains(read(path), "hermes.version") {
+			t.Fatalf("%s must not install Hermes", path)
 		}
 	}
 	supervisor := read("../image/supervisord.ini")
-	for _, name := range []string{"hermes-gateway", "hermes-dashboard"} {
+	for name, args := range map[string]string{"hermes-gateway": hermesGatewayArgs, "hermes-dashboard": hermesDashboardArgs} {
 		_, section, found := strings.Cut(supervisor, "[program:"+name+"]")
 		if !found {
 			t.Fatalf("supervisord.ini: missing program %s", name)
 		}
 		section, _, _ = strings.Cut(section, "[program:")
-		if !strings.Contains(section, "user=trustant") || !strings.Contains(section, "HERMES_HOME=\"/home/trustant/workspace/") {
-			t.Fatalf("supervisord.ini: %s must run as trustant with HERMES_HOME on the workspace volume", name)
+		for _, want := range []string{
+			"autostart=false", "user=trustant", " " + args + "\n",
+			"command=/home/trustant/workspace/.trustant/hermes/hermes-agent/.hermes/bin/hermes ",
+			"HERMES_HOME=\"/home/trustant/workspace/.trustant/hermes\"",
+		} {
+			if !strings.Contains(section, want) {
+				t.Fatalf("supervisord.ini: %s must have %q", name, want)
+			}
 		}
 	}
-	if !strings.Contains(supervisor, dashboard) || !strings.Contains(supervisor, gateway) {
-		t.Fatal("supervisord.ini: wrong Hermes commands")
+	if !strings.Contains(hermesDashboardArgs, "--host 127.0.0.1") {
+		t.Fatal("the Hermes dashboard must stay on loopback")
 	}
 }
 
@@ -412,19 +402,11 @@ func TestSetupSelectsAvailableKubernetesClient(t *testing.T) {
 	for _, forbidden := range []string{
 		`systemd-resolved`,
 		`/etc/systemd/resolved.conf.d`,
+		`systemctl restart`,
 		`get svc kube-dns`,
 	} {
 		if strings.Contains(setup, forbidden) {
 			t.Fatalf("setup.sh must not change VM DNS or systemd state: found %q", forbidden)
-		}
-	}
-	// The one systemd state setup.sh owns is its two Hermes units (issue #331).
-	for _, line := range strings.Split(setup, "\n") {
-		if _, units, found := strings.Cut(line, "systemctl restart "); found {
-			units, _, _ = strings.Cut(units, "||")
-			if strings.TrimSpace(units) != "hermes-gateway hermes-dashboard" {
-				t.Fatalf("setup.sh may restart only the Hermes units: %q", strings.TrimSpace(line))
-			}
 		}
 	}
 }

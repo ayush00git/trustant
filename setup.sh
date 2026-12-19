@@ -572,81 +572,9 @@ done
 
 hash -r
 # pi.version pins the upstream Pi CLI. Codex and Claude Code are not installed
-# (issue #331); Hermes, the other agent, is installed below.
+# (issue #331); Hermes, the other agent, is installed on demand by the server.
 command -v pi &>/dev/null || fail "pi not on PATH after install (expected $NPM_GLOBAL_BIN/pi)"
 ok "pi toolchain installed (${#PI_PACKAGES[@]} pinned packages)"
-
-# --- 11b. Install Hermes Agent and run it as a service (spec/331-hermes.md) ---
-# Pinned by image/hermes.version, the same file the image reads. The upstream
-# installer puts the code and its own Python/Node under ~/.hermes and the
-# `hermes` launcher in ~/.local/bin. No browser, no computer-use driver, and no
-# service of its own: the two units below are ours.
-echo "--- Installing Hermes Agent ---"
-HERMES_VERSION_FILE="image/hermes.version"
-[[ -f "$HERMES_VERSION_FILE" ]] || fail "$HERMES_VERSION_FILE not found — it pins the Hermes commit"
-HERMES_COMMIT="$(grep -v '^[[:space:]]*#' "$HERMES_VERSION_FILE" | tr -d '[:space:]')"
-[[ "$HERMES_COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "$HERMES_VERSION_FILE must hold one 40-character commit SHA"
-HERMES_HOME_DIR="$HOME/.hermes"
-HERMES_BIN="$HOME/.local/bin/hermes"
-if [[ -x "$HERMES_BIN" ]] && [[ "$(git -C "$HERMES_HOME_DIR/hermes-agent" rev-parse HEAD 2>/dev/null)" == "$HERMES_COMMIT" ]]; then
-  ok "Hermes already installed at ${HERMES_COMMIT:0:12}"
-else
-  HERMES_INSTALLER="$(mktemp)"
-  # The installer comes from the pinned commit too, not from a moving URL.
-  curl -fsSL "https://raw.githubusercontent.com/NousResearch/hermes-agent/$HERMES_COMMIT/scripts/install.sh" -o "$HERMES_INSTALLER" \
-    || fail "download of the Hermes installer failed"
-  ( cd "$HOME" && bash "$HERMES_INSTALLER" --non-interactive --skip-browser --skip-computer-use \
-      --no-gateway-service --commit "$HERMES_COMMIT" ) || fail "Hermes install failed"
-  rm -f "$HERMES_INSTALLER"
-fi
-[[ -x "$HERMES_BIN" ]] || fail "hermes launcher missing at $HERMES_BIN"
-"$HERMES_BIN" acp --check >/dev/null || fail "hermes acp --check failed — TruACP cannot start Hermes"
-
-# The dashboard (the "Hermes admin" of Configure) is bound to loopback and only
-# reached through the Trustant server, which sends this token (main/hermes.go).
-HERMES_TOKEN_FILE="$HERMES_HOME_DIR/dashboard.token"
-if [[ ! -s "$HERMES_TOKEN_FILE" ]]; then
-  ( umask 077 && head -c 32 /dev/urandom | base64 | tr -d '=+/\n' >"$HERMES_TOKEN_FILE" )
-fi
-
-# System services that run as this user: `hermes acp` (spawned by TruACP)
-# attaches to the gateway through this user's ~/.hermes, and the agent works on
-# this user's files. PATH is the setup PATH, so its tools find ops, node and go.
-if [[ -d /run/systemd/system ]]; then
-  hermes_unit() { # <name> <description> <after> <extra unit lines> <hermes args...>
-    local name="$1" description="$2" after="$3" extra="$4"; shift 4
-    sudo tee "/etc/systemd/system/$name.service" >/dev/null <<UNIT
-[Unit]
-Description=$description
-After=network-online.target $after
-
-[Service]
-User=$(id -un)
-WorkingDirectory=$HOME
-Environment=HOME=$HOME
-Environment=PATH=$PATH
-Environment=HERMES_HOME=$HERMES_HOME_DIR
-Environment=HERMES_DASHBOARD_SESSION_TOKEN=file:$HERMES_TOKEN_FILE
-ExecStart=$HERMES_BIN $*
-Restart=always
-RestartSec=3
-$extra
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-  }
-  hermes_unit hermes-gateway "Hermes Agent gateway" "" "" gateway run --external-supervisor
-  # 78: the dashboard refuses to start (port taken, bad config); do not loop.
-  hermes_unit hermes-dashboard "Hermes Agent dashboard (Trustant's Hermes admin)" hermes-gateway.service \
-    "RestartPreventExitStatus=78" dashboard --host 127.0.0.1 --port 9119 --no-open
-  sudo systemctl daemon-reload
-  sudo systemctl enable hermes-gateway hermes-dashboard >/dev/null 2>&1 || warn "could not enable the Hermes services"
-  sudo systemctl restart hermes-gateway hermes-dashboard || warn "could not start the Hermes services"
-  ok "Hermes ${HERMES_COMMIT:0:12} installed; hermes-gateway and hermes-dashboard run as $(id -un)"
-else
-  warn "systemd is not running — Hermes installed, services not started"
-fi
 
 # --- 12. Install MCP servers (openserverless, redis, milvus, postgres, s3) ---
 # Mirrors image/Dockerfile but for the local user (~/.local/bin, no /opt/uv/*).
