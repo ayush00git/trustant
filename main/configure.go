@@ -1367,6 +1367,54 @@ func writePiGlobalConfig(cfg *trustantConfig) error {
 	return persistPiGlobalConfig(dir)
 }
 
+// aiSharedVariableNames are the shared variables Configure owns: the system's
+// own AI endpoint, offered to every app. See spec/329-ai-shared-variables.md.
+var aiSharedVariableNames = []string{"AI_BASE_URL", "AI_API_KEY", "AI_CHAT_MODEL"}
+
+// syncAISharedVariables publishes the configured AI endpoint (the values Pi
+// gets) into the shared pool. It runs only after a successful model probe, next
+// to writePiGlobalConfig, and overwrites: these names are system-owned. cfg is
+// the merged config; the write goes to the workspace layer alone, so the base
+// defaults are not folded into the workspace file.
+func syncAISharedVariables(cfg *trustantConfig) error {
+	if cfg == nil {
+		return fmt.Errorf("configuration not loaded")
+	}
+	apiKey := strings.TrimSpace(cfg.APIKey)
+	if apiKey == "" {
+		apiKey = "dummy"
+	}
+	values := map[string]string{
+		"AI_BASE_URL":   piBaseURL(cfg),
+		"AI_API_KEY":    apiKey,
+		"AI_CHAT_MODEL": piDefaultModel(cfg),
+	}
+	wsCfg, err := loadWorkspaceConfig()
+	if err != nil {
+		return err
+	}
+	changed := false
+	for _, name := range aiSharedVariableNames {
+		if current, ok := wsCfg.PredefinedEnv[name]; ok && current == values[name] {
+			continue
+		}
+		if wsCfg.PredefinedEnv == nil {
+			wsCfg.PredefinedEnv = make(map[string]string)
+		}
+		wsCfg.PredefinedEnv[name] = values[name]
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	if err := saveWorkspaceConfig(wsCfg); err != nil {
+		return err
+	}
+	// An app that declares one of these names reads it from the pool.
+	regenerateAllAppEnvFiles()
+	return nil
+}
+
 // handleConfigure handles GET /api/configure - pulls models and materializes Pi's global config, streaming progress.
 func handleConfigure(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -1534,6 +1582,11 @@ func handleConfigure(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		sendMsg("OK: Pi global configuration written")
+		if err := syncAISharedVariables(cfg); err != nil {
+			sendMsg("ERROR: Failed to set the AI shared variables: " + err.Error())
+			return
+		}
+		sendMsg("OK: Shared variables " + strings.Join(aiSharedVariableNames, ", ") + " set")
 	} else {
 		sendMsg("OK: Models ready; choose the Pi model in Configure")
 	}
@@ -2735,6 +2788,10 @@ func handlePostConfiguration(w http.ResponseWriter, r *http.Request) {
 	if test.OK {
 		if err := writePiGlobalConfig(merged); err != nil {
 			http.Error(w, "Failed to write Pi configuration: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if err := syncAISharedVariables(merged); err != nil {
+			http.Error(w, "Failed to set the AI shared variables: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 	}

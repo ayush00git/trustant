@@ -663,3 +663,81 @@ func TestImageDoesNotShipADefaultEnvPalette(t *testing.T) {
 		t.Error("image/env.default exists; a palette seed must not be committed to the build context")
 	}
 }
+
+// A successful configure publishes the system's AI endpoint as shared
+// variables (issue #329). The values are system-owned: a failed probe leaves
+// them alone, a successful one overwrites them — including a stale copy echoed
+// by the page — and the user's own variables are untouched.
+func TestConfigureSetsTheAISharedVariables(t *testing.T) {
+	withPredefinedEnvWorkspace(t, `{"predefined_env": {"STRIPE_KEY": "sk_live_1", "AI_CHAT_MODEL": "old"}}`)
+	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
+
+	answerOK := false
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !answerOK {
+			http.Error(w, `{"error":"model not found"}`, http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"choices":[{"message":{"content":"OK"}}]}`)
+	}))
+	t.Cleanup(stub.Close)
+
+	post := func() {
+		t.Helper()
+		body := fmt.Sprintf(`{
+			"provider": "trustant",
+			"base_url": %q,
+			"api_key": "aip_secret",
+			"models": {"qwen3-coder:480b": {"maxToken": 131072, "maxOutput": 32768}},
+			"pi": {"default": "qwen3-coder:480b"},
+			"predefined_env": {"STRIPE_KEY": "sk_live_1", "AI_CHAT_MODEL": "stale", "AI_API_KEY": "stale"}
+		}`, stub.URL+"/")
+		rec := httptest.NewRecorder()
+		handlePostConfiguration(rec, httptest.NewRequest(http.MethodPost, "/api/configuration", strings.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("save failed: %d: %s", rec.Code, rec.Body)
+		}
+	}
+
+	post()
+	if stored := readPredefinedEnvFromDisk(t); stored["AI_BASE_URL"] != "" || stored["AI_API_KEY"] != "stale" {
+		t.Fatalf("a failed probe must not set the AI shared variables: %#v", stored)
+	}
+
+	answerOK = true
+	post()
+	want := map[string]string{
+		"STRIPE_KEY":    "sk_live_1",
+		"AI_BASE_URL":   stub.URL,
+		"AI_API_KEY":    "aip_secret",
+		"AI_CHAT_MODEL": "qwen3-coder:480b",
+	}
+	stored := readPredefinedEnvFromDisk(t)
+	if len(stored) != len(want) {
+		t.Fatalf("unexpected shared variables: %#v", stored)
+	}
+	for name, value := range want {
+		if stored[name] != value {
+			t.Fatalf("%s = %q, want %q", name, stored[name], value)
+		}
+	}
+
+	// The streamed endpoint goes through the same gate.
+	cfg, err := loadWorkspaceConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(cfg.PredefinedEnv, "AI_BASE_URL")
+	if err := saveWorkspaceConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	handleConfigure(rec, httptest.NewRequest(http.MethodGet, "/api/configure", nil))
+	if !strings.Contains(rec.Body.String(), "OK: Shared variables AI_BASE_URL, AI_API_KEY, AI_CHAT_MODEL set") {
+		t.Fatalf("missing the shared variables line: %s", rec.Body)
+	}
+	if got := readPredefinedEnvFromDisk(t)["AI_BASE_URL"]; got != stub.URL {
+		t.Fatalf("AI_BASE_URL = %q after /api/configure, want %q", got, stub.URL)
+	}
+}
