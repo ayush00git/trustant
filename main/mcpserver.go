@@ -331,6 +331,16 @@ const mcpBody = `
 Layout: packages/<pkg>/<name>.<ext> or packages/<pkg>/<name>/ are the functions (OpenServerless actions),
 src/ is the React frontend.
 
+Every app that keeps data MUST have a backend; never build it as a frontend alone:
+- First create the backend API functions (public actions in package v1, openserverless__action_new), then the
+  frontend that calls them with fetch("/api/my/v1/<name>").
+- Use PostgreSQL (openserverless__action_add_postgresql), never the browser's internal database (IndexedDB),
+  for everything the user creates or edits: tasks, notes, orders. Create the tables in a setup action.
+- Use Redis (openserverless__action_add_redis) through a function, never localStorage or sessionStorage, for
+  preferences, drafts, cached values and sessions. Only the opaque login token stays in the browser.
+- Data that belongs to one user needs a login: without it all visitors share the same data.
+- Skip the backend only when the user explicitly asks for an app without one.
+
 - Edit with files_list / files_read / files_write / files_delete / files_search.
 - Writing a function deploys it at once (ops ide deploy packages/<pkg>/<name>) and the result gives its URL
   $OPS_HOST/api/my/<pkg>/<name>; a failed deploy is an error with the output. Use deploy:false while writing

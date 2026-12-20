@@ -536,6 +536,71 @@ func placeholderPage(msg string) []byte {
 }
 
 // ---------------------------------------------------------------------------
+// Data kept in the browser
+// ---------------------------------------------------------------------------
+
+// The same patterns as check_trustant_frontend.sh and react-mcp's
+// validateReactStorage: a write to localStorage/sessionStorage that does not
+// name the login (token, session, cached user), or a browser database.
+var (
+	browserStorageWrite = regexp.MustCompile(`\b(?:local|session)Storage\s*(?:\??\.\s*setItem\s*\(([^()]*)|\.\s*(\w+)\s*=[^=>]|\[([^\]]*)\]\s*=[^=>])`)
+	browserLoginData    = regexp.MustCompile(`(?i)token|session|auth|jwt|["'\x60](?:current_?)?(?:user|profile)["'\x60]`)
+	browserDatabase     = regexp.MustCompile(`\bindexedDB\s*\.\s*open\s*\(|from\s+["'](?:idb|idb-keyval|dexie|localforage)["']`)
+)
+
+const browserStorageAdvice = "keeps data in the browser: store it on the backend. Create functions (openserverless__action_new) " +
+	"that use PostgreSQL for what the user creates or edits and Redis for preferences, drafts and cached values, and call them with fetch(). " +
+	"Only the login token stays in the browser. Ignore this only if the user asked for an app without a backend."
+
+// browserStorageWarnings lists where the frontend of the app at root keeps
+// data in the browser. app_show returns them, for agents with no shell.
+func browserStorageWarnings(root string) []string {
+	var out []string
+	filepath.WalkDir(filepath.Join(root, "src"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if d.Name() == "node_modules" {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		switch filepath.Ext(path) {
+		case ".js", ".jsx", ".ts", ".tsx":
+		default:
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		at := -1
+		for _, m := range browserStorageWrite.FindAllSubmatchIndex(data, -1) {
+			key := ""
+			for i := 2; i < len(m); i += 2 {
+				if m[i] >= 0 {
+					key = string(data[m[i]:m[i+1]])
+				}
+			}
+			if !browserLoginData.MatchString(key) {
+				at = m[0]
+				break
+			}
+		}
+		if m := browserDatabase.FindIndex(data); m != nil && (at < 0 || m[0] < at) {
+			at = m[0]
+		}
+		if at >= 0 { // one per file is enough
+			rel, _ := filepath.Rel(root, path)
+			out = append(out, fmt.Sprintf("%s:%d %s", filepath.ToSlash(rel), 1+bytes.Count(data[:at], []byte("\n")), browserStorageAdvice))
+		}
+		return nil
+	})
+	return out
+}
+
+// ---------------------------------------------------------------------------
 // app_fetch
 // ---------------------------------------------------------------------------
 
@@ -707,8 +772,8 @@ func registerMCPAppTools(s *mcp.Server) {
 		}
 		out := map[string]any{"app": app, "version": b.Version, "bytes": len(b.HTML), "build_time": b.Took.String(),
 			"shown": "the app is displayed in the MCP App view; it reloads by itself when the bundle changes"}
-		if len(b.Warnings) > 0 {
-			out["warnings"] = b.Warnings
+		if w := append(append([]string{}, b.Warnings...), browserStorageWarnings(filepath.Join(WorkbenchDir, app))...); len(w) > 0 {
+			out["warnings"] = w
 		}
 		if b.Err != "" {
 			res := mcpText(map[string]any{"app": app, "error": "the latest build failed; showing the previous version " + b.Version, "build_error": b.Err})

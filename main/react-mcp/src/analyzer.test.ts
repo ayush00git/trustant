@@ -20,7 +20,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
-import { inspectReactProject, validateReactAuthFlow, validateReactRoutes } from "./analyzer.ts"
+import { inspectReactProject, validateReactAuthFlow, validateReactRoutes, validateReactStorage } from "./analyzer.ts"
 
 function project(source: string): string {
   const root = mkdtempSync(join(tmpdir(), "trustant-react-mcp-"))
@@ -86,4 +86,24 @@ test("rejects browser-side JWT interpretation for Redis-backed sessions", (t) =>
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const rules = validateReactAuthFlow(root).map((finding) => finding.rule)
   assert.ok(rules.includes("auth-opaque-session-token"))
+})
+
+test("reports app data kept in the browser, not the login token", (t) => {
+  const bad = project(`
+    const STORAGE_KEY = "todo.v1"
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks))
+    sessionStorage.setItem("draft", text)
+    localStorage["theme"] = "dark"
+    indexedDB.open("notes")
+  `)
+  const good = project(`
+    localStorage.setItem("session_token", value)
+    localStorage.setItem(TOKEN_KEY, value)
+    localStorage.setItem("user", JSON.stringify(me))
+    const t = localStorage.getItem("x")
+    fetch("/api/my/v1/tasks")
+  `)
+  t.after(() => [bad, good].forEach((root) => rmSync(root, { recursive: true, force: true })))
+  assert.deepEqual(validateReactStorage(bad).map((finding) => finding.line), [3, 4, 5, 6])
+  assert.deepEqual(validateReactStorage(good), [])
 })

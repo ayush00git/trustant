@@ -181,6 +181,42 @@ deployed when written.
 - Only when a publish takes more than 200 s (Claude cuts calls at 240 s) it answers
   `state: "running"`; the publish goes on, and `publish_status` returns the same URL at the end.
 
+### 2a. Apps with a real backend, and no endless loader
+
+Found with Codex on 2026-12-20: asked for a to-do list, it wrote only frontend files, with the tasks in
+`localStorage` and `packages/` empty. No instruction forbids it. The APP tab is a sandboxed frame without
+`allow-same-origin`, where touching `localStorage` throws: React unmounted the page, nothing was drawn and the tab
+stayed on "App initializing…". Reproduced in Chromium with the app's bundle.
+
+1. **Instructions: every app uses backend functions.** Stated in the MCP instructions (`mcpBody` in
+   `mcpserver.go`, because an agent may not open the resources), `openserverless-instructions.md`,
+   `app-agents.md` and `openserverless-contract.md`:
+   - An app that keeps data is full stack: create the API functions first (public `v1` actions, with
+     `openserverless__action_new`), then the frontend that calls them with `fetch("/api/my/v1/<name>")`.
+   - **PostgreSQL instead of the browser's database** (IndexedDB, WebSQL): everything the user creates or
+     edits (tasks, notes, orders) goes in tables created by a `setup` action, connected with
+     `openserverless__action_add_postgresql`.
+   - **Redis instead of `localStorage` and `sessionStorage`**: preferences, drafts, cached values, sessions,
+     read and written by a function connected with `openserverless__action_add_redis`.
+   - The browser keeps only the opaque login token, as the authentication rules already say. Data belonging to
+     one user needs a login: without it, every visitor shares the same rows and keys.
+   - Exception: the user explicitly asks for an app without a backend.
+2. **Check.** Frontend code that uses `localStorage`, `sessionStorage` or `indexedDB` for anything but the login
+   token is reported, naming the file and what to use instead: an error in `check_trustant_frontend.sh` and in
+   `react_validate`, and a warning in the result of `app_show`, which agents without a shell always call.
+3. **No crash.** When the browser blocks `localStorage` or `sessionStorage`, `mcpapp-shim.js` puts an in-memory
+   one in its place, for libraries that use it. It is lost when the tab reloads. Where storage works, and in the
+   published app, nothing changes.
+4. **Errors are visible.** An app that fails before drawing anything shows its error in the APP tab instead of the
+   loader. The shim (`mcpapp-shim.js`) writes it in the page, so it also works after a live reload and in flat mode,
+   and `mcpview-workbench.html` is unchanged: Reload is the button of the tab bar.
+5. **Tests.** The rules are in all four texts; the check on the to-do app above, on a token-only app and on a full
+   stack app; the shim with storage blocked and working; an app that throws at start. By hand: ask Codex for a
+   to-do list on a new app, and see functions, a table and the app drawn.
+6. **Rollout (not done yet, by choice of the user, who tests from scratch).** `util/build.sh --k3s`; new user pods
+   take the new image, existing ones when restarted on it. Apps already built get no backend by
+   themselves: the user asks the agent to move their data to PostgreSQL.
+
 ### 3. Isolation
 
 - The gateway lives in `trustant-gateway`, the user pods in `trustant-users`, so the

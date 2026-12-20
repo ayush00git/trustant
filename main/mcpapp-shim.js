@@ -62,6 +62,23 @@
     window.URL = PatchedURL;
   }
 
+  // The same sandbox forbids localStorage and sessionStorage: touching them
+  // throws, and an app (or a library) that does so while starting draws
+  // nothing. Keep them in memory instead, until the tab reloads.
+  ["localStorage", "sessionStorage"].forEach(function (k) {
+    try { if (window[k]) return; } catch (e) { /* blocked */ }
+    var items = new Map();
+    var store = {
+      getItem: function (n) { n = String(n); return items.has(n) ? items.get(n) : null; },
+      setItem: function (n, v) { items.set(String(n), String(v)); },
+      removeItem: function (n) { items.delete(String(n)); },
+      clear: function () { items.clear(); },
+      key: function (i) { var n = Array.from(items.keys())[i]; return n === undefined ? null : n; }
+    };
+    Object.defineProperty(store, "length", { get: function () { return items.size; } });
+    try { Object.defineProperty(window, k, { configurable: true, value: store }); } catch (e) { /* as before */ }
+  });
+
   // A srcdoc document resolves relative URLs against its PARENT's base, the
   // host's sandbox page: React Router's HashRouter pushState("#/todo") then
   // names another origin and throws, the router falls back to
@@ -168,10 +185,41 @@
     for (var i = 0; i < kids.length; i++) if (kids[i].offsetHeight > 0 && kids[i].offsetWidth > 0) return true;
     return false;
   }
+  // An app that throws while starting leaves an empty page (React unmounts it
+  // all). Say what happened there, instead of a blank pane or a loading
+  // indicator that never ends; the message goes if the app draws after all.
+  var failure = "", panel = null;
+  function onError(ev) {
+    var e = ev.error || ev.reason;
+    failure = failure || String((e && e.message) || ev.message || e || "unknown error");
+  }
+  function empty() {
+    var root = document.getElementById("root");
+    if (root) return !root.firstElementChild;
+    var kids = document.body ? document.body.children : [];
+    for (var i = 0; i < kids.length; i++) if (kids[i] !== panel && kids[i].offsetHeight > 0) return false;
+    return true;
+  }
+  function checkFailure() {
+    if (!failure || !document.body) return;
+    if (!empty()) {
+      if (panel) { panel.remove(); panel = null; }
+      return;
+    }
+    if (panel) return;
+    panel = document.createElement("div");
+    panel.id = "trustant-failure";
+    panel.setAttribute("role", "alert");
+    panel.style.cssText = "padding:24px;font:14px system-ui,sans-serif;white-space:pre-wrap;background:#fff;color:#374151";
+    panel.textContent = "The app stopped with an error:\n\n" + failure +
+      "\n\nAsk the agent to fix it, or press Reload in the tab bar to try again.";
+    document.body.appendChild(panel);
+  }
   var shown = false;
   function checkSize() {
     var el = document.documentElement;
     if (!el) return;
+    checkFailure();
     // Not in flat mode (TV_PRESET): there the parent is the real host.
     if (!shown && !window.TV_PRESET && drew()) { shown = true; notify("trustant/shown", {}); }
     var w = el.scrollWidth, h = el.scrollHeight;
@@ -344,6 +392,11 @@
   T.attach = function () {
     window.removeEventListener("message", onMessage);
     window.addEventListener("message", onMessage);
+    ["error", "unhandledrejection"].forEach(function (n) {
+      window.removeEventListener(n, onError);
+      window.addEventListener(n, onError);
+    });
+    failure = ""; panel = null;
     timers.forEach(clearInterval);
     shown = false; // a page written by the live reload says it again (harmless)
     timers = [setInterval(checkSize, 200), setInterval(poll, 2000)];
@@ -352,6 +405,8 @@
   // (a live reload would write the app over the next tab).
   T.stop = function () {
     window.removeEventListener("message", onMessage);
+    window.removeEventListener("error", onError);
+    window.removeEventListener("unhandledrejection", onError);
     timers.forEach(clearInterval);
     timers = [];
   };
