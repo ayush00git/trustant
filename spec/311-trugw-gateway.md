@@ -36,6 +36,8 @@ their own code on the server (`npm install`, `vite build`).
      server, type `Trustant`, Streamable HTTP, type the URL. The same steps are a list under it
      (a click goes to that step), with Pause/Play and the URL to copy. It runs only while its
      tab is open, and does not start by itself with `prefers-reduced-motion`.
+   - Below both tabs, *After installing*: ask "Show Trustant app" (with a copy button), then ask
+     for what you want.
    - Claude Code is not on the page any more, but can still sign in.
 2. Claude shows its own dialog (image 2), then opens our sign-in page.
 3. The page opens on *Sign in*: user name (or email) and password. A failed sign-in says

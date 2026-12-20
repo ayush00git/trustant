@@ -936,7 +936,7 @@ func TestPages(t *testing.T) {
 	e := newEnv(t)
 	resp, body := e.get(e.browser(), e.srv.URL+"/")
 	for _, want := range []string{">ChatGPT</button>", "modal=add-custom-connector", "connectorName=Trustant", "<code>" + e.srv.URL + "/mcp</code>",
-		`src="/static/codex.png"`, "Open the menu", "Streamable HTTP"} {
+		`src="/static/codex.png"`, "Open the menu", "Streamable HTTP", "After installing", "<code>Show Trustant app</code>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("home page lacks %q", want)
 		}

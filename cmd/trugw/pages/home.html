@@ -35,6 +35,8 @@
 .steps .step i{flex:none;width:1.5rem;height:1.5rem;line-height:1.5rem;border-radius:50%;text-align:center;font-style:normal;font-size:.8rem;font-weight:600;background:var(--line2);color:var(--ink)}
 .steps .step[aria-current]{background:var(--hover);color:var(--ink)}
 .steps .step[aria-current] i{background:var(--act);color:var(--on-act)}
+.next{border-top:1px solid var(--line);margin-top:1.5rem;padding-top:1.25rem}
+.next h2{color:var(--ink);font-size:1.15rem;font-weight:600;margin:0 0 .75rem}
 .demohead{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin:0 0 1rem}
 .demohead p{margin:0}
 .demohead button{flex:none;padding:.35rem .9rem}
@@ -75,6 +77,12 @@
 <div class="copy"><code>{{.MCPURL}}</code><button class="plain">Copy</button></div>
 <p>Then save, and sign in or create your account when ChatGPT asks for it.</p>
 </section>
+<div class="next">
+<h2>After installing</h2>
+<p><b>1.</b> In a new chat, ask:</p>
+<div class="copy"><code>Show Trustant app</code><button class="plain">Copy</button></div>
+<p><b>2.</b> Then ask for what you want, for example: <i>“Build a todo list that saves to the database”</i>.</p>
+</div>
 {{template "oneday"}}
 </div>
 </main>
