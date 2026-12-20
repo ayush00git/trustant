@@ -28,15 +28,15 @@ their own code on the server (`npm install`, `vite build`).
 
 ## What the user sees
 
-1. `https://try.trustant.ai` shows the tabs **Claude** and **Codex**.
+1. `https://try.trustant.ai` shows the tabs **Claude** and **ChatGPT**.
    - Claude: an "Add Trustant to Claude" button opening the documented install link
      `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Trustant&connectorUrl=https%3A%2F%2Ftry.trustant.ai%2Fmcp`.
-   - Codex: an animation over one annotated screenshot (`cmd/trugw/static/codex.png`) that zooms
+   - ChatGPT: an animation over one annotated screenshot (`cmd/trugw/static/codex.png`) that zooms
      on its numbered markers, one per step: open the menu, Settings, Plugins, Add, Add MCP
      server, type `Trustant`, Streamable HTTP, type the URL. The same steps are a list under it
      (a click goes to that step), with Pause/Play and the URL to copy. It runs only while its
      tab is open, and does not start by itself with `prefers-reduced-motion`.
-   - Claude Code and ChatGPT on the web are not on the page any more, but can still sign in.
+   - Claude Code is not on the page any more, but can still sign in.
 2. Claude shows its own dialog (image 2), then opens our sign-in page.
 3. The page opens on *Sign in*: user name (or email) and password. A failed sign-in says
    "wrong user name or password", without saying which, and offers *Create account*.
@@ -348,6 +348,6 @@ the connection from claude.ai.
 - Found with Codex on 2026-12-20: it connected 87 s before the init of a new pod ended and kept a tool list
   without `openserverless__action_new`. Fixed with the embedded catalog and the waiting stubs (§2).
   Pods created before an image with the fix is installed keep the old behavior.
-- The Codex animation was checked without a browser: its script against a stub page, and each step's
+- The ChatGPT animation was checked without a browser: its script against a stub page, and each step's
   window and spot drawn from the screenshot's pixels. `trugw` embeds its static files by name
   (`pages.go`): a new one must be added there.

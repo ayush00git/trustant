@@ -17,7 +17,7 @@
 
 {{template "head" .}}
 <style>
-/* The Codex animation: one screenshot, 1556x429, moved and scaled under a window
+/* The ChatGPT animation: one screenshot, 1556x429, moved and scaled under a window
    of 480x320 of its pixels. The spot darkens everything but the current step. */
 .demo{position:relative;overflow:hidden;aspect-ratio:3/2;background:#181818;border:1px solid var(--line2);border-radius:12px;margin:0 0 1rem}
 .demo .shot{position:absolute;left:0;top:0;width:324.167%;aspect-ratio:1556/429;transform-origin:0 0;transition:transform .8s ease-in-out}
@@ -48,7 +48,7 @@
 <div class="card">
 <div class="tabs" role="tablist">
 <button role="tab" id="t-claude" aria-controls="p-claude" aria-selected="true">Claude</button>
-<button role="tab" id="t-codex" aria-controls="p-codex" aria-selected="false" tabindex="-1">Codex</button>
+<button role="tab" id="t-chatgpt" aria-controls="p-chatgpt" aria-selected="false" tabindex="-1">ChatGPT</button>
 </div>
 <section role="tabpanel" id="p-claude" aria-labelledby="t-claude">
 <p>Add the connector, confirm, then choose <b>Connect</b> to sign in or create your account.</p>
@@ -56,10 +56,10 @@
 <p class="soft">Or add a custom connector yourself, with this address:</p>
 <div class="copy"><code>{{.MCPURL}}</code><button class="plain">Copy</button></div>
 </section>
-<section role="tabpanel" id="p-codex" aria-labelledby="t-codex" hidden>
-<div class="demohead"><p>Add Trustant to Codex in eight steps.</p><button type="button" class="plain" id="play">Pause</button></div>
+<section role="tabpanel" id="p-chatgpt" aria-labelledby="t-chatgpt" hidden>
+<div class="demohead"><p>Add Trustant to ChatGPT in eight steps.</p><button type="button" class="plain" id="play">Pause</button></div>
 <div class="demo"><div class="shot">
-<img src="/static/codex.png" width="1556" height="429" alt="The Codex settings, with the eight steps listed below marked on them">
+<img src="/static/codex.png" width="1556" height="429" alt="The ChatGPT settings, with the eight steps listed below marked on them">
 <div class="type name"></div><div class="type url"></div><div class="spot"></div>
 </div></div>
 <ol class="steps">
@@ -73,17 +73,17 @@
 <li><button type="button" class="step"><i>8</i><span>Type the address below</span></button></li>
 </ol>
 <div class="copy"><code>{{.MCPURL}}</code><button class="plain">Copy</button></div>
-<p>Then save, and sign in or create your account when Codex asks for it.</p>
+<p>Then save, and sign in or create your account when ChatGPT asks for it.</p>
 </section>
 {{template "oneday"}}
 </div>
 </main>
 <script nonce="{{.Nonce}}">
 const tabs=[...document.querySelectorAll('[role=tab]')];
-function show(t){for(const x of tabs){const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;document.getElementById(x.getAttribute('aria-controls')).hidden=!on}demo(t.id==='t-codex')}
+function show(t){for(const x of tabs){const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;document.getElementById(x.getAttribute('aria-controls')).hidden=!on}demo(t.id==='t-chatgpt')}
 tabs.forEach((t,i)=>{t.onclick=()=>show(t);t.onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(d){const n=tabs[(i+d+tabs.length)%tabs.length];show(n);n.focus()}}});
 for(const b of document.querySelectorAll('.copy button'))b.onclick=async()=>{await navigator.clipboard.writeText(b.previousElementSibling.textContent);b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)};
-// The Codex animation. Per step, in pixels of the screenshot: the window (left,
+// The ChatGPT animation. Per step, in pixels of the screenshot: the window (left,
 // top, width) and the spot (left, top, width, height).
 const W=1556,H=429,shots=[
 [[0,109,480],[36,348,240,42]],

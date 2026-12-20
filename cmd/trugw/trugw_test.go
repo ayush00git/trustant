@@ -935,19 +935,19 @@ func TestPodLimit(t *testing.T) {
 func TestPages(t *testing.T) {
 	e := newEnv(t)
 	resp, body := e.get(e.browser(), e.srv.URL+"/")
-	for _, want := range []string{"Codex", "modal=add-custom-connector", "connectorName=Trustant", "<code>" + e.srv.URL + "/mcp</code>",
+	for _, want := range []string{">ChatGPT</button>", "modal=add-custom-connector", "connectorName=Trustant", "<code>" + e.srv.URL + "/mcp</code>",
 		`src="/static/codex.png"`, "Open the menu", "Streamable HTTP"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("home page lacks %q", want)
 		}
 	}
-	for _, gone := range []string{"Claude Code", "claude mcp add"} {
+	for _, gone := range []string{"Claude Code", "claude mcp add", "Codex"} {
 		if strings.Contains(body, gone) {
 			t.Errorf("home page still has %q", gone)
 		}
 	}
 	if n := strings.Count(body, `class="step"`); n != 8 {
-		t.Errorf("%d Codex steps, want 8", n)
+		t.Errorf("%d ChatGPT steps, want 8", n)
 	}
 	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") || resp.Header.Get("Referrer-Policy") != "no-referrer" {
 		t.Error("security headers")
