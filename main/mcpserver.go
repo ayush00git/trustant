@@ -325,14 +325,22 @@ src/ is the React frontend.
 - Writing a function deploys it at once (ops ide deploy packages/<pkg>/<name>) and the result gives its URL
   $OPS_HOST/api/my/<pkg>/<name>; a failed deploy is an error with the output. Use deploy:false while writing
   several files of one function, then action_deploy. action_list shows the functions, action_invoke tests one.
+- The user sees the app in one Trustant view with the tabs APP API SQL CACHE VECTORDB WEB DATA CODE PUBLISH;
+  each view tool opens it on its own tab: app_show (APP), app_publish (PUBLISH), db_postgres, db_redis,
+  db_milvus, bucket_web, bucket_data (the data tabs), app_api (API, where the user calls the functions)
+  and app_code (CODE, the app's files).
 - Call app_show after every change to the frontend (src/, package.json, ...): it bundles the frontend into one
-  page and shows it to the user as an MCP App. The page's fetch() to /api/my/... goes through Trustant to the
+  page and shows it to the user in the APP tab. The page's fetch() to /api/my/... goes through Trustant to the
   deployed functions (app_fetch).
+- Frontend quality is a primary goal: own the design (tokens, layout, type, color, motion), build responsive,
+  accessible screens with complete states, add npm packages to package.json when useful (app_show installs
+  them), and use app_show to inspect the result visually and refine it (see "Frontend Design And Quality" in
+  trustant://instructions/openserverless).
 - The app's own MCP servers are proxied as <server>__<tool> (postgres__*, redis__*, s3__*, ...).
 - db_postgres, db_redis, db_milvus, bucket_web and bucket_data show the user an interactive browser of the
   app's data (database, keys, collections, the web and data buckets); call one when the user wants to look at
   or check their data.
-- app_save commits the work. app_publish opens the publish view, where the user installs the license,
+- app_save commits the work. app_publish opens the PUBLISH tab, where the user installs the license,
   creates the app on the licensed host or enters a production apihost, and publishes; never ask the user
   for a license, token or password in the conversation. publish_status reports the outcome.
 
@@ -340,12 +348,22 @@ Before writing code read the resources trustant://instructions/openserverless an
 trustant://instructions/contract (or use the build_fullstack_app prompt): they are the rules
 every Trustant app must follow. trustant://app/agents is the current app's AGENTS.md.`
 
+// mcpServerIcons is the Trustant logo, as a data URI, that agents show next
+// to the server.
+func mcpServerIcons() []mcp.Icon {
+	png, err := embeddedWeb.ReadFile("web/trustant-logo-small.png")
+	if err != nil {
+		return nil
+	}
+	return []mcp.Icon{{Source: "data:image/png;base64," + base64.StdEncoding.EncodeToString(png), MIMEType: "image/png", Sizes: []string{"50x50"}}}
+}
+
 func newTrustantMCPServer() *mcp.Server {
 	version := appVersion
 	if version == "" {
 		version = "dev"
 	}
-	s := mcp.NewServer(&mcp.Implementation{Name: "trustant", Title: "Trustant", Version: version},
+	s := mcp.NewServer(&mcp.Implementation{Name: "trustant", Title: "Trustant", Version: version, Icons: mcpServerIcons()},
 		&mcp.ServerOptions{Instructions: mcpInstructions, SubscribeHandler: mcpAppSubscribe, UnsubscribeHandler: mcpAppUnsubscribe})
 	registerMCPLifecycleTools(s)
 	registerMCPFileTools(s)
@@ -356,6 +374,7 @@ func newTrustantMCPServer() *mcp.Server {
 	registerMCPPublishTools(s)
 	registerMCPPushTools(s)
 	registerMCPBrowseTools(s)
+	registerMCPWorkbenchView(s)
 	return s
 }
 

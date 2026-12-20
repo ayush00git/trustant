@@ -63,11 +63,11 @@ cd trustant
 
 `./start.sh` provisions the `trudev` VM, installs the toolchain inside it, registers the MCP server (see [MCP server](#mcp-server)) and starts the dev loop, which prints the URL to open. Press **^C** to stop it.
 
-- `./start.sh -n` does everything except starting the dev loop
-- `./start.sh -v` opens VS Code on the folder in the VM
+- `./start.sh -m` does everything except starting the dev loop, and registers the MCP server until `-c`
+- `./start.sh -v` opens VS Code on the folder in the VM, without registering the MCP server
 - `./start.sh -s` stops the VM
 - `./start.sh -k` destroys the VM
-- `./start.sh -c` removes the MCP server from Claude Code, Claude Desktop and Codex (each start registers it again)
+- `./start.sh -c` removes the MCP server from Claude Code, Claude Desktop and Codex (`./start.sh -m` registers it again until `-c`, a plain start only while it runs)
 - `./start.sh -h` lists all the options
 - `./util/ssh.sh ./run.sh` restarts just the dev loop in a running VM
 
@@ -83,8 +83,8 @@ Clone the repository (with `--recurse-submodules`) and run from PowerShell:
 
 It creates the `trudev` WSL distribution, runs the Linux provisioning inside it, registers the MCP server in the Windows agents (see [MCP server](#mcp-server)) and starts the dev loop, which prints the URL to open.
 
-- `.\start.ps1 -n` does everything except starting the dev loop
-- `.\start.ps1 -v` opens VS Code on the folder in the distribution
+- `.\start.ps1 -m` does everything except starting the dev loop, and registers the MCP server until `-c`
+- `.\start.ps1 -v` opens VS Code on the folder in the distribution, without registering the MCP server
 - `.\start.ps1 -s` stops the distribution
 - `.\start.ps1 -k` destroys the distribution
 - `.\start.ps1 -c` removes the MCP server from Claude Code, Claude Desktop and Codex
@@ -102,7 +102,7 @@ cd trustant
 
 There is no VM: `./start.sh` prepares this host, runs `./setup.sh` to install the toolchain, registers the MCP server (see [MCP server](#mcp-server)) and starts the dev loop with `./run.sh`, which prints the URL to open. Press **^C** to stop it.
 
-- `./start.sh -n` prepares the host without starting the dev loop
+- `./start.sh -m` prepares the host and registers the MCP server (until `-c`) without starting the dev loop
 - `./start.sh -c` removes the MCP server from Claude Code, Claude Desktop and Codex
 - `./start.sh -h` lists all the options
 - `./run.sh` restarts just the dev loop
@@ -111,9 +111,9 @@ There is no VM: `./start.sh` prepares this host, runs `./setup.sh` to install th
 
 ## MCP server
 
-Every start builds the `trumcp` MCP server for Claude Code, Claude Desktop and Codex, if they are installed. Once the dev server is up, start checks that the MCP server works on a ready app (the last one used, or `mcpapp`), registers it in those agents, and removes it again when you stop with **^C**. With `-n` or `-v` it is registered at once and kept. `trumcp` is compiled inside the VM (WSL on Windows), so your machine does not need Go. It is installed as `~/.local/bin/trumcp` (`%USERPROFILE%\.local\bin\trumcp.exe` on Windows) and talks to the dev server on port 8910.
+Every start builds the `trumcp` MCP server for Claude Code, Claude Desktop and Codex, if they are installed. Once the dev server is up, start checks that the MCP server works on a ready app (the last one used, or `mcpapp`), registers it in those agents, and removes it again when you stop with **^C**. With `-m` it is registered at once and kept; with `-v` it is not registered. `trumcp` is compiled inside the VM (WSL on Windows), so your machine does not need Go. It is installed as `~/.local/bin/trumcp` (`%USERPROFILE%\.local\bin\trumcp.exe` on Windows) and talks to the dev server on port 8910.
 
-Start prints which agents got it: **restart them** to see the `trustant` MCP server, then ask to `list trustant apps`. `./start.sh -c` (`.\start.ps1 -c`) removes it from all of them and deletes `trumcp`; the next start registers it again.
+Start prints which agents got it: **restart them** to see the `trustant-desktop` MCP server (your local Trustant; the cloud one is `trustant-cloud`), then ask to `list trustant apps`. `./start.sh -c` (`.\start.ps1 -c`) removes it from all of them and deletes `trumcp`; `-m` registers it again until `-c`, a plain start only while it runs.
 
 ## Update sources
 
@@ -242,7 +242,7 @@ Licenses are issued by `trulicense` in the **trustant-installer** repo; this rep
 
 ```bash
 ./install             # installer: checks requirements, clones into <target>/trustant, preloads downloads (spec/install.md)
-./start.sh            # macOS: provision the VM and run setup.sh + run.sh in it (-n, -v, -s, -k, -c, -h); Linux: prepare the host; both register the MCP server
+./start.sh            # macOS: provision the VM and run setup.sh + run.sh in it (-m, -v, -s, -k, -c, -h); Linux: prepare the host; both register the MCP server
 .\start.ps1           # Windows: create the WSL2 distro and run start.sh in it (-v, -n, -s, -k, -c, -h)
 ./setup.sh            # inside the VM: install/verify the toolchain
 ./run.sh              # dev loop, inside the VM or on the Linux host; air rebuilds on every .go change

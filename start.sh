@@ -43,8 +43,12 @@
 #              already local.
 #   ./start.sh -v
 #
-# Neither:     same as a plain run, but finishes without run.sh or VS Code.
-#   ./start.sh -n
+#              -v never registers the MCP server: only a plain run (until
+#              Ctrl-C) and -m (until -c) do.
+#
+# MCP:         same as a plain run, but finishes without run.sh or VS Code and
+#              registers the MCP server in the agents found (kept until -c).
+#   ./start.sh -m
 #
 # Stop:        stops the VM without deleting it, so a later ./start.sh restarts
 #              it (no reinstall). macOS only.
@@ -85,19 +89,21 @@ esac
 
 usage() {
   cat <<USAGE
-Usage: ./start.sh [-h | -n | -v | -s | -k | -c]
+Usage: ./start.sh [-h | -m | -v | -s | -k | -c]
 
   (none)  provision (or start) the dev environment, run ./run.sh, then check the
           MCP server and register it in the agents found; Ctrl-C stops the dev
           server and removes the MCP server from the agents
-  -n      provision and register the MCP server (kept until -c), but finish
+  -m      provision and register the MCP server (kept until -c), but finish
           without ./run.sh and without VS Code
-  -v      same, but open VS Code on the VM over Remote-SSH instead of ./run.sh
-          (macOS; on Linux it means the same as -n)
+  -v      provision and open VS Code on the VM over Remote-SSH instead of
+          ./run.sh, without registering the MCP server (macOS; on Linux it only
+          provisions)
   -s      stop the VM, keeping it; ./start.sh restarts it (macOS only)
   -k      stop and DELETE the VM (macOS only)
   -c      remove every MCP installation: unregister trumcp from Claude Code,
-          Claude Desktop and Codex, and delete ~/.local/bin/trumcp
+          Claude Desktop and Codex (trumcp --clean), and delete
+          ~/.local/bin/trumcp. trumcp -l shows where it is registered
   -h      this help
 
 The VM lives in ./data/lima, downloads are cached in ./dist.
@@ -106,7 +112,7 @@ USAGE
 }
 
 case "${1:-}" in
-  ''|-n|-v|-s|-k) ;;
+  ''|-m|-v|-s|-k) ;;
   -h|--help) usage; exit 0 ;;
   # Clean the MCP installations: touches no VM, so it runs before any check.
   -c)
@@ -115,10 +121,11 @@ case "${1:-}" in
       warn "$TRUMCP not found: no MCP installation to clean"
       exit 0
     fi
+    # --clean, not -C -D -X: the installed trumcp may predate #320.
     "$TRUMCP" --clean || warn "trumcp --clean reported errors"
     rm -f "$TRUMCP"
     ok "MCP server removed from Claude Code, Claude Desktop and Codex, and $TRUMCP deleted"
-    echo "  restart the agents to drop it; ./start.sh registers it again"
+    echo "  restart the agents to drop it; ./start.sh -m registers it again (./start.sh: while it runs)"
     exit 0 ;;
   *) usage >&2; fail "unknown option: $1" ;;
 esac
@@ -559,6 +566,13 @@ ensure_ollama() {
   else
     echo "--- Ensuring CPU ollama in the VM (localhost:11434) ---"
   fi
+
+  # Check before ensure_ollama_tarball, so an installed ollama costs no ~1.5GB download (issue #302).
+  if run_privileged OLLAMA_VERSION="${OLLAMA_VERSION:-}" <<'GUEST'
+have="$(command -v ollama >/dev/null 2>&1 && ollama --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
+[ -n "$have" ] && [ -f /etc/systemd/system/ollama.service ] && { [ -z "$OLLAMA_VERSION" ] || [ "$have" = "$OLLAMA_VERSION" ]; } && echo "ollama already installed (${have})"
+GUEST
+  then return 0; fi
 
   ensure_ollama_tarball
 
@@ -1215,7 +1229,7 @@ finish() {
   echo "  apihost:      $APIHOST"
   echo "  host-rewrite: http://<label>.$IP.nip.io:8080  ->  <label>.miniops.me"
   echo "  ssh:          ./util/ssh.sh   |   ssh $HOST_USER@$IP   |   ssh trudev"
-  echo "  next:         ./run.sh in the VM, started below (./start.sh -n to skip)"
+  echo "  next:         ./run.sh in the VM, started below (./start.sh -m: MCP only)"
   echo "  vscode:       ./start.sh -v (opens this folder over Remote-SSH instead)"
   echo "  ollama:       http://localhost:11434  (CPU, in-VM)"
   echo "  mount:        $MOUNT_DIR  (owned by $HOST_USER in the VM)"
@@ -1294,7 +1308,7 @@ finish_native() {
   # Finish by starting the dev loop, the same way the VM path finishes with
   # run_in_vm — setup.sh has just run above, so the toolchain is in place. This
   # stays in the foreground: run.sh owns kubefwd and `air`, so Ctrl-C here is how
-  # you stop the dev server. `./start.sh -n` (or -v) stops before this point.
+  # you stop the dev server. `./start.sh -m` (or -v) stops before this point.
   ensure_mcp
   if [[ "$RUN_APP" == 1 ]]; then
     restore_tty
@@ -1794,19 +1808,21 @@ fi
 # after a start: the dev server up on :8910. `-v` opens VS Code over Remote-SSH
 # instead; Remote-SSH shells out to plain `ssh` with no -i, so it relies on the
 # managed ~/.ssh/config block (written by ensure_ssh_config on every start) to
-# supply the identity. `-n` finishes without doing either.
+# supply the identity. `-m` finishes without doing either and registers the MCP
+# server for good; `-v` never registers it (SKIP_MCP).
 OPEN_VSCODE=0
 RUN_APP=1
+SKIP_MCP=0
 case "${1:-}" in
-  -n) RUN_APP=0; shift ;;
-  -v) OPEN_VSCODE=1; RUN_APP=0; shift ;;
+  -m) RUN_APP=0; shift ;;
+  -v) OPEN_VSCODE=1; RUN_APP=0; SKIP_MCP=1; shift ;;
   # -s/-k never reach the finish path, so they must not require `code` on PATH.
   -s|-k) RUN_APP=0 ;;
 esac
 # The native path has no VM to shell into and no Remote-SSH hop (you are already
 # on the machine), so -v is accepted and ignored there. RUN_APP is NOT forced
 # off: a native Linux start finishes by running ./run.sh directly, the same way
-# the VM path finishes by running it inside the VM. `-n` still skips it, and `-v`
+# the VM path finishes by running it inside the VM. `-m` still skips it, and `-v`
 # still means "prepare only" here since there is no VS Code hop to take.
 if $NATIVE_LINUX; then
   if [[ "$OPEN_VSCODE" == 1 ]]; then RUN_APP=0; fi
@@ -1814,7 +1830,7 @@ if $NATIVE_LINUX; then
 fi
 if [[ "$OPEN_VSCODE" == 1 ]]; then
   command -v code >/dev/null 2>&1 \
-    || fail "'code' not found — enable it in VS Code: Shell Command: Install 'code' command in PATH, or run ./start.sh -n"
+    || fail "'code' not found — enable it in VS Code: Shell Command: Install 'code' command in PATH, or run ./start.sh -m"
 fi
 
 # Opens VS Code on the mounted folder in the VM. Called at the end of the normal
@@ -1838,24 +1854,42 @@ open_vscode() {
 #
 # When run.sh follows (RUN_APP=1, issue #281) this only builds and installs:
 # the registration waits for the server (mcp_up, next to run.sh) and is removed
-# when run.sh ends (mcp_down). With -n/-v nothing owns that lifetime, so the
-# registration is done here and stays until ./start.sh -c.
+# when run.sh ends (mcp_down). With -m nothing owns that lifetime, so the
+# registration is done here and stays until ./start.sh -c. With -v there is no
+# MCP step at all: nothing is built or registered.
 MCP_BIN=""
 MCP_FLAGS=()
+MCP_UNFLAGS=()
 MCP_NAMES=""
 MCP_UP_PID=""
 BROWSER_UP_PID=""
 MCP_FROM_START=0
 ensure_mcp() {
   [[ "${TRUSTANT_SKIP_MCP:-}" == 1 ]] && return 0
-  local flags=() names=() desktop_dir
+  if [[ "$SKIP_MCP" == 1 ]]; then
+    warn "no MCP server has been registered (-v): add it with ./start.sh -m"
+    return 0
+  fi
+  # An agent counts only when its config file exists: trumcp registers only
+  # there (issue #320) and never creates one.
+  local flags=() unflags=() names=() missing=() desktop_dir
   if $NATIVE_LINUX; then desktop_dir="${XDG_CONFIG_HOME:-$HOME/.config}/Claude"
   else desktop_dir="$HOME/Library/Application Support/Claude"; fi
-  if command -v claude >/dev/null 2>&1; then flags+=(-c); names+=("Claude Code"); fi
-  if [[ -d "$desktop_dir" || -d /Applications/Claude.app ]]; then flags+=(-d); names+=("Claude Desktop"); fi
-  if command -v codex >/dev/null 2>&1 || [[ -d "${CODEX_HOME:-$HOME/.codex}" ]]; then flags+=(-x); names+=("Codex"); fi
+  # ~/.local/bin/claude: the native installer's link, not always on PATH (issue #279).
+  if { command -v claude >/dev/null 2>&1 || [[ -x "$HOME/.local/bin/claude" ]]; } \
+     && [[ -f "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" ]]; then
+    flags+=(-c); unflags+=(-C); names+=("Claude Code")
+  else missing+=("Claude Code"); fi
+  if [[ -f "$desktop_dir/claude_desktop_config.json" ]]; then
+    flags+=(-d); unflags+=(-D); names+=("Claude Desktop")
+  else missing+=("Claude Desktop"); fi
+  if [[ -f "${CODEX_HOME:-$HOME/.codex}/config.toml" ]]; then
+    flags+=(-x); unflags+=(-X); names+=("Codex")
+  else missing+=("Codex"); fi
   if [[ ${#flags[@]} -eq 0 ]]; then
-    warn "no agent found (Claude Code, Claude Desktop, Codex): MCP server not registered"
+    echo
+    echo -e "${GREEN}=== MCP server \"trustant-desktop\" ===${NC}"
+    warn "no agent config found (Claude Code, Claude Desktop, Codex): MCP server not registered"
     return 0
   fi
 
@@ -1881,22 +1915,34 @@ ensure_mcp() {
   if [[ "$RUN_APP" == 1 ]]; then
     MCP_BIN="$bin"
     MCP_FLAGS=("${flags[@]}")
+    MCP_UNFLAGS=("${unflags[@]}")
     MCP_NAMES="$(printf '%s, ' "${names[@]}")"; MCP_NAMES="${MCP_NAMES%, }"
     return 0
   fi
 
-  local i done_names=()
+  # The report, right before the final step (run.sh prints how to connect).
+  echo
+  echo -e "${GREEN}=== MCP server \"trustant-desktop\" ===${NC}"
+  echo "  binary:  $bin --port 8910  (talks to the dev server)"
+  local i done_names=() m
   for i in "${!flags[@]}"; do
-    if "$bin" "${flags[$i]}" --port 8910; then done_names+=("${names[$i]}")
-    else warn "${names[$i]}: MCP server registration failed"; fi
+    # trumcp prints one ✓ line per config it writes, naming the file.
+    if "$bin" "${flags[$i]}" --port 8910 2>&1 | sed 's/^/  /'; [[ ${PIPESTATUS[0]} == 0 ]]; then
+      done_names+=("${names[$i]}")
+    else
+      warn "  ${names[$i]}: registration failed"
+    fi
   done
+  for m in ${missing[@]+"${missing[@]}"}; do echo "  - $m: no config found, skipped"; done
   if [[ ${#done_names[@]} -gt 0 ]]; then
     local list
     list="$(printf '%s, ' "${done_names[@]}")"; list="${list%, }"
-    ok "MCP server \"trustant\" registered in: $list"
-    echo "  restart ${list//, / \/ } to see it, then start by asking to list the MCP apps"
-    echo "  (to remove it: ./start.sh -c)"
+    ok "registered in: $list"
+    local sep=" / "
+    echo "  restart ${list//, /$sep} to see it, then start by asking to list the MCP apps"
   fi
+  echo "  to remove it from every agent: ./start.sh -c"
+  echo
 }
 
 # Runs ./run.sh inside the VM, in the mounted repo dir, as the mirrored user.
@@ -1985,7 +2031,7 @@ mcp_down() {
   MCP_UP_PID=""
   kill "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || rc=$?
-  "$MCP_BIN" --clean "${MCP_FLAGS[@]}" >/dev/null 2>&1 || true
+  "$MCP_BIN" "${MCP_UNFLAGS[@]}" >/dev/null 2>&1 || true
   if [[ "$rc" == 0 ]]; then ok "MCP server removed from $MCP_NAMES"; fi
 }
 

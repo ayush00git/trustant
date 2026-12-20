@@ -16,7 +16,7 @@
 package main
 
 // mcppublish.go is publishing from MCP (spec/22-mcpserver.md §7): app_publish
-// opens the publish view (ui://trustant/publish.html), which walks the same
+// opens the PUBLISH tab of the workbench view (ui://trustant/workbench.html), which walks the same
 // gates as the app list's Publish: license, then the production target
 // ("Create App on <license host>" with its provisioning token, or apihost /
 // user / password), then the deploy. Secrets are typed in the view and reach
@@ -37,7 +37,6 @@ import (
 )
 
 const (
-	mcpPublishURI        = "ui://trustant/publish.html"
 	mcpPublishJobTimeout = 30 * time.Minute
 	mcpPublishOutputMax  = 60
 )
@@ -216,22 +215,22 @@ func mcpViewApp() (string, *mcp.CallToolResult) {
 func registerMCPPublishTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "app_publish",
-		Description: "Publish the current app to a production OpenServerless. Opens the publish view, where the user installs the Trustant license, " +
+		Description: "Publish the current app to a production OpenServerless. Opens the PUBLISH tab of the Trustant view, where the user installs the Trustant license, " +
 			"creates the app on the licensed host (with its provisioning token) or enters an apihost, and publishes; secrets are typed there, never here. " +
 			"Call publish_status for the outcome.",
-		Meta: viewMeta(mcpPublishURI),
+		Meta: viewMeta(mcpWorkbenchURI),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
 		if bad := mcpNotReady(ctx); bad != nil {
-			return bad, nil, nil
+			return withView(bad, "publish"), nil, nil
 		}
 		app := mcpApp()
 		st := mcpPublishState(app)
-		st["shown"] = "the publish view is open: the user completes publishing there; call publish_status for the outcome"
+		st["shown"] = "the PUBLISH tab is open: the user completes publishing there; call publish_status for the outcome"
 		delete(st, "job")
-		return structuredResult(st), nil, nil
+		return withView(structuredResult(st), "publish"), nil, nil
 	})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "publish_status", Description: "Outcome of the last provision or publish started in the publish view: state, stage, production URL or error."},
+	mcp.AddTool(s, &mcp.Tool{Name: "publish_status", Description: "Outcome of the last provision or publish started in the PUBLISH tab: state, stage, production URL or error."},
 		func(context.Context, *mcp.CallToolRequest, mcpNoArgs) (*mcp.CallToolResult, any, error) {
 			out := mcpPublish.snapshot(false)
 			if app := mcpApp(); app != "" {
@@ -311,8 +310,6 @@ func registerMCPPublishTools(s *mcp.Server) {
 			return structuredResult(mcpPublish.snapshot(true)), nil, nil
 		})
 
-	s.AddResource(viewResource(mcpPublishURI, "publish-view", "Publish",
-		"Publish the current app: license, production target, deploy (MCP App view of app_publish).", mcpViewPublish))
 }
 
 // apiErrorText is the "error" of an API's JSON answer, or its text.

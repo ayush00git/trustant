@@ -23,7 +23,9 @@ the `<!--TRUSTANT-BRIDGE-->` mark, which `renderView` replaces with
 only calls tools through `TV.call`; it never sees a credential. The same page
 is:
 
-1. an **MCP App** on `/mcp`, served as `ui://trustant/<id>.html`, and
+1. a **tab of the MCP workbench view** `ui://trustant/workbench.html` on `/mcp`
+   (page served by the app-only `view_page {id}`, see
+   [22-mcpserver.md](22-mcpserver.md) §6a), and
 2. a **tab of the workbench Chat panel** (see [3-app.md](3-app.md) "Chat
    tabs"), where `app.html` acts as a minimal MCP Apps host.
 
@@ -52,7 +54,8 @@ added by `trustant-auth.js`).
   title, reason?}}}`. `app.html` uses it to disable the browsers whose service
   is missing (the reason is the item's tooltip). Reasons: not launched; no
   PostgreSQL URL; no Redis service/port, or an invalid prefix; no Milvus host;
-  no S3 host; no web/data bucket.
+  no S3 host; no web/data bucket. It also lists `api` (always configured):
+  the API tab, see below.
 - `GET /api/browse/view/<id>` → the view with the bridge inlined;
   `Content-Security-Policy` (`browseViewCSP`: `default-src 'none'`, inline
   script/style, `data:`/`blob:` images and media, `frame-ancestors 'self'`, and
@@ -65,6 +68,13 @@ added by `trustant-auth.js`).
   bad JSON → 400; non-POST → 405. A service error is a **tool error**
   (200, `isError: true`, the message as text), which the view shows. Body
   limit 16 MB; each call has a 30 s timeout.
+- **API tab** (`browseAPICall`). `view/api` is the MCP API tab page
+  (`mcpview-api.html`, spec/22-mcpserver.md §6a), and `call` also takes its two
+  tools for the given app, without the services snapshot: `action_list` (the
+  app's functions in `$WORKBENCH_DIR/<app>/packages`, with their URL on the
+  app's `OPS_HOST`; no `deployed` field, since only `/mcp` deploys keep
+  records) and `app_fetch` (`/api/my/...` only, to that app's `OPS_HOST`). An
+  app that is not checked out is a tool error.
 
 Every other `/api/browse/…` path is 404.
 
@@ -108,11 +118,12 @@ in-page bar, never `confirm()`.
 ## 4. MCP (`registerMCPBrowseTools`)
 
 Per browser: a **model-visible** view tool (`db_postgres`, …) with
-`_meta.ui.resourceUri = ui://trustant/<id>.html`, taking no arguments. It
+`_meta.ui.resourceUri = ui://trustant/workbench.html`, taking no arguments; the
+view opens on the browser's tab (`view: "<id>"` in the result). It
 returns a short summary of what the user sees (the result of `pg_schema`,
 `redis_scan`, `milvus_collections` or `s3_list` at the root, plus `app` and
-`browser`), or the not-configured reason as a tool error. The resource is
-registered with `viewResource` (`text/html;profile=mcp-app`).
+`browser`), or the not-configured reason as a tool error (still with `view`).
+The page is the tab's `view_page`; there is no per-browser resource.
 
 The **data tools** are **app-only** (`_meta.ui.visibility = ["app"]`): the
 views call them, the model does not see them. They run on the current MCP app

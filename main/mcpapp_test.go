@@ -83,6 +83,29 @@ func TestInlineBundle(t *testing.T) {
 	}
 }
 
+// The favicon and social-preview images are dropped, not inlined; the same
+// file used by the app's code still is, and code that looks like such a tag stays.
+func TestInlineBundleDropsHeadImages(t *testing.T) {
+	dir := t.TempDir()
+	dist, public := filepath.Join(dir, "dist"), filepath.Join(dir, "public")
+	putFile(t, filepath.Join(dist, "index.html"), `<html><head><link rel="icon" type="image/x-icon" href="./logo.png" />
+<meta property="og:image" content="./logo.png" /><meta name="twitter:image" content="./logo.png" />
+<meta property="og:title" content="T" /><script type="module" src="./a.js"></script></head></html>`)
+	putFile(t, filepath.Join(dist, "a.js"), `const img="/logo.png",tag='<link rel="icon" href="x">';`)
+	putFile(t, filepath.Join(public, "logo.png"), "\x89PNG\r\n\x1a\n")
+	html, _, err := inlineBundle(dist, public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(html)
+	if n := strings.Count(page, "data:image/png"); n != 1 {
+		t.Errorf("logo inlined %d times, want 1:\n%s", n, page)
+	}
+	if strings.Contains(page, "og:image") || !strings.Contains(page, "og:title") || !strings.Contains(page, `'<link rel="icon" href="x">'`) {
+		t.Error(page)
+	}
+}
+
 func TestInjectShim(t *testing.T) {
 	out := string(injectShim([]byte(`<html><head lang="x"><title>a</title></head></html>`), "v123"))
 	if !strings.HasPrefix(out, `<html><head lang="x"><script>`) || !strings.Contains(out, `var VERSION = "v123"`) ||
@@ -278,10 +301,10 @@ func TestMCPAppToolsAndResource(t *testing.T) {
 		metas[tool.Name] = tool.Meta
 	}
 	ui, _ := metas["app_show"]["ui"].(map[string]any)
-	if ui["resourceUri"] != mcpAppURI || metas["app_show"]["ui/resourceUri"] != mcpAppURI {
+	if ui["resourceUri"] != mcpWorkbenchURI || metas["app_show"]["ui/resourceUri"] != mcpWorkbenchURI {
 		t.Errorf("app_show meta %v", metas["app_show"])
 	}
-	for _, name := range []string{"app_fetch", "app_version", "app_bundle"} {
+	for _, name := range []string{"app_fetch", "app_version", "app_bundle", "view_page"} {
 		ui, _ := metas[name]["ui"].(map[string]any)
 		if v, _ := json.Marshal(ui["visibility"]); string(v) != `["app"]` {
 			t.Errorf("%s visibility %s", name, v)
@@ -295,13 +318,20 @@ func TestMCPAppToolsAndResource(t *testing.T) {
 	if isErr || !strings.Contains(text, `"version"`) {
 		t.Fatalf("app_show: %s", text)
 	}
-	res, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: mcpAppURI})
-	if err != nil || res.Contents[0].MIMEType != mcpAppMIME || !strings.Contains(res.Contents[0].Text, "console.log('hi')") ||
-		!strings.Contains(res.Contents[0].Text, "ui/initialize") {
-		t.Fatalf("resource: %v", err)
+	page, isErr := callText(t, cs, "view_page", map[string]any{"id": "app"})
+	if isErr || !strings.Contains(page, "console.log('hi')") || !strings.Contains(page, "ui/initialize") {
+		t.Fatalf("view_page app: %.300s", page)
 	}
-	if text, _ := callText(t, cs, "app_bundle", nil); text != res.Contents[0].Text {
-		t.Error("app_bundle differs from the resource")
+	if text, _ := callText(t, cs, "app_bundle", nil); text != page {
+		t.Error("app_bundle differs from the APP tab")
+	}
+	// In pieces (offset/next), as the views load it, the same page.
+	defer func(n int) { mcpPagePiece = n }(mcpPagePiece)
+	mcpPagePiece = 100
+	for tool, args := range map[string]map[string]any{"view_page": {"id": "app"}, "app_bundle": nil} {
+		if got := piecesOf(t, cs, tool, args); got != page {
+			t.Errorf("%s in pieces: %d bytes, want %d", tool, len(got), len(page))
+		}
 	}
 	ver, _ := callText(t, cs, "app_version", nil)
 	if !strings.Contains(ver, mcpBundle.snapshot().Version) || !strings.Contains(ver, `"stale": false`) {
@@ -337,7 +367,7 @@ func TestMCPAppResourceUpdated(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cs.Close() })
-	if err := cs.Subscribe(context.Background(), &mcp.SubscribeParams{URI: mcpAppURI}); err != nil {
+	if err := cs.Subscribe(context.Background(), &mcp.SubscribeParams{URI: mcpWorkbenchURI}); err != nil {
 		t.Fatal(err)
 	}
 	mcpBundle.ensure(context.Background(), app)
@@ -350,7 +380,7 @@ func TestMCPAppResourceUpdated(t *testing.T) {
 	touch(t, filepath.Join(dir, "src", "main.js"), "v2")
 	select {
 	case u := <-updated:
-		if u != mcpAppURI {
+		if u != mcpWorkbenchURI {
 			t.Fatal(u)
 		}
 	case <-time.After(5 * time.Second):
@@ -358,5 +388,29 @@ func TestMCPAppResourceUpdated(t *testing.T) {
 	}
 	if !strings.Contains(string(mcpBundle.snapshot().HTML), "v2") {
 		t.Fatal("not rebuilt")
+	}
+}
+
+// piecesOf joins a page fetched piece by piece with offset/next.
+func piecesOf(t *testing.T, cs *mcp.ClientSession, tool string, args map[string]any) string {
+	t.Helper()
+	var b strings.Builder
+	offset, calls := 0, 0
+	for {
+		a := map[string]any{"offset": offset}
+		for k, v := range args {
+			a[k] = v
+		}
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: tool, Arguments: a})
+		if err != nil || res.IsError {
+			t.Fatalf("%s offset %d: %v %v", tool, offset, err, res)
+		}
+		b.WriteString(res.Content[0].(*mcp.TextContent).Text)
+		sc, _ := res.StructuredContent.(map[string]any)
+		next, _ := sc["next"].(float64)
+		if calls++; next == 0 || calls > 10000 {
+			return b.String()
+		}
+		offset = int(next)
 	}
 }
