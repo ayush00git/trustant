@@ -935,10 +935,19 @@ func TestPodLimit(t *testing.T) {
 func TestPages(t *testing.T) {
 	e := newEnv(t)
 	resp, body := e.get(e.browser(), e.srv.URL+"/")
-	for _, want := range []string{"Claude Code", "ChatGPT", "modal=add-custom-connector", "connectorName=Trustant", "claude mcp add --transport http trustant " + e.srv.URL + "/mcp"} {
+	for _, want := range []string{"Codex", "modal=add-custom-connector", "connectorName=Trustant", "<code>" + e.srv.URL + "/mcp</code>",
+		`src="/static/codex.png"`, "Open the menu", "Streamable HTTP"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("home page lacks %q", want)
 		}
+	}
+	for _, gone := range []string{"Claude Code", "claude mcp add"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("home page still has %q", gone)
+		}
+	}
+	if n := strings.Count(body, `class="step"`); n != 8 {
+		t.Errorf("%d Codex steps, want 8", n)
 	}
 	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") || resp.Header.Get("Referrer-Policy") != "no-referrer" {
 		t.Error("security headers")
@@ -947,7 +956,7 @@ func TestPages(t *testing.T) {
 	if !strings.Contains(body, `src="/static/logo-trustant.png"`) || !strings.Contains(resp.Header.Get("Content-Security-Policy"), "font-src 'self'") {
 		t.Error("home page lacks the logo or the font-src policy")
 	}
-	for path, want := range map[string]int{"/static/logo-trustant.png": 200, "/static/InterVariable.woff2": 200, "/static/": 404} {
+	for path, want := range map[string]int{"/static/logo-trustant.png": 200, "/static/InterVariable.woff2": 200, "/static/codex.png": 200, "/static/": 404} {
 		if resp, _ := e.get(e.browser(), e.srv.URL+path); resp.StatusCode != want {
 			t.Errorf("%s: %d, want %d", path, resp.StatusCode, want)
 		}

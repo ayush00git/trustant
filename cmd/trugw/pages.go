@@ -38,7 +38,7 @@ var pages = template.Must(template.ParseFS(pageFiles, "pages/*.html"))
 // The trustant.ai look: its logo and its Inter font, served from the binary
 // (no remote font service).
 //
-//go:embed static/logo-trustant.png static/InterVariable.woff2
+//go:embed static/logo-trustant.png static/codex.png static/InterVariable.woff2
 var staticFiles embed.FS
 
 const sessionCookie = "__Host-trugw" // __Host-: no <user>.<domain> page can set it
