@@ -305,8 +305,10 @@ Choose the backend shape this way:
 ## OpenServerless Action Tools
 
 Use the Trustant/OpenServerless MCP action tools instead of manually creating
-platform scaffolding. Tool names may appear with hyphens or underscores,
-depending on the client. Use the matching exposed tool:
+platform scaffolding. Tool names may appear with hyphens or underscores, and
+with the prefix `openserverless__` (`openserverless__action_new`,
+`openserverless__action_add_postgresql`), depending on the client. Use the
+matching exposed tool:
 
 - `action-new` / `action_new`: create public or private actions and generated
   wrappers. Repeated creation of a compatible existing action is a successful

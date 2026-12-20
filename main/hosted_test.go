@@ -17,11 +17,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -257,5 +259,120 @@ func TestHostedCreatesItsApp(t *testing.T) {
 	}
 	if err := ensureAppAccount("maria1", filepath.Join(WorkbenchDir, "maria1"), &trustantConfig{}); err != nil {
 		t.Fatalf("no kubeconfig needed: %v", err)
+	}
+}
+
+// Codex keeps the tool list it reads when it connects, right after sign-up: a
+// new pod, with no tool cache and its init still running, must list them all.
+// A call made that early waits for the server and is forwarded.
+func TestHostedFreshPodListsAndServesAllTools(t *testing.T) {
+	hostedTestEnv(t)
+	mcpInit.state, mcpInit.running = mcpInitState{State: "initializing"}, true
+	cfg, _ := mcpProxies.cfgPath("")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fake server answers as the app's "openserverless" one.
+	data, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
+		"openserverless": map[string]any{"type": "stdio", "command": exe, "args": []string{"-test.run=^$"},
+			"env": map[string]string{"TRUSTANT_FAKE_MCP_SERVER": "1"}},
+		"redis": map[string]any{"type": "stdio", "command": "/nonexistent/mcp-server"},
+	}})
+	if err := os.WriteFile(cfg, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	saved := mcpProxies
+	mcpProxies = &mcpProxyManager{cfgPath: saved.cfgPath, cachePath: saved.cachePath}
+	t.Cleanup(func() {
+		mcpProxies.syncs.Wait()
+		mcpProxies.stopAll()
+		for server, tools := range mcpProxies.loadCache() { // the server is shared by the tests
+			for _, tool := range tools {
+				mcpProxies.removeTools(proxyToolName(server, tool.Name))
+			}
+		}
+		mcpProxies = saved
+	})
+
+	srv := httptest.NewServer(hostedHandler())
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "codex", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint: srv.URL + "/mcp", HTTPClient: &http.Client{Transport: bearerTransport{testMCPToken}}, DisableStandaloneSSE: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	listed := map[string]bool{}
+	for tool, err := range cs.Tools(ctx, nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed[tool.Name] = true
+	}
+	for _, name := range []string{"app_status", "openserverless__action_new", "openserverless__action_add_postgresql",
+		"postgres__execute_sql", "redis__get", "s3__s3_list_objects", "milvus__milvus_query"} {
+		if !listed[name] {
+			t.Errorf("%s is not listed before init ends", name)
+		}
+	}
+
+	type answer struct {
+		text string
+		bad  bool
+	}
+	early := make(chan answer, 1)
+	go func() {
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "openserverless__action_new", Arguments: map[string]any{}})
+		if err != nil {
+			early <- answer{err.Error(), true}
+			return
+		}
+		early <- answer{mcpResultText(res), res.IsError}
+	}()
+	select {
+	case a := <-early:
+		t.Fatalf("the call did not wait for init: %+v", a)
+	case <-time.After(300 * time.Millisecond):
+	}
+	mcpInit.mu.Lock()
+	mcpInit.running = false
+	mcpInit.setLocked(mcpInitState{State: "ready"})
+	mcpInit.mu.Unlock()
+	// The fake server has no action_new: its own "unknown tool" shows that the
+	// call reached it, under its original name.
+	if a := <-early; !a.bad || !strings.Contains(a.text, "unknown tool") || !strings.Contains(a.text, "action_new") {
+		t.Errorf("early call was not forwarded: %+v", a)
+	}
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "redis__get", Arguments: map[string]any{"key": "x"}})
+	if err != nil || !res.IsError || !strings.Contains(mcpResultText(res), "not available") {
+		t.Errorf("a server that failed must be an error: %+v %v", res, err)
+	}
+	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "s3__s3_list_objects", Arguments: map[string]any{"bucket": "x"}})
+	if err != nil || !res.IsError || !strings.Contains(mcpResultText(res), "has no s3") {
+		t.Errorf("a server the app does not have: %+v %v", res, err)
+	}
+}
+
+// mcptools.json must not fall behind the tools of the openserverless server.
+func TestEmbeddedMCPToolsAreCurrent(t *testing.T) {
+	var all map[string][]cachedMCPTool
+	if err := json.Unmarshal(embeddedMCPTools, &all); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := os.ReadFile("mcp/spec.md")
+	if err != nil {
+		t.Skip("the mcp submodule is not checked out")
+	}
+	names := map[string]bool{}
+	for _, tool := range all["openserverless"] {
+		names[strings.ReplaceAll(tool.Name, "-", "_")] = true
+	}
+	for _, m := range regexp.MustCompile(`(?m)^# tool (\S+)`).FindAllStringSubmatch(string(spec), -1) {
+		if !names[strings.ReplaceAll(m[1], "-", "_")] {
+			t.Errorf("mcptools.json lacks %s: refresh it (spec/22-mcpserver.md)", m[1])
+		}
 	}
 }

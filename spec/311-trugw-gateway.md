@@ -144,6 +144,18 @@ created over HTTP (below), so it needs neither the `ops` CLI nor an admin kubeco
   `miniops.me`, `<user>.miniops.me`, `s3.` and `stream.` to Traefik.
 - Links shown to the user use the public name (`https://<user>.try.trustant.ai`).
 - `mcpNotReady` waits at most 200 s instead of 10 minutes: Claude cuts calls at 240 s.
+- **All tools are listed from the first second.** Codex ignores `list_changed`: it keeps the list
+  it reads when it connects, which is right after sign-up, about two minutes before the app's own
+  MCP servers (`openserverless__*`, `postgres__*`, ...) are up. A new pod has no tool cache, and an
+  idle pod loses it, because it is not on the volume. So:
+  - the binary embeds that catalog (`main/mcptools.json`, tool metadata only), and in hosted mode
+    the stub tools come from it, overridden by what the live servers last exposed;
+  - in hosted mode a stub that is called waits for init and for its server, at most 200 s in all,
+    then forwards the call. It answers with an error only when the server failed or the time is over;
+  - the MCP instructions and `openserverless-instructions.md` name the action tools in full
+    (`openserverless__action_new`, `openserverless__action_add_postgresql`, ...);
+  - tests: a fresh hosted server lists `openserverless__action_new` before init ends; a stub call
+    waits and is forwarded; the catalog has every tool of `main/mcp/spec.md`.
 
 **Publish.** `app_publish` puts the frontend at `https://<user>.try.trustant.ai`, on the
 user's own OpenServerless space. The functions are already live there, because each one is
@@ -329,3 +341,6 @@ activation, tokens, function deploy, `app_show`, `app_publish` and the published
 build, isolation of the pods, sleep and wake with unsaved files, removal. Still to check:
 `setup-gateway.sh` itself, HTTPS, the firewall from outside and after a reboot, real mail, and
 the connection from claude.ai.
+- Found with Codex on 2026-12-20: it connected 87 s before the init of a new pod ended and kept a tool list
+  without `openserverless__action_new`. Fixed with the embedded catalog and the waiting stubs (§2).
+  Pods created before an image with the fix is installed keep the old behavior.

@@ -348,6 +348,10 @@ src/ is the React frontend.
   them), and use app_show to inspect the result visually and refine it (see "Frontend Design And Quality" in
   trustant://instructions/openserverless).
 - The app's own MCP servers are proxied as <server>__<tool> (postgres__*, redis__*, s3__*, ...).
+- Create a function with openserverless__action_new, then connect it to a service with
+  openserverless__action_add_postgresql, openserverless__action_add_redis, openserverless__action_add_s3,
+  openserverless__action_add_milvus or openserverless__action_add_secret. The instructions and skills call
+  them action-new, action-add-postgresql, ...: they are the same tools.
 - db_postgres, db_redis, db_milvus, bucket_web and bucket_data show the user an interactive browser of the
   app's data (database, keys, collections, the web and data buckets); call one when the user wants to look at
   or check their data.

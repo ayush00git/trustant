@@ -280,6 +280,7 @@ The servers listed in the private launch config (`~/.config/trustant/runtime/<ap
 - **Stub tools.** Tool metadata is cached in `~/.config/trustant/runtime/mcp-tools.json`.
   - Until init is `ready`, or while a server is down, its tools stay listed as stubs that return an error.
   - So the tool list never shrinks, which matters for Codex because it ignores `list_changed`.
+  - **Hosted mode** (issue #311): a new pod has no cache, so the stubs start from the catalog embedded in the binary, `main/mcptools.json`. A stub that is called waits (200 s at most) for init and for its server, then forwards the call. Refresh the catalog when an app's MCP server changes its tools, by copying the `mcp-tools.json` of a running hosted pod; a test fails when a tool of `main/mcp/spec.md` is missing.
 
 ## 6a. The workbench view (`mcpview.go`, `mcpview-workbench.html`, `mcpview-code.html`)
 
