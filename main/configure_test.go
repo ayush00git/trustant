@@ -2060,7 +2060,7 @@ func TestPiGlobalConfigBootstrapsSnapshotForExistingWorkspace(t *testing.T) {
 	freshHome := filepath.Join(root, "fresh-image", ".pi", "agent")
 	t.Setenv("PI_CODING_AGENT_DIR", freshHome)
 	if err := writePiJSONFile(filepath.Join(freshHome, "settings.json"), map[string]interface{}{
-		"packages": []string{"npm:pi-mcp-adapter@2.11.0"},
+		"packages": []string{"npm:pi-mcp-adapter@7.0.1"},
 	}, 0644); err != nil {
 		t.Fatalf("seed fresh image settings: %s", err)
 	}
@@ -2075,6 +2075,44 @@ func TestPiGlobalConfigBootstrapsSnapshotForExistingWorkspace(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(piPersistentConfigDir(), file.name)); err != nil {
 			t.Fatalf("persistent %s snapshot was not created: %s", file.name, err)
 		}
+	}
+}
+
+// An old snapshot must not bring back old packages or pi's own MCP client.
+func TestPiGlobalConfigRestoreKeepsImageExtensions(t *testing.T) {
+	root := t.TempDir()
+	origWorkspace := WorkspaceDir
+	WorkspaceDir = filepath.Join(root, "workspace")
+	t.Cleanup(func() { WorkspaceDir = origWorkspace })
+	live := filepath.Join(root, "home", ".pi", "agent")
+	t.Setenv("PI_CODING_AGENT_DIR", live)
+
+	for dir, settings := range map[string]map[string]interface{}{
+		live: {
+			"packages":   []string{"npm:pi-mcp-adapter@7.0.1"},
+			"extensions": []string{"-builtin:mcp", "-builtin:codemode"},
+		},
+		piPersistentConfigDir(): {
+			"packages":   []string{"npm:pi-mcp-adapter@2.11.0"},
+			"extensions": []string{"mine.ts", "-builtin:mcp"},
+			"theme":      "light",
+		},
+	} {
+		if err := writePiJSONFile(filepath.Join(dir, "settings.json"), settings, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := restorePiGlobalConfigAtStartup(); err != nil {
+		t.Fatal(err)
+	}
+	got := readPiJSONFile(filepath.Join(live, "settings.json"))
+	want := map[string]interface{}{
+		"packages":   []interface{}{"npm:pi-mcp-adapter@7.0.1"},
+		"extensions": []interface{}{"mine.ts", "-builtin:mcp", "-builtin:codemode"},
+		"theme":      "light",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("restored settings = %v, want %v", got, want)
 	}
 }
 

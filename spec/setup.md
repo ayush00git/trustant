@@ -388,12 +388,10 @@ Every Pi package must be pinned in `trustant-acp/pi.version`. Run
 installs the pinned agents/adapters, and creates `~/.local/bin/truacp`. Verify
 that `pi`, `pi-acp`, and `truacp` resolve from the guest PATH. Do not install an
 OpenCode runtime or `@opencode-ai/plugin`: issue #51 is a hard Pi cutover.
-After registering the pinned `pi-mcp-adapter@2.11.0`, the same installer applies
-its version-guarded Streamable HTTP session-recovery transform even when
-`pi install` was skipped as already registered. The transform must validate all
-source targets before writing, remain idempotent, reconnect and refresh
-tools/resources after an expired server session, and retry a tool call at most
-once. A version or source-layout mismatch is a setup failure.
+After registering the pi extensions, the same installer adds `-builtin:mcp` and
+`-builtin:codemode` to `extensions` in `~/.pi/agent/settings.json`, keeping every
+other setting: Trustant uses `pi-mcp-adapter`, whose calls its extension checks
+(issue #338). The adapter is not patched: it recovers expired sessions itself.
 After the global install it also patches every installed copy of the pinned
 `@earendil-works/pi-ai` so Ollama's 429 "session usage limit" is not retried
 (issue #206); see [pi.md](pi.md). It is idempotent and a missing anchor is a
@@ -424,7 +422,7 @@ setup does nothing for these, but they are covered when an app is launched.
 ## Upstream Pi setup contract (#71)
 
 This section supersedes earlier nested-Pi-build instructions. Clean `trudev`
-setup installs the exact upstream Pi `0.82.0` package set from
+setup installs the exact upstream Pi `1.10.0` package set from
 `trustant-acp/pi.version` only after matching every entry in
 `trustant-acp/pi.integrity`. It must not initialize or build a Pi source fork,
 consume locally staged Pi tarballs, or rely on host npm caches. The nested

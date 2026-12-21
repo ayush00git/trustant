@@ -192,15 +192,19 @@ primary connection reconstructed from private host configuration after every
 MCP restart. These guarantees are server-side and therefore do not depend on
 Pi, Codex, or Claude following prompt guidance.
 
-The pinned `pi-mcp-adapter@2.11.0` receives a deterministic setup-time recovery
-patch. If a co-located Streamable HTTP server restarts and rejects the cached
-session ID, the manager closes that stale connection, initializes a replacement
-connection (refreshing tools and resources), and retries the original tool call
-exactly once. Proxy, direct-tool, and MCP UI calls all use this manager path.
-Other failures are returned unchanged, and a failed replacement or retry is not
-retried again. Setup validates the installed version and every source target
-before atomically replacing files, remains idempotent, and fails closed when the
-pinned package layout changes.
+`pi-mcp-adapter@7.0.1` recovers by itself when a co-located Streamable HTTP
+server restarts and rejects the cached session ID, so it is not patched
+(issue #338). Trustant configures three things around it:
+
+- pi-acp passes `--mcp-config <workbench>/.mcp.json` and
+  `PI_MCP_CONFIG_MODE=exclusive` in the managed runtime. The adapter otherwise
+  waits for the user to approve a project's servers, which cannot happen in RPC
+  mode. Servers written to `.pi/mcp.json` or `.pi/mcp-adapter.json` are ignored.
+- `.mcp.json` sets `namespaceProxyTools: false`, so there is one `mcp` tool and
+  no `mcp__<server>` tools. The managed extension refuses any `mcp__*` call that
+  is not the nested call of an `mcp` call it has approved.
+- pi's own MCP client and `codemode` are turned off in `settings.json` by
+  `setup.sh`; restoring an older workspace snapshot keeps them off.
 
 Pi must not retry a turn that failed on a quota limit (issue #206). Ollama Cloud
 answers HTTP 429 with "session usage limit" when the session quota is
@@ -326,7 +330,7 @@ specified in [trustant-pi-runtime.md](trustant-pi-runtime.md).
 ## Upstream runtime ownership (#71)
 
 This section supersedes earlier fork-source packaging language. Trustant pins
-all five upstream Pi packages at `0.82.0` in `trustant-acp/pi.version` and pins
+all eight upstream Pi packages at `1.10.0` in `trustant-acp/pi.version` and pins
 their reviewed SHA-512 values in `trustant-acp/pi.integrity`. Setup and image
 builds must fail on any version or integrity mismatch and must not require a Pi
 source submodule or cached `pi-packages` tarballs. The Trustant `pi-acp` fork

@@ -321,7 +321,8 @@ What launch writes into `<workbenchdir>/<app>/` is:
 
 - `.mcp.json` — the credential-free standard MCP discovery config
   (`mcpServers` map), built from `~/.ops/config.json` plus the always-present
-  managed servers. Pi reads it via the `pi-mcp-adapter` extension. It is
+  managed servers, plus `settings.namespaceProxyTools: false` for the adapter. Pi
+  reads it, and no other MCP file, via the `pi-mcp-adapter` extension. It is
   **fully regenerated** on every launch, so a stale managed value (e.g. an old
   server name is never carried forward and hand-edits are
   discarded. Every entry uses `lifecycle: "eager"` so its initial connection is

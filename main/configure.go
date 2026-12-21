@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1170,6 +1171,7 @@ func restorePiGlobalConfigAtStartup() error {
 			}
 			live := readPiJSONFile(filepath.Join(liveDir, file.name))
 			imagePackages, imageHasPackages := live["packages"]
+			imageExtensions, _ := live["extensions"].([]interface{})
 			for key, value := range persistent {
 				live[key] = value
 			}
@@ -1177,6 +1179,17 @@ func restorePiGlobalConfigAtStartup() error {
 			// settings file from an older pod must not pin stale image packages.
 			if file.name == "settings.json" && imageHasPackages {
 				live["packages"] = imagePackages
+			}
+			// WHY: setup.sh turns pi's own MCP client and codemode off here; an
+			// older snapshot must not turn them back on (issue #338).
+			if file.name == "settings.json" && len(imageExtensions) > 0 {
+				extensions, _ := live["extensions"].([]interface{})
+				for _, entry := range imageExtensions {
+					if !slices.Contains(extensions, entry) {
+						extensions = append(extensions, entry)
+					}
+				}
+				live["extensions"] = extensions
 			}
 			if err := writePiJSONFile(filepath.Join(liveDir, file.name), live, file.mode); err != nil {
 				return fmt.Errorf("failed to restore pi %s: %w", file.name, err)
@@ -2274,7 +2287,12 @@ func writeManagedMCPConfigs(projectDir string, mcp map[string]interface{}) (stri
 	}
 	if err := writeJSONAtomic(
 		filepath.Join(projectDir, ".mcp.json"),
-		map[string]interface{}{"mcpServers": publicServers},
+		map[string]interface{}{
+			"mcpServers": publicServers,
+			// For pi-mcp-adapter: only its `mcp` proxy tool, which Trustant's Pi
+			// extension checks, and no `mcp__<server>` tools (issue #338).
+			"settings": map[string]interface{}{"namespaceProxyTools": false},
+		},
 		0644,
 	); err != nil {
 		return "", fmt.Errorf("failed to write credential-free MCP config: %w", err)

@@ -82,4 +82,65 @@ Found with the log. pi compacts the context after `agent_end` and refuses
 prompts until `agent_settled`. pi-acp waited for `agent_settled` only after it
 had seen one, so the first prompt after every start ended at `agent_end`, and a
 prompt sent during the compaction was refused. pi-acp now always waits for
-`agent_settled`. It therefore needs pi 0.80.4 or later (`pi.version` pins 0.82.0).
+`agent_settled`. It therefore needs pi 0.80.4 or later (`pi.version` pins 1.10.0).
+
+## Update pi from 0.82.0 to 1.10.0 (issue #338, second part)
+
+### Context
+
+Requested after the "Agent is already processing" fix, which is done and does not depend on this update. Trustant pins pi 0.82.0; the latest release is 1.10.0, a major version later. The two pi extensions must move with it: `pi-mcp-adapter` 2.11.0 → 7.0.1 (the first to support pi 1.x is 5.1.0) and `pi-web-access` 0.13.0 → 0.49.0.
+
+Outcome: chat, tools, MCP servers and Trustant's protections work as today, on current pi.
+
+### Already checked (scratch copy, real pi 1.10.0, fake provider)
+
+- Works unchanged: start, prompts, compaction, and the prompt sent right after it.
+- `setup.sh`'s retry patch for Ollama "session usage limit" still finds its target, and is still needed.
+- `pi-mcp-adapter` 7 recovers expired MCP sessions itself, so our patch for that can go.
+- Node 24, already installed, is enough (pi needs 22.19).
+
+### What breaks, and the change
+
+1. **Tool calls appear late in the chat.** Since 0.84, `message_update` no longer has `partial`; `toolcall_start` carries `id` and `toolName`, and arguments arrive as deltas. `pi-acp/src/acp/session.ts` reads `partial`: read the new fields and collect the argument deltas by `contentIndex`.
+2. **All of the app's MCP servers would be skipped.** The new adapter ignores servers from a project's `.mcp.json` until a user approves them, which cannot happen in RPC mode. Trustant generates that file itself, so `setup.sh` writes `"settings": {"projectServers": "allow"}` to `~/.pi/agent/mcp-adapter.json`, keeping any other content. If pi's project trust also blocks them, pi-acp passes `--approve`, only in the managed runtime.
+3. **pi now has its own MCP support and `codemode`.** The adapter replaces the first. Both must stay off, or the model could reach MCP servers without passing Trustant's `tool_call` guards. Set it explicitly (`-builtin:mcp`) and test it.
+4. **`pi-storage-sqlite-node` is discontinued** (last release 0.83.0). Remove it from the pins, after checking that nothing loads it.
+5. **Four new pi packages** (`pi-codemode`, `pi-mcp`, `pi-schema`, `pi-telemetry`). Pin those released in step with pi and record their SHA-512 in `pi.integrity`.
+
+### Files
+
+- `main/acp`: `pi.version`, `pi.integrity`, `setup.sh` (pins, drop the adapter patch, adapter settings), `extensions/trustant-runtime.ts` (the adapter's current `mcp` call and result shapes, if they differ), tests `setup-script`, `pi-ai-retry-patch`, `trustant-runtime-extension`.
+- `main/acp/pi-acp`: `src/acp/session.ts` and its tests.
+- `main/configure.go` (~line 1178): the restored `settings.json` must take the new extension versions from the image, not keep the old ones from the workspace. Check, and extend `configure_test.go`.
+- `./legal/deps.sh` regenerates `DEPS`, `LICENSE`, `NOTICE`.
+- Specs: `338-truacp-log.md`, `pi.md`, `setup.md`, `trustant-pi-runtime.md`, `4-launch.md`, `main/acp/SPEC.md`, `main/acp/setup.md`.
+
+### Verification
+
+- Existing suites: Go, TruACP, pi-acp, frontend. New tests for the streamed tool call and the adapter settings.
+- Scratch HOME, real pi 1.10.0, fake provider: text, a tool call, error and retry, interrupt, compaction, resuming a session **created by 0.82**, and the repeated-text abort.
+- Same setup with a test MCP server in `.mcp.json`: it connects without approval, survives a server restart, and Trustant's guard still blocks a call made before discovery.
+- `main/acp/setup.sh` twice into a scratch prefix (clean, then repeated), and once over a 0.82 installation.
+- Your installed pi is not touched. To use it: run `main/acp/setup.sh`, then a full launch with a real model. That last check is yours, or mine if you ask.
+
+### Risks and rollback
+
+- pi 1.x may rewrite `~/.pi/agent` or session files in a form 0.82 cannot read. Back up `~/.pi/agent` before installing.
+- Rollback: revert the pins and run `setup.sh` again.
+
+### Process
+
+Same issue and branch (`issue-338`), as separate commits in the three existing PRs. The log and the fix can be merged first if this takes longer. On approval, this plan is added to the spec and to the issue before any code.
+
+### As implemented
+
+Differences from the plan:
+
+- **Project servers (point 2).** Instead of `projectServers: "allow"` and `--approve`, pi-acp passes `--mcp-config <workbench>/.mcp.json` and `PI_MCP_CONFIG_MODE=exclusive`, in the managed runtime only. `--approve` would also trust `.pi/extensions` and `.pi/settings.json`, which the model can write. With exclusive mode only Trustant's own file is read.
+- **Extra guard (point 3).** Adapter 7 also registers `mcp__<server>` tools and runs each `mcp` call as a nested `mcp__<server>__<tool>` call. `.mcp.json` turns the first off (`namespaceProxyTools: false`), and the extension refuses every `mcp__*` call that is not nested in an `mcp` call it has approved.
+- `codemode` is off as well (`-builtin:codemode`). Restoring an older workspace `settings.json` keeps both built-ins off.
+- `legal/deps.manual.txt` lists the new pi packages.
+
+Checked with real pi 1.10.0 installed by `setup.sh` in a scratch HOME, a fake provider and a test MCP server: streamed tool calls, MCP call blocked before discovery, connect without approval, call, call after the server lost its sessions, `mcp__*` refused, write outside the workbench refused, planted `.pi` servers not started, repeated-text abort, interrupt, and a session created by 0.82. Not checked: a full launch with a real model.
+
+An upgrade leaves the unused `pi-storage-sqlite-node` installed; it is harmless.

@@ -497,18 +497,21 @@ Coding agents pinned in acp/pi.version plus the tools installed by
 image/Dockerfile. Listed at top level; each package's own dependency
 tree, with its license files, is installed under the global node_modules.
 
-NAME                                    VERSION  LICENSE     HOMEPAGE
-----                                    -------  -------     --------
-@earendil-works/pi-agent-core           0.82.0   MIT         https://github.com/earendil-works/pi
-@earendil-works/pi-ai                   0.82.0   MIT         https://github.com/earendil-works/pi
-@earendil-works/pi-coding-agent         0.82.0   MIT         https://github.com/earendil-works/pi
-@earendil-works/pi-storage-sqlite-node  0.82.0   MIT         https://github.com/earendil-works/pi
-@earendil-works/pi-tui                  0.82.0   MIT         https://github.com/earendil-works/pi
-pi-mcp-adapter                          2.11.0   MIT         https://www.npmjs.com/package/pi-mcp-adapter
-pi-web-access                           0.13.0   MIT         https://www.npmjs.com/package/pi-web-access
-tsx                                     latest   MIT         https://github.com/privatenumber/tsx
-typescript                              latest   Apache-2.0  https://github.com/microsoft/TypeScript
-typescript-language-server              latest   Apache-2.0  https://github.com/typescript-language-server/typescript-language-server
+NAME                             VERSION  LICENSE     HOMEPAGE
+----                             -------  -------     --------
+@earendil-works/pi-agent-core    1.10.0   MIT         https://github.com/earendil-works/pi
+@earendil-works/pi-ai            1.10.0   MIT         https://github.com/earendil-works/pi
+@earendil-works/pi-codemode      1.10.0   MIT         https://github.com/earendil-works/pi
+@earendil-works/pi-coding-agent  1.10.0   MIT         https://github.com/earendil-works/pi
+@earendil-works/pi-mcp           1.10.0   MIT         https://github.com/earendil-works/pi
+@earendil-works/pi-schema        1.10.0   MIT         https://github.com/earendil-works/pi
+@earendil-works/pi-telemetry     1.10.0   MIT         https://github.com/earendil-works/pi
+@earendil-works/pi-tui           1.10.0   MIT         https://github.com/earendil-works/pi
+pi-mcp-adapter                   7.0.1    MIT         https://www.npmjs.com/package/pi-mcp-adapter
+pi-web-access                    0.49.0   MIT         https://www.npmjs.com/package/pi-web-access
+tsx                              latest   MIT         https://github.com/privatenumber/tsx
+typescript                       latest   Apache-2.0  https://github.com/microsoft/TypeScript
+typescript-language-server       latest   Apache-2.0  https://github.com/typescript-language-server/typescript-language-server
 
 
 12. CONTAINER IMAGE - PYTHON TOOLS (uv tool install)

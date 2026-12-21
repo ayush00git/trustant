@@ -102,7 +102,10 @@ npmglobal | tsx | latest | MIT | https://github.com/privatenumber/tsx | npm:tsx
 npmglobal | @earendil-works/pi-ai | * | MIT | https://github.com/earendil-works/pi | url:https://raw.githubusercontent.com/earendil-works/pi/v{v}/LICENSE
 npmglobal | @earendil-works/pi-tui | * | MIT | https://github.com/earendil-works/pi | url:https://raw.githubusercontent.com/earendil-works/pi/v{v}/LICENSE
 npmglobal | @earendil-works/pi-agent-core | * | MIT | https://github.com/earendil-works/pi | url:https://raw.githubusercontent.com/earendil-works/pi/v{v}/LICENSE
-npmglobal | @earendil-works/pi-storage-sqlite-node | * | MIT | https://github.com/earendil-works/pi | url:https://raw.githubusercontent.com/earendil-works/pi/v{v}/LICENSE
+npmglobal | @earendil-works/pi-schema | * | MIT | https://github.com/earendil-works/pi | url:https://raw.githubusercontent.com/earendil-works/pi/v{v}/LICENSE
+npmglobal | @earendil-works/pi-telemetry | * | MIT | https://github.com/earendil-works/pi | url:https://raw.githubusercontent.com/earendil-works/pi/v{v}/LICENSE
+npmglobal | @earendil-works/pi-codemode | * | MIT | https://github.com/earendil-works/pi | url:https://raw.githubusercontent.com/earendil-works/pi/v{v}/LICENSE
+npmglobal | @earendil-works/pi-mcp | * | MIT | https://github.com/earendil-works/pi | url:https://raw.githubusercontent.com/earendil-works/pi/v{v}/LICENSE
 npmglobal | @earendil-works/pi-coding-agent | * | MIT | https://github.com/earendil-works/pi | url:https://raw.githubusercontent.com/earendil-works/pi/v{v}/LICENSE
 
 # --- 9. Container image: Python tools (uv tool install) ---------------------

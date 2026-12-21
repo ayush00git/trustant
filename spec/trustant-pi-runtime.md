@@ -295,7 +295,7 @@ Tests must cover:
 ## Upstream extension boundary (#71)
 
 This section supersedes the earlier requirement to own a Pi core fork. The
-runtime is the exact upstream Pi `0.82.0` package set with checked-in SRI values.
+runtime is the exact upstream Pi `1.10.0` package set with checked-in SRI values.
 Trustant's repeated-stream guard runs in the managed extension: after four
 occurrences of a normalized 32-word window within one assistant text stream it
 calls `ctx.abort()` and rewrites `message_end` with an explicit provider-loop

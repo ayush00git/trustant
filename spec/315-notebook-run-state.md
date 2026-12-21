@@ -100,10 +100,8 @@ long pause shows as plain "Thinking".
 
 pi-acp fork (`main/acp/pi-acp`):
 - `src/acp/session.ts`: the prompt stays open across `agent_end` with
-  `willRetry: true`. Once the process has seen an `agent_settled` (pi 0.80.4+;
-  0.82.0 is pinned), it ends only there, so post-run compaction and continuation
-  are covered. Before the first settle it ends at `agent_end`, as before, and
-  that run's late settle is swallowed so it cannot end the next queued prompt.
+  `willRetry: true` and ends only at `agent_settled` (pi 0.80.4+), so post-run
+  compaction and continuation are covered, from the first prompt on (issue #338).
   A run whose last assistant message ended on `error`, or a prompt pi refused,
   resolves `error` with pi's message (`takeLastError`). `compaction_*` events
   are mapped next to the old `auto_compaction_*`.

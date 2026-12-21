@@ -69,9 +69,13 @@ func TestManagedMCPConfigsKeepCredentialsOutsideWorkbench(t *testing.T) {
 	}
 	var publicConfig struct {
 		MCPServers map[string]map[string]interface{} `json:"mcpServers"`
+		Settings   map[string]interface{}            `json:"settings"`
 	}
 	if err := json.Unmarshal(publicData, &publicConfig); err != nil {
 		t.Fatal(err)
+	}
+	if publicConfig.Settings["namespaceProxyTools"] != false {
+		t.Fatalf("the adapter would register unchecked mcp__<server> tools: %#v", publicConfig.Settings)
 	}
 	if publicConfig.MCPServers["redis"]["command"] != "trustant-mcp-launch" {
 		t.Fatalf("credential-bearing server did not use managed launcher: %#v", publicConfig.MCPServers["redis"])
