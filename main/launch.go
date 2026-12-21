@@ -882,8 +882,9 @@ func killPgid(pgid int) error {
 //     directly so the upcoming port-free check doesn't wedge the launch.
 //
 // A `current` file lingering without a pgid file is itself stale, so it is
-// cleared too.
-func terminateLeftoverProcesses() {
+// cleared too. reason goes to truacp.err.
+func terminateLeftoverProcesses(reason string) {
+	expectTruacpStop(reason)
 	pgid, err := readPgid()
 	if err != nil {
 		// No pgid file: nothing to kill by group, but a prior process may still
@@ -1126,7 +1127,7 @@ func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 	}
 
 	// Terminate leftover processes
-	terminateLeftoverProcesses()
+	terminateLeftoverProcesses("a new launch replaced this run")
 
 	workbenchPath, skillsAdded, err := prepareWorkbench(app, func(stage int, msg string) { reportLaunchProgress(w, stage, msg) })
 	if err != nil {
@@ -1284,8 +1285,14 @@ func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 	log.Printf("Starting truacp for %s on port %d...", app, leftPort)
 	truacpCmd := exec.Command("truacp", "--port", strconv.Itoa(leftPort), "--dir", workbenchPath)
 	truacpCmd.Dir = workbenchPath
-	truacpCmd.Stdout = os.Stdout
-	truacpCmd.Stderr = os.Stderr
+	// One writer for both streams, so lines keep their order in truacp.err
+	// (spec/338-truacp-log.md). WaitDelay: a surviving child that inherited the
+	// pipe must not hide TruACP's exit.
+	diagLog := startTruacpLog()
+	truacpOutput := diagLog.output()
+	truacpCmd.Stdout = truacpOutput
+	truacpCmd.Stderr = truacpOutput
+	truacpCmd.WaitDelay = 2 * time.Second
 	truacpCmd.Env = os.Environ()
 	appEnv := parseEnvFile(filepath.Join(workbenchPath, ".env"))
 	for key, value := range appEnv {
@@ -1336,11 +1343,13 @@ func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 
 	if err := truacpCmd.Start(); err != nil {
 		log.Printf("truacp: FAILED to start: %s", err)
+		diagLog.event("start_failed app=%s error=%q", app, err.Error())
 		json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("Failed to start truacp: %s", err)})
 		return
 	}
 
 	log.Printf("truacp: started pid=%d in directory: %s", truacpCmd.Process.Pid, workbenchPath)
+	diagLog.event("start app=%s pid=%d port=%d version=%q build=%q", app, truacpCmd.Process.Pid, leftPort, appVersion, appBuild)
 	if bootstrap != "" {
 		clearAppBootstrapNotebook(app)
 	}
@@ -1348,16 +1357,16 @@ func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 	// Get the process group ID
 	pgid, err := syscall.Getpgid(truacpCmd.Process.Pid)
 	if err != nil {
+		expectTruacpStop("launch failed: no process group")
 		truacpCmd.Process.Kill()
+		watchTruacp(truacpCmd, diagLog)
 		json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("Failed to get process group: %s", err)})
 		return
 	}
 
-	// Check truacp doesn't terminate within 0.5 seconds.
-	truacpExited := make(chan error, 1)
-	go func() {
-		truacpExited <- truacpCmd.Wait()
-	}()
+	// Check truacp doesn't terminate within 0.5 seconds. The watcher outlives
+	// the launch: a later exit is recorded in truacp.err.
+	truacpExited := watchTruacp(truacpCmd, diagLog)
 
 	select {
 	case err := <-truacpExited:
@@ -1366,7 +1375,7 @@ func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 		if err != nil {
 			errMsg = fmt.Sprintf("truacp exited with error: %s", err)
 		}
-		log.Printf("truacp: %s (see truacp stdout/stderr above for the cause)", errMsg)
+		log.Printf("truacp: %s (see truacp stdout/stderr above or %s for the cause)", errMsg, truacpLogPath())
 		json.NewEncoder(w).Encode(map[string]string{"error": errMsg})
 		return
 	case <-time.After(500 * time.Millisecond):
@@ -1376,6 +1385,7 @@ func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 
 	// Write pgid and current app name to files
 	if err := writePgid(pgid); err != nil {
+		expectTruacpStop("launch failed: cannot write the pgid file")
 		killPgid(pgid)
 		json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("Failed to write pgid file: %s", err)})
 		return
@@ -1388,6 +1398,7 @@ func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 	log.Printf("Starting ops ide devel for %s on port %d...", app, rightPort)
 	develLog, err := openRotatingRuntimeLog(watcherLogPath)
 	if err != nil {
+		expectTruacpStop("launch failed: cannot open the ops ide devel log")
 		killPgid(pgid)
 		removePgidFile()
 		json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("Failed to open ops ide devel log: %s", err)})
@@ -1405,6 +1416,7 @@ func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 	if err := develCmd.Start(); err != nil {
 		fmt.Fprintf(develLog, "[trustant] watcher failed to start: %s\n", err)
 		develLog.Close()
+		expectTruacpStop("launch failed: ops ide devel did not start")
 		killPgid(pgid)
 		removePgidFile()
 		json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("Failed to start ops ide devel: %s", err)})
@@ -1427,6 +1439,7 @@ func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 		if err != nil {
 			errMsg = fmt.Sprintf("ops ide devel exited with error: %s", err)
 		}
+		expectTruacpStop("launch failed: " + errMsg)
 		killPgid(pgid)
 		removePgidFile()
 		json.NewEncoder(w).Encode(map[string]string{"error": errMsg})
@@ -1439,12 +1452,15 @@ func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 	// Wait for both ports to be listening
 	log.Printf("Waiting for ports %d and %d to be listening...", leftPort, rightPort)
 	if err := waitForPort(leftPort, 30*time.Second); err != nil {
+		diagLog.event("port_timeout port=%d error=%q", leftPort, err.Error())
+		expectTruacpStop("launch failed: truacp did not listen on its port")
 		killPgid(pgid)
 		removePgidFile()
 		json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("truacp failed to start listening: %s", err)})
 		return
 	}
 	if err := waitForPort(rightPort, 30*time.Second); err != nil {
+		expectTruacpStop("launch failed: ops ide devel did not listen on its port")
 		killPgid(pgid)
 		removePgidFile()
 		json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("ops ide devel failed to start listening: %s", err)})
@@ -1469,6 +1485,7 @@ func handleLaunchDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf("Terminating process group %d...", pgid)
+	expectTruacpStop("app stopped from the UI (DELETE /api/launch)")
 	if err := killPgid(pgid); err != nil {
 		log.Printf("Warning: failed to kill process group %d: %s", pgid, err)
 	}

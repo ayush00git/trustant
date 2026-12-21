@@ -346,6 +346,9 @@ The same version-2 manifest declares the private host-owned
 `ops ide devel` log under `~/.config/trustant/runtime/<app>/`. Launch creates
 it with mode `0600` before managed Pi starts; app content cannot supply or
 modify the path.
+TruACP's own output and diagnostics (why it, the agent or a prompt stopped) go
+to the console and to the private `$WORKSPACE_DIR/truacp.err`, cleared each time
+launch starts a new TruACP — see [338-truacp-log.md](338-truacp-log.md).
 It also declares the private mode-`0600`
 `~/.config/trustant/runtime/<app>/mcp.json`. That file contains the complete
 process configuration and is never written in the checkout. Credential-bearing

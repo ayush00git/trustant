@@ -340,6 +340,7 @@ func cleanupPgidFile() error {
 	}
 
 	log.Printf("  - Found leftover process group %d, terminating...", pgid)
+	noteTruacpServerRestart(pgid)
 
 	cmd := exec.Command("kill", "--", fmt.Sprintf("-%d", pgid))
 	if err := cmd.Run(); err != nil {

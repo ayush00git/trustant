@@ -90,7 +90,7 @@ func main() {
 	}
 
 	// Terminate any leftover processes from previous run (kept for backward compatibility)
-	terminateLeftoverProcesses()
+	terminateLeftoverProcesses("Trustant server started")
 
 	// Recreate missing ephemeral checkouts from durable bare repos. TruACP/Pi is
 	// launched with those paths as cwd, so restoring them before serving requests

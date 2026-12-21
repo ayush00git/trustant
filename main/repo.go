@@ -685,7 +685,7 @@ func handleDeleteRepo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Terminate any running processes (opencode/opsdevel) to avoid locked files
-	terminateLeftoverProcesses()
+	terminateLeftoverProcesses("the app was deleted")
 
 	// Delete user with ops admin deleteuser
 	deleteUserCmd := exec.Command("ops", "admin", "deleteuser", req.Name)
