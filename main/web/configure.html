@@ -23,6 +23,7 @@
     <title>Trustant - Configuration</title>
     <script src="tailwind.js"></script>
     <script src="trustant-auth.js"></script>
+    <script src="js/hermes.js"></script>
     <script src="js/github-account.js"></script>
     <link rel="stylesheet" href="trustant-ui.css">
 </head>
@@ -336,6 +337,23 @@ trumcp -l         # show where it is registered</pre>
             </div>
         </div>
 
+        <!-- Hermes agent (spec/331-hermes.md): shown only when Hermes is
+             installed (it is installed on demand, when selected in the chat).
+             The admin is Hermes' own dashboard, proxied under /hermes/ and
+             opened in a new window. -->
+        <div id="hermesCard" class="nu-card p-5 mb-4 hidden">
+            <h2 class="text-lg font-medium mb-1">Hermes</h2>
+            <p class="text-sm text-[color:var(--nu-muted)] mb-4">
+                Hermes is the second coding agent, next to Pi. It uses the provider and model chosen above;
+                its own settings, sessions, skills and logs are in the Hermes admin.
+            </p>
+            <div class="flex flex-wrap items-center gap-3">
+                <button type="button" id="hermesAdminBtn" onclick="showHermesAdmin()" class="nu-btn nu-btn-primary">Hermes admin</button>
+                <button type="button" onclick="TrustantHermes.open({ onInstalled: loadHermesStatus })" class="nu-btn nu-btn-secondary">Install and services…</button>
+                <span id="hermesStatus" class="text-sm text-[color:var(--nu-muted)]"></span>
+            </div>
+        </div>
+
         <!-- Full `ops -info`, parsed server-side into key/value rows. Hidden when
              ops is missing or the probe failed. The app list footer carries only
              the short task hash; this is where the full detail lives. -->
@@ -517,6 +535,29 @@ trumcp -l         # show where it is registered</pre>
             } catch (e) {
                 console.error('Failed to load MCP info:', e);
             }
+        }
+
+        let hermesAdminUrl = '/hermes/';
+
+        async function loadHermesStatus() {
+            try {
+                const resp = await fetch('/api/hermes/status');
+                if (!resp.ok) return;
+                const data = await resp.json();
+                if (!data.installed) return;
+                hermesAdminUrl = data.url || hermesAdminUrl;
+                document.getElementById('hermesAdminBtn').disabled = !data.dashboard;
+                document.getElementById('hermesStatus').textContent =
+                    data.dashboard ? '' : 'The Hermes admin service is not running.';
+                document.getElementById('hermesCard').classList.remove('hidden');
+            } catch (e) {
+                console.error('Failed to load Hermes status:', e);
+            }
+        }
+
+        // A new window, not an iframe (issue #331).
+        function showHermesAdmin() {
+            window.open(hermesAdminUrl, 'hermes-admin', 'noopener');
         }
 
         async function loadLicenseStatus() {
@@ -1747,7 +1788,7 @@ trumcp -l         # show where it is registered</pre>
             } catch (e) {
                 console.error('Failed to check version:', e);
             }
-            await Promise.all([loadConfig(), loadGitHubAccount(), loadPredefinedEnv(), loadMCPInfo()]);
+            await Promise.all([loadConfig(), loadGitHubAccount(), loadPredefinedEnv(), loadMCPInfo(), loadHermesStatus()]);
 
             // setup=1 is provider-independent: every provider must make the
             // new Pi selection explicitly because legacy opencode settings are

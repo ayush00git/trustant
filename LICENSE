@@ -730,9 +730,9 @@ This is Trustant's own license; its full text is at the top of this file.
 ===============================================================================
 License: Apache-2.0
 ===============================================================================
-Used by 47 components (see DEPS), including: @agentclientprotocol/codex-acp,
-@agentclientprotocol/sdk, @openai/codex, @playwright/test (e2e tests), bcrypt,
-boto3, botocore, distro, grpcio, helm, k3s, kafka-python, ...
+Used by 43 components (see DEPS), including: @agentclientprotocol/sdk,
+@playwright/test (e2e tests), bcrypt, boto3, botocore, distro, grpcio, helm,
+k3s, kafka-python, kind, kubectl, ...
 -------------------------------------------------------------------------------
 
 Apache License
@@ -852,7 +852,8 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 ===============================================================================
 License: CC0-1.0
 ===============================================================================
-Used by: numpy
+Used by: numpy, simple-icons (Claude, OpenAI, MCP icons in
+web/js/mcpconnect.js)
 -------------------------------------------------------------------------------
 
 Creative Commons Legal Code
@@ -1828,8 +1829,8 @@ Permission is granted to anyone to use this software for any purpose, including 
 ===============================================================================
 License: ISC
 ===============================================================================
-Used by: @ungap/structured-clone, github.com/coder/websocket, inherits,
-isexe, once, semver, setprototypeof, sudo, which, wrappy, zod-to-json-schema
+Used by: @ungap/structured-clone, github.com/coder/websocket, inherits, isexe,
+once, semver, setprototypeof, sudo, which, wrappy, zod-to-json-schema
 -------------------------------------------------------------------------------
 
 ISC License
@@ -2549,7 +2550,7 @@ The license for original unRAR code has the following restriction:
 ===============================================================================
 License: MIT
 ===============================================================================
-Used by 271 components (see DEPS), including: @codemirror/state,
+Used by 272 components (see DEPS), including: @codemirror/state,
 @codemirror/view, @earendil-works/pi-agent-core, @earendil-works/pi-ai,
 @earendil-works/pi-coding-agent, @earendil-works/pi-storage-sqlite-node,
 @earendil-works/pi-tui, @hono/node-server, @marijn/find-cluster-break,

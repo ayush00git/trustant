@@ -118,9 +118,10 @@ machine), then the lima0 address inside the VM, then 127.0.0.1;
 no deployment URL is printed. When nothing listens on :8910 after 60 seconds
 (a failed build: air stays up and rebuilds on the next change) it prints
 "Trustant is NOT running" with that hint instead of "Trustant is running". Started by `start.sh`/`start.ps1` with
-`TRUSTANT_FROM_START=1` it stops there: `trumcp --up` on the host prints the
-rest after checking and registering the MCP server (22-mcpserver.md).
-Otherwise, right after the URL it prints "Interrupt with ^C"
+`TRUSTANT_FROM_START=1` it prints **none of this** (issue #331): `trumcp --up`
+on the host waits for the server, checks and registers the MCP server and then
+prints the one closing block, URL included (22-mcpserver.md), so the two never
+interleave. Otherwise, right after the URL it prints "Interrupt with ^C"
 and how to restart: "Use .\start.ps1 to restart" inside WSL (detected by
 `WSL_DISTRO_NAME`, or `microsoft` in `/proc/version`), otherwise — the Lima VM
 or a native Ubuntu host — "Use ./start.sh to restart";

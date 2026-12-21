@@ -27,6 +27,7 @@ _build.txt
 Trustant
 /dist/
 /data/
+/start.log
 /opencode.sh
 .ghtoken
 .1pw
@@ -64,3 +65,4 @@ data/
 /main/NOTICE
 .vscode/
 manager
+easylife

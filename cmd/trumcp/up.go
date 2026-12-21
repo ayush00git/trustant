@@ -84,12 +84,25 @@ func up(ctx context.Context, o options, v *vm, out io.Writer, reg func(options) 
 		say("Restart with %s", restartCommand())
 		say("")
 	}
-	summary, err := upCheck(ctx, v, say)
+	// The one closing block of a start (run.sh prints none under start.sh):
+	// how to open Trustant, then the MCP server, then how to stop.
+	urlLines := func(running bool) {
+		say("")
+		if running {
+			say("Trustant is running. Open this URL in your browser:")
+		} else {
+			say("Trustant is NOT running: nothing answers on port %d.", v.port)
+			say("Look for a build error above; air rebuilds when a .go file changes. Then open:")
+		}
+		say("    %s", v.browserURL())
+	}
+	summary, running, err := upCheck(ctx, v, say)
 	if ctx.Err() != nil {
 		return 130
 	}
 	if err != nil {
 		say("✗ MCP server check failed: %v", err)
+		urlLines(running)
 		say("MCP server not registered")
 		closing()
 		return 1
@@ -108,25 +121,25 @@ func up(ctx context.Context, o options, v *vm, out io.Writer, reg func(options) 
 		}
 		names = append(names, a.name)
 	}
-	say("")
+	urlLines(true)
 	if len(names) == 0 {
 		say("MCP server not registered: no agent (Claude Code, Claude Desktop, Codex)")
 		closing()
 		return 1
 	}
-	say("Please ask your agent to list Trustant apps")
 	verb := "is"
 	if len(names) > 1 {
 		verb = "are"
 	}
 	say("MCP server for %s %s available", strings.Join(names, ", "), verb)
+	say("Please ask your agent to list Trustant apps")
 	closing()
 	return 0
 }
 
 // upCheck waits for Trustant, runs init and checks the tools. It returns a
-// one-line description of what is ready.
-func upCheck(ctx context.Context, v *vm, say func(string, ...any)) (string, error) {
+// one-line description of what is ready, and whether Trustant answered at all.
+func upCheck(ctx context.Context, v *vm, say func(string, ...any)) (summary string, running bool, err error) {
 	sleep := func(d time.Duration) bool {
 		select {
 		case <-ctx.Done():
@@ -136,7 +149,6 @@ func upCheck(ctx context.Context, v *vm, say func(string, ...any)) (string, erro
 		}
 	}
 	// 1. Trustant listens and holds our token.
-	var err error
 	start, told := time.Now(), false
 	for end := start.Add(upServerWait); ; {
 		if err = v.check(ctx); err == nil {
@@ -147,13 +159,14 @@ func upCheck(ctx context.Context, v *vm, say func(string, ...any)) (string, erro
 			say("Waiting for Trustant on port %d before registering the MCP server...", v.port)
 		}
 		if time.Now().After(end) || !sleep(upPoll) {
-			return "", err
+			return "", false, err
 		}
 	}
 	if !sleep(upSettle) {
-		return "", ctx.Err()
+		return "", true, ctx.Err()
 	}
 	say("")
+	say("✓ Trustant is running on port %d", v.port)
 	say("Checking the MCP server...")
 
 	// 2. Init: the last app used, or mcpapp (created when missing).
@@ -171,30 +184,30 @@ func upCheck(ctx context.Context, v *vm, say func(string, ...any)) (string, erro
 				down = time.Now()
 			}
 			if time.Since(down) > upFlap || !sleep(upPoll) {
-				return "", err
+				return "", true, err
 			}
 			continue
 		}
 		down = time.Time{}
 		if code != http.StatusOK && code != http.StatusAccepted || json.Unmarshal(body, &st) != nil {
-			return "", fmt.Errorf("init answered HTTP %d: %s", code, strings.TrimSpace(string(body)))
+			return "", true, fmt.Errorf("init answered HTTP %d: %s", code, strings.TrimSpace(string(body)))
 		}
 		post = st.State == "idle" // reset by an app switch: start it again
 		if st.State == "ready" {
 			break
 		}
 		if st.State == "failed" {
-			return "", fmt.Errorf("init of %q failed: %s", st.App, st.Error)
+			return "", true, fmt.Errorf("init of %q failed: %s", st.App, st.Error)
 		}
 		if line := strings.TrimSpace(st.State + " " + st.App + ": " + st.Message); line != last && st.State != "idle" {
 			say("  %s", line)
 			last = line
 		}
 		if time.Now().After(end) {
-			return "", fmt.Errorf("init of %q is still %s after %s", st.App, st.State, upInitWait)
+			return "", true, fmt.Errorf("init of %q is still %s after %s", st.App, st.State, upInitWait)
 		}
 		if !sleep(upPoll) {
-			return "", ctx.Err()
+			return "", true, ctx.Err()
 		}
 	}
 
@@ -203,7 +216,7 @@ func upCheck(ctx context.Context, v *vm, say func(string, ...any)) (string, erro
 		summary, err := upTools(ctx, v, sleep)
 		var f flap
 		if err == nil || !errors.As(err, &f) || time.Since(start) > upFlap || !sleep(upPoll) {
-			return summary, err
+			return summary, true, err
 		}
 	}
 }

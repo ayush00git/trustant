@@ -1192,7 +1192,17 @@ func restorePiGlobalConfigAtStartup() error {
 	if piDefaultModel(cfg) != "" {
 		// Re-render the selected managed provider so a first upgrade can recover
 		// from workspace state and a later image cannot retain stale limits.
-		return writePiGlobalConfig(cfg)
+		if err := writePiGlobalConfig(cfg); err != nil {
+			return err
+		}
+		// Hermes always follows the stored choice (spec/331-hermes.md). In the
+		// background: four `hermes config set` runs must not delay startup.
+		go func() {
+			if _, err := writeHermesConfig(cfg); err != nil {
+				log.Printf("Hermes configuration not written at startup: %s", err)
+			}
+		}()
+		return nil
 	}
 	if restored > 0 {
 		log.Printf("Restored %d Pi configuration files; no managed default is selected", restored)
@@ -1582,6 +1592,12 @@ func handleConfigure(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		sendMsg("OK: Pi global configuration written")
+		// Hermes follows the same choice; it is optional, so a failure only warns.
+		if written, err := writeHermesConfig(cfg); err != nil {
+			sendMsg("WARNING: Hermes configuration not written: " + err.Error())
+		} else if written {
+			sendMsg("OK: Hermes configuration written")
+		}
 		if err := syncAISharedVariables(cfg); err != nil {
 			sendMsg("ERROR: Failed to set the AI shared variables: " + err.Error())
 			return
@@ -2789,6 +2805,9 @@ func handlePostConfiguration(w http.ResponseWriter, r *http.Request) {
 		if err := writePiGlobalConfig(merged); err != nil {
 			http.Error(w, "Failed to write Pi configuration: "+err.Error(), http.StatusInternalServerError)
 			return
+		}
+		if _, err := writeHermesConfig(merged); err != nil {
+			log.Printf("Hermes configuration not written: %s", err)
 		}
 		if err := syncAISharedVariables(merged); err != nil {
 			http.Error(w, "Failed to set the AI shared variables: "+err.Error(), http.StatusInternalServerError)

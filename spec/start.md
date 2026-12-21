@@ -72,6 +72,13 @@ Two separate version files, deliberately not conflated:
 
 Keep `--retry` on the download.
 
+## start.log
+
+A provisioning run (`./start.sh`, `-m`, `-v`) copies its whole output (stdout
+and stderr, `run.sh` included) to `./start.log` through `tee`, truncating it at
+the start. `-s`, `-k`, `-c` and `-h` leave the previous log alone. `tee` ignores
+INT/TERM so the cleanup after a Ctrl-C is still logged. Gitignored.
+
 ## Where the VM lives
 
 `start.sh` exports `LIMA_HOME=<checkout>/data/lima`, so the instance is
@@ -491,8 +498,10 @@ be restarted, and that `./start.sh -c` removes it (issue #279). Claude Code is
 found on PATH or in `~/.local/bin`. On a default start (issue #281) the
 registration follows the server instead: `trumcp --up` runs in the background
 next to `run.sh` (`mcp_up`), which is started with `TRUSTANT_FROM_START=1` and
-prints the URL only; `--up` then checks the MCP server and the current app,
-registers the agents and prints `Interrupt with ^C` / `Restart with ./start.sh`.
+prints no closing banner of its own; `--up` waits for the server, then checks
+the MCP server and the current app (its init completed), registers the agents
+and only then prints the closing block: the URL to open, the MCP server,
+`Interrupt with ^C` / `Restart with ./start.sh` (issue #331).
 When `run.sh` ends, Ctrl-C included, `mcp_down` removes the registration
 (`trumcp -C|-D|-X`) and prints `MCP server removed from <agents>`.
 

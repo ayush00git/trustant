@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -168,10 +169,9 @@ func TestSetupChecksUpstreamPiBeforeNestedACPBuild(t *testing.T) {
 	}
 }
 
-// Claude Code is proprietary: neither setup.sh nor the image (which installs
-// acp/pi.version too) may install it. TruACP installs it on demand after the
-// user accepts Anthropic's terms.
-func TestSetupNeverInstallsClaudeCode(t *testing.T) {
+// Neither setup.sh nor the image (which installs acp/pi.version too) installs
+// Claude Code or Codex (issue #331): the agents are Pi and Hermes.
+func TestSetupNeverInstallsClaudeCodeOrCodex(t *testing.T) {
 	versions, err := os.ReadFile(filepath.Join("acp", "pi.version"))
 	if err != nil {
 		t.Fatalf("read acp/pi.version: %s", err)
@@ -182,16 +182,59 @@ func TestSetupNeverInstallsClaudeCode(t *testing.T) {
 			spec = spec[:i]
 		}
 		spec = strings.TrimSpace(spec)
-		if strings.HasPrefix(spec, "@anthropic-ai/") || strings.Contains(spec, "claude-agent-acp") {
-			t.Fatalf("acp/pi.version must not install Claude Code: %q", spec)
+		if strings.HasPrefix(spec, "@anthropic-ai/") || strings.Contains(spec, "claude-agent-acp") ||
+			strings.HasPrefix(spec, "@openai/codex") || strings.Contains(spec, "codex-acp") {
+			t.Fatalf("acp/pi.version must not install Claude Code or Codex: %q", spec)
 		}
 	}
 	setup, err := os.ReadFile("../setup.sh")
 	if err != nil {
 		t.Fatalf("read setup.sh: %s", err)
 	}
-	if strings.Contains(string(setup), "command -v claude") {
-		t.Fatal("setup.sh must not require the claude CLI")
+	if strings.Contains(string(setup), "command -v claude") || strings.Contains(string(setup), "command -v codex") {
+		t.Fatal("setup.sh must not require the claude or codex CLI")
+	}
+}
+
+// Hermes (spec/331-hermes.md) is ~2 GB: it is installed on demand by the
+// server from the commit pinned in hermes.version, never by setup.sh or the
+// image. The image only declares its two services, not started until then,
+// with the dashboard on loopback: the Trustant session is its only login.
+func TestHermesIsInstalledOnDemand(t *testing.T) {
+	read := func(path string) string {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %s", path, err)
+		}
+		return string(data)
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(hermesCommit()) {
+		t.Fatalf("hermes.version must hold one commit SHA, got %q", hermesCommit())
+	}
+	for _, path := range []string{"../setup.sh", "../image/Dockerfile", "../image/start.sh"} {
+		if strings.Contains(strings.ToLower(read(path)), "hermes-agent") || strings.Contains(read(path), "hermes.version") {
+			t.Fatalf("%s must not install Hermes", path)
+		}
+	}
+	supervisor := read("../image/supervisord.ini")
+	for name, args := range map[string]string{"hermes-gateway": hermesGatewayArgs, "hermes-dashboard": hermesDashboardArgs} {
+		_, section, found := strings.Cut(supervisor, "[program:"+name+"]")
+		if !found {
+			t.Fatalf("supervisord.ini: missing program %s", name)
+		}
+		section, _, _ = strings.Cut(section, "[program:")
+		for _, want := range []string{
+			"autostart=false", "user=trustant", " " + args + "\n",
+			"command=/home/trustant/workspace/.trustant/hermes/hermes-agent/.hermes/bin/hermes ",
+			"HERMES_HOME=\"/home/trustant/workspace/.trustant/hermes\"",
+		} {
+			if !strings.Contains(section, want) {
+				t.Fatalf("supervisord.ini: %s must have %q", name, want)
+			}
+		}
+	}
+	if !strings.Contains(hermesDashboardArgs, "--host 127.0.0.1") {
+		t.Fatal("the Hermes dashboard must stay on loopback")
 	}
 }
 
