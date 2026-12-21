@@ -45,6 +45,29 @@ The in-memory `NotebookSessionState` and what the browser gets back from
   400,000 characters, and sends them in order. Saves are serialized per
   session; a save overtaken by a newer state before it started is skipped.
 
+### Appending changes
+
+After a full save, a save that only adds to it is appended to the committed
+file instead of rewriting it. While a step streams, that is nearly every save.
+
+- The browser keeps the state it last saved and its `saveId`, and computes the
+  records that turn it into the new state: the new text of an assistant output
+  (in parts of 100,000 characters), a new output, a tool whose title or status
+  changed, a `head` when selection, dirty flag, name or provenance changed.
+- `POST /api/sessions/notebook/append {sessionId, saveId, records, delta: true}`
+  appends them to `<sessionId>.jsonl`. `saveId` must be the save that committed
+  the file; otherwise (another tab, a server restart, a save in progress) the
+  answer is `Conflict:` and the browser saves in full. `node` records and
+  outputs of unknown nodes are refused.
+- Reading applies the records in order: text of an assistant output with a
+  known id is concatenated, a tool output with a known id is replaced, a later
+  `head` replaces the head.
+- A change that is not an append (a step added, removed, moved or edited, an
+  output dropped or rewritten) is a full save, which also compacts the file.
+  So is the first save after a reload or after a failed request.
+- Text after the last newline is an append cut short by a crash and is
+  ignored: only that change is lost.
+
 ### Loading
 
 Reads `<sessionId>.jsonl`; when absent, falls back to the legacy
@@ -70,6 +93,9 @@ temporary file.
 - Specs: `spec/notebook.md`, `spec/acp_processing.md`, `acp/SPEC.md`.
 
 ### Out of scope
+
+The bounds of the assembled state (outputs per node, characters per output)
+are checked at a full save and at load, not at each append.
 
 Stopping with `length` (the model's output limit) is still reported as a normal
 end of the step.

@@ -130,8 +130,18 @@ records are grouped into requests of about 400,000 characters:
 
 So a reader never sees a half-written sidecar, and a rejected or interrupted
 save leaves the previous one in place. Saves of a session run one after the
-other; an append that belongs to a replaced save is refused. Every save still
-sends the whole state, not only what changed.
+other; an append that belongs to a replaced save is refused.
+
+After that first full save, **only what changed is appended**. While a step
+streams the state only grows (more text, another tool call, a new status, the
+selection), so the browser sends just those records with `delta: true` and the
+server appends them to `<sessionId>.jsonl`: new text extends its output, a tool
+record replaces the one with the same id, a `head` replaces the head. A change
+that is not an append (a step added, removed, moved or edited, an output
+dropped) is saved in full again, which also compacts the file. So is the first
+save after a reload, a server restart, or a save from another tab: the server
+then answers `Conflict` and the browser rewrites the sidecar. An append cut
+short by a crash loses that change only.
 
 The server whitelists each record (unknown fields dropped). Resume reads the
 sidecar back and joins the parts; fork copies it; a new session starts without
