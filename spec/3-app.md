@@ -243,7 +243,8 @@ button of the left rail, right after the Tutorial icon.
 (trustant-acp `web/theme-bridge.ts`). The iframe loads `<truacp>/?theme=<mode>`
 for its first paint, gets `{type: "trustant-theme", theme}` on load and on
 every toggle (posted to its origin), and its element's `color-scheme` is set to
-the mode, so even its `prefers-color-scheme` agrees.
+the mode, so even its `prefers-color-scheme` agrees. The open menus of its agent,
+model and thinking pickers follow the theme too (`web/HeaderSelect.tsx`, #334).
 
 **Browsers.** `TrustantViewHost.setTheme(mode)` gives the theme to every view
 as MCP Apps `hostContext.theme` (see [23-browsers.md](23-browsers.md)).
