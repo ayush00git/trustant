@@ -333,6 +333,7 @@ TruACP exposes server-side routes:
 - `PUT /api/notebooks/save-template`
 - `POST /api/sessions/notebook/get`
 - `PUT /api/sessions/notebook`
+- `POST /api/sessions/notebook/append`
 
 The GitHub routes accept repository/ref/path/SHA metadata, never a token. The
 local routes accept provenance and prompts only, and resolve the destination
@@ -348,6 +349,10 @@ on `run: true` it loads the working copy, opens the Templates panel and runs
 for the Lovable conversion ([21-lovable.md](21-lovable.md)).
 
 ## Session behavior
+
+The sidecar is saved in chunks, the first written and the others appended, and
+a long output is stored in parts: see
+[340-notebook-chunked-save.md](340-notebook-chunked-save.md).
 
 Template identity, source/ref, ordered notebook/ad-hoc nodes, execution outputs,
 selected node, dirty state, and the provenance block are stored beside the ACP
