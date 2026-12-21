@@ -96,7 +96,8 @@ Other caps on output, none of which cut the model's reply:
 
 - composer shell passthrough (`/api/session/shell`): 256 KB of output, 30 s,
   then `[output truncated]`;
-- tool output given back to the model: truncated by pi's own tools;
+- tool output given back to the model: pi truncates it at 50 KB or 2,000
+  lines, whichever comes first;
 - one assistant output in the notebook sidecar: 20,000,000 characters, stored
   in parts of 100,000 (see overflow below).
 
@@ -179,8 +180,11 @@ retried or continued automatically.
 `/autocompact` toggles it, `/compact` forces it): older history is replaced by a
 summary and the run continues. The UI shows **Compacting context**, and the
 prompt stays open across it. Trustant does not configure pi's compaction
-thresholds. If the provider still rejects the request, pi retries
-(**Retrying**), and when retries are exhausted the run ends on an error: the
+thresholds, so pi's defaults apply: it compacts when the context exceeds
+`contextWindow` minus `reserveTokens` (16384), and keeps the most recent
+`keepRecentTokens` (20000) unsummarized. If the provider still rejects the
+request, pi retries (**Retrying**, by default 3 times, after 2, 4 and 8
+seconds), and when retries are exhausted the run ends on an error: the
 step fails with the provider's message. A wrong `contextWindow` (catalog
 reports no size, or too large a one) is the usual cause; fix it per model in
 Configure.
@@ -200,3 +204,7 @@ the browser keeps the full state until reload. Every later save of that session
 is rejected too, so its changes are lost on resume. `template.md` is
 unaffected: it holds prompts only and is written by its own route. HTTP request
 bodies have no size limit.
+
+The pi defaults quoted here (compaction, retries, tool output) are from the
+documentation of pi 0.80.9; `pi.version` pins 1.10.0, so check them there
+before relying on a number.
