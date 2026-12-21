@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -80,4 +81,40 @@ func fakeAddAppTools(t *testing.T) string {
 	t.Setenv("OPS_LOG", opsLog)
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return opsLog
+}
+
+// A wiped workspace on a cluster that still has the mcpapp user: init must
+// remove that user and create mcpapp again, not fail on the taken name.
+func TestMCPAppIsRecreatedOverALeftoverUser(t *testing.T) {
+	testSetWorkspaceDirs(t)
+	fakeAddAppTools(t)
+
+	origExists, origDelete := whiskUserExists, deleteWhiskUser
+	mcpCurrent.mu.Lock()
+	origName, origLoaded := mcpCurrent.name, mcpCurrent.loaded
+	mcpCurrent.name, mcpCurrent.loaded = "", true
+	mcpCurrent.mu.Unlock()
+	t.Cleanup(func() {
+		whiskUserExists, deleteWhiskUser = origExists, origDelete
+		mcpCurrent.mu.Lock()
+		mcpCurrent.name, mcpCurrent.loaded = origName, origLoaded
+		mcpCurrent.mu.Unlock()
+	})
+	leftover := true
+	whiskUserExists = func(name string) bool { return name == mcpDefaultApp && leftover }
+	var deleted []string
+	deleteWhiskUser = func(_ context.Context, name string) error {
+		deleted = append(deleted, name)
+		leftover = false
+		return nil
+	}
+
+	_, err := ensureMCPCurrentApp(context.Background(), func(string, string) {}, func() bool { return true })
+	if len(deleted) != 1 || deleted[0] != mcpDefaultApp {
+		t.Fatalf("deleted users = %v, want [%s]", deleted, mcpDefaultApp)
+	}
+	if err != nil && strings.Contains(err.Error(), "already in use") {
+		t.Fatalf("creation still refused the name: %s", err)
+	}
+	t.Logf("creation after the cleanup: err=%v", err)
 }

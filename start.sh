@@ -130,6 +130,11 @@ case "${1:-}" in
   *) usage >&2; fail "unknown option: $1" ;;
 esac
 
+# A provisioning run (not -s/-k, which would wipe the log you want to read) is
+# copied to ./start.log, truncated at each start. tee ignores INT/TERM so the
+# cleanup after a Ctrl-C can still write.
+case "${1:-}" in ''|-m|-v) exec > >(trap '' INT TERM; tee start.log) 2>&1 ;; esac
+
 VM_NAME="trudev"
 # The macOS app's support dir is a fixed Apple location; on Linux there is no
 # such app, so the same two files (current.ip, apihost) live under XDG config.

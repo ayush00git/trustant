@@ -534,6 +534,10 @@ edit on the card, and they are written after the payload is saved, so a stale
 per-app `.env` files are regenerated. They are ordinary pool entries otherwise:
 an app sees one only when it declares the name.
 
+The same values can come from `main/.env`: with all three set there, startup
+configures the provider and writes them to the pool, before the model is tested
+([336-ai-env.md](336-ai-env.md)).
+
 ### It is applied only to a variable the app already declares
 
 The pool is an input to `.env` generation, but a **narrow** one:
@@ -1061,6 +1065,17 @@ re-select the Pi model. If `applist.html` finds no `pi.default`, it redirects to
 `configure.html?setup=1`; that provider-independent banner explains that one
 explicit selection is required by the hard cutover. Legacy `opencode` fields
 are not used to satisfy this guard.
+
+Whenever the Pi global configuration is written (server start included, in the
+background), the same provider and model
+are written to **Hermes** when it is installed (`hermes config set
+model.provider|base_url|key_env|default`, the key in `$HERMES_HOME/.env`); a
+failure only warns. The page shows a **Hermes** card only when
+`/api/hermes/status` reports it installed (it is installed on demand, when
+selected in the chat): **Hermes admin** opens `/hermes/` (the Hermes dashboard,
+proxied behind the Trustant session) in a new window, not an iframe, and
+**Install and services…** opens the install modal to restart the services or
+repeat the install. See [331-hermes.md](331-hermes.md).
 
 After **Save & Configure** succeeds and the selected model passes its
 connection probe, navigate once to `applist.html?configured=1`. The app list

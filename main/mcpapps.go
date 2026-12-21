@@ -30,6 +30,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -123,6 +124,14 @@ func setMCPCurrentApp(name string) (string, error) {
 	return prev, nil
 }
 
+// deleteWhiskUser removes an OpenServerless user; a var so tests need no ops.
+var deleteWhiskUser = func(ctx context.Context, name string) error {
+	if out, err := exec.CommandContext(ctx, "ops", "admin", "deleteuser", name).CombinedOutput(); err != nil {
+		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 // ensureMCPCurrentApp makes sure there is a current app, so the MCP server
 // always has one to log in to and its proxied MCP servers run: the stored one
 // if it still exists, else mcpapp, selected if it exists and created from the
@@ -134,6 +143,15 @@ func ensureMCPCurrentApp(ctx context.Context, progress func(state, msg string), 
 		return app, nil
 	}
 	if !mcpAppExists(mcpDefaultApp) {
+		// A user left behind by an mcpapp that is gone (a wiped workspace, a
+		// rebuilt VM on the same cluster) would make the creation refuse the
+		// name: nothing owns it any more, so it is removed first (issue #331).
+		if whiskUserExists(mcpDefaultApp) {
+			progress("creating", "removing the leftover "+mcpDefaultApp+" user")
+			if err := deleteWhiskUser(ctx, mcpDefaultApp); err != nil {
+				return "", fmt.Errorf("cannot remove the leftover %s user: %w", mcpDefaultApp, err)
+			}
+		}
 		progress("creating", "creating "+mcpDefaultApp+" from "+mcpDefaultStarter)
 		body, err := mcpCreateBody(mcpDefaultApp, "", "")
 		if err != nil {

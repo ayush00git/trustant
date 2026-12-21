@@ -94,6 +94,8 @@ func loadEnv() error {
 		return fmt.Errorf("failed to read .env: %w", err)
 	}
 
+	captureAIEnv()
+
 	// Set package-level variables from environment
 	WorkspaceDir = os.Getenv("WORKSPACE_DIR")
 	WorkbenchDir = os.Getenv("WORKBENCH_DIR")
@@ -205,6 +207,16 @@ func runPreflight() error {
 	} else {
 		log.Println("✓ Predefined environment variables up to date")
 	}
+
+	// Step 3b: AI provider from .env (spec/336-ai-env.md). Non-fatal: without
+	// it the splash asks for the provider.
+	applied, err := applyAIEnv()
+	if err != nil {
+		log.Printf("Warning: AI provider not configured from .env: %v", err)
+	} else if applied {
+		log.Printf("✓ AI provider configured from .env: %s at %s", aiEnv.Model, aiEnv.BaseURL)
+	}
+	go checkAIEnv(applied)
 
 	// Step 4: Check SSH key
 	log.Println("[4/4] Checking SSH key...")

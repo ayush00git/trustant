@@ -1,0 +1,6 @@
+# Hermes Agent (github.com/NousResearch/hermes-agent) pin: one commit SHA, which
+# must be on upstream `main` (the installer's --commit refuses any other).
+# Embedded in the server, which installs Hermes on demand (hermes_install.go).
+# To upgrade, change the SHA.
+# v1.0.7
+364f6582025d4c9c85690e1030924699f175b02d
