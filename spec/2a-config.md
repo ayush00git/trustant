@@ -534,6 +534,10 @@ edit on the card, and they are written after the payload is saved, so a stale
 per-app `.env` files are regenerated. They are ordinary pool entries otherwise:
 an app sees one only when it declares the name.
 
+The same values can come from `main/.env`: with all three set there, startup
+configures the provider and writes them to the pool, before the model is tested
+([336-ai-env.md](336-ai-env.md)).
+
 ### It is applied only to a variable the app already declares
 
 The pool is an input to `.env` generation, but a **narrow** one:

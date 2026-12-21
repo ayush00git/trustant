@@ -86,6 +86,11 @@ server never substitutes it. Both variables are still propagated to subcommands
 through the process environment, and both are stripped from the user-visible
 shell by the terminal (see [12-terminal.md](12-terminal.md)).
 
+`AI_BASE_URL`, `AI_API_KEY` and `AI_CHAT_MODEL` are optional. When all three are
+set, preflight configures the Private AI provider from them and the splash is
+skipped; they are removed from the process environment, so no subcommand
+inherits them. See [336-ai-env.md](336-ai-env.md).
+
 - Run migration: if the workspace `trustant.json` does not yet have an `apps` section, scan `<WorkspaceDir>/workspace/*/` for existing app directories, retrieve each app's password via `ops util kubeget whiskuser/<name> .spec.password`, build `apps` entries, strip fields that match the base config, and save the updated workspace `trustant.json`.
 
 # workbench is ephemeral

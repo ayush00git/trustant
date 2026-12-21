@@ -171,7 +171,7 @@ func main() {
 	if _, err := os.Stat("web"); err == nil {
 		// Serve from disk (development mode)
 		log.Println("Serving from disk: ./web")
-		http.Handle("/", noStoreHTML(http.FileServer(http.Dir("web"))))
+		http.Handle("/", skipSplash(noStoreHTML(http.FileServer(http.Dir("web")))))
 	} else {
 		// Serve from embedded filesystem
 		log.Println("Serving from embedded filesystem")
@@ -179,7 +179,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		http.Handle("/", noStoreHTML(http.FileServer(http.FS(webFS))))
+		http.Handle("/", skipSplash(noStoreHTML(http.FileServer(http.FS(webFS)))))
 	}
 
 	log.Println("Starting server on :8910")

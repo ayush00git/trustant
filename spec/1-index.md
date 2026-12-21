@@ -4,6 +4,13 @@ This file describes the index splash screen page, put the code in file `index.ht
 
 When the page loads invoke the version api and show the version.
 
+# Provider set in .env
+
+When the provider comes from `AI_BASE_URL`, `AI_API_KEY` and `AI_CHAT_MODEL` in
+`main/.env`, the server redirects `/` and `/index.html` to `applist.html` and this
+page is not shown, except with `?choose=1`, while the workspace is initializing,
+or after the model test failed. See [336-ai-env.md](336-ai-env.md).
+
 # Splash Screen
 
 The page shows centered the Trustant logo (`trustant-logo.svg`) in large size, the text "Trustant Desktop" in large font, the subtitle "powered by Regolo.AI" in smaller font, and below it the version (e.g. "v1.2.3") in large font.
@@ -294,6 +301,9 @@ Then invoke the OpenAI-compatible API using `base_url`, `api_key`, and
 `pi.default` from `trustant.json`, prompting `Reply with exactly: OK` and
 requiring the reply to contain `ok` (see "GET /api/testmodel" in
 [2a-config.md](2a-config.md)).
+
+With `provider == "private"` an authentication error is shown as it is, with
+Retry: the Ollama Cloud sign-in cannot fix a wrong key for the user's endpoint.
 
 If the connectivity probe returns an authentication error **and** `provider == "ollama"`, show a sign-in required popup. This applies both to the structured `testmodel.auth_required` result returned while saving configuration and to the `AUTH_REQUIRED:` marker emitted by the streamed `/api/configure` Pi gate. The backend treats common sign-in messages (`not logged in`, `unauthorized`, `401`, etc.) **and Ollama's `internal service error`** as auth failures — they all route through this same flow:
 
