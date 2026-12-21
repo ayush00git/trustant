@@ -654,7 +654,7 @@
                 if (!result.error) return result;
 
                 if (isOllama) {
-                    if (result.auth_required || isSigninError(result.error)) {
+                    if (currentConfig?.provider !== 'private' && (result.auth_required || isSigninError(result.error))) {
                         await waitForOllamaSignin();
                         continue;
                     }

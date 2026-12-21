@@ -118,6 +118,7 @@ cd main && go test -run TestGenerateProjectAssetsForTruACP  # Single test
 - `OLLAMA_ENDPOINT` — local Ollama for the Ollama provider
 - `AIP_REGISTER_URL` — **mandatory**, ai-proxy registration UI base. The splash page loads this in an iframe for Trustant Cloud sign-up, and the top-up form lives at `<this>/top-up`. Dev default: `http://localhost:8080/_register`. Production: `https://api.nuvolaris.io/_register`.
 - `AIP_BASE_URL` — **mandatory**, ai-proxy JSON API base. `/api/credits` and `/api/topup` proxy directly under this URL (no `/v1`-suffix contract — that has been removed). `/api/status` does not use it: it reads `https://trustant.ai/status.json`. Dev default: `http://localhost:8080/api/v2/`. Production: `https://api.nuvolaris.io/api/v2/`.
+- `AI_BASE_URL`, `AI_API_KEY`, `AI_CHAT_MODEL` — optional; all three set configure the Private AI provider at startup, skip the splash and fill the shared variables ([spec/336-ai-env.md](spec/336-ai-env.md))
 - `GIT_USER`, `GIT_EMAIL` — used for commits made on behalf of the user
 `.env.default` is a **different, optional** file in the same directory — not server configuration and not part of `.env`. When present at startup its variables are folded into the `predefined_env` palette shown on the Configure page (keep-existing, never overwriting a user edit). It never applies anything to an application. See [spec/2a-config.md](spec/2a-config.md).
 
@@ -143,6 +144,7 @@ Everything is `package main`. Each `*.go` file owns a feature surface that maps 
 | [middleware.go](main/middleware.go) | [0-preflight.md](spec/0-preflight.md) | **Host-based routing** — the same `:8910` handles three apps by hostname prefix |
 | [repo.go](main/repo.go) | [2-repo.md](spec/2-repo.md) | `/api/repo`, `/api/upload`, `/api/git*` — manages per-app bare git repos under `$WORKSPACE_DIR/workspace/<name>` |
 | [configure.go](main/configure.go) | [2a-config.md](spec/2a-config.md) | Two-layer config (base `trustant.json` + workspace `trustant.json`), `/api/configuration`, `/api/configure`, `/api/testmodel`, `/api/appconfig/` — also writes per-app `.env`/`.env.production` files |
+| [aienv.go](main/aienv.go) | [336-ai-env.md](spec/336-ai-env.md) | AI provider from `AI_*` in `main/.env`: applied once per set of values, `/` redirects to the app list |
 | [launch.go](main/launch.go) | [4-launch.md](spec/4-launch.md) | `/api/launch/<name>` — clones workspace → workbench, runs `ops ide login/clean/deploy`, owns the pgid file for orderly shutdown |
 | [git.go](main/git.go) | [5-git.md](spec/5-git.md) | Git save / status APIs |
 | [publish.go](main/publish.go) | [6-publish.md](spec/6-publish.md) | `/api/publish/{push,force-push,remote,provision}` — **`remote` and `provision` call `requireValidLicense` first**; git push is not license-gated |

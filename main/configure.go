@@ -1587,6 +1587,7 @@ func handleConfigure(w http.ResponseWriter, r *http.Request) {
 			sendMsg(configurePiTestFailureLine(test))
 			return
 		}
+		aiEnvTestFailed.Store(false)
 		if err := writePiGlobalConfig(cfg); err != nil {
 			sendMsg("ERROR: Failed to write Pi configuration: " + err.Error())
 			return
@@ -2394,7 +2395,7 @@ func runTestModel(cfg *trustantConfig) testModelResult {
 
 	if resp.StatusCode != http.StatusOK || strings.HasPrefix(strings.TrimSpace(bodyStr), `{"error"`) || !strings.Contains(bodyStr, `"choices"`) {
 		message := ollamaErrorMessage(bodyStr)
-		if cfg.Provider != "trustant" && isOllamaSigninRequired(message) {
+		if cfg.Provider != "trustant" && cfg.Provider != "private" && isOllamaSigninRequired(message) {
 			return testModelResult{AuthRequired: true, Warning: message}
 		}
 		return testModelResult{Warning: message}
@@ -2802,6 +2803,7 @@ func handlePostConfiguration(w http.ResponseWriter, r *http.Request) {
 	// and do not overwrite a previously working Pi configuration.
 	test := runTestModel(merged)
 	if test.OK {
+		aiEnvTestFailed.Store(false)
 		if err := writePiGlobalConfig(merged); err != nil {
 			http.Error(w, "Failed to write Pi configuration: "+err.Error(), http.StatusInternalServerError)
 			return
