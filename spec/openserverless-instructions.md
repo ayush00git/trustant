@@ -350,6 +350,8 @@ the matching exposed tool:
   protected/session, and logout endpoint sets. It never reads or writes
   `.env`, and it must not configure JWT or an application signing secret.
 - `action-add-milvus` / `action_add_milvus`: add Milvus service wiring.
+- `action-add-tika` / `action_add_tika`: add Apache Tika text extraction
+  (`ctx.TIKA.extract(bytes)`) for PDF, Office, HTML and email documents.
 - `secret-unbind` / `secret_unbind`: atomically remove an obsolete generated
   secret binding without reading or deleting the value. This is the supported
   recovery path for a legacy invalid managed-variable binding. A successful

@@ -321,6 +321,8 @@ depending on the client. Use the matching exposed tool:
   wiring.
 - `action-add-redis` / `action_add_redis`: add Redis service wiring.
 - `action-add-milvus` / `action_add_milvus`: add Milvus service wiring.
+- `action-add-tika` / `action_add_tika`: add Apache Tika text extraction
+  (`ctx.TIKA.extract(bytes)`) for PDF, Office, HTML and email documents.
 - `secret-unbind` / `secret_unbind`: remove an obsolete generated secret
   binding atomically without reading or deleting its value. Use it to repair a
   legacy invalid managed-variable binding; never edit `__main__.py` manually.
