@@ -72,6 +72,13 @@ Two separate version files, deliberately not conflated:
 
 Keep `--retry` on the download.
 
+## start.log
+
+A provisioning run (`./start.sh`, `-m`, `-v`) copies its whole output (stdout
+and stderr, `run.sh` included) to `./start.log` through `tee`, truncating it at
+the start. `-s`, `-k`, `-c` and `-h` leave the previous log alone. `tee` ignores
+INT/TERM so the cleanup after a Ctrl-C is still logged. Gitignored.
+
 ## Where the VM lives
 
 `start.sh` exports `LIMA_HOME=<checkout>/data/lima`, so the instance is
