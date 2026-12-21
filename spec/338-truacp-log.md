@@ -75,3 +75,11 @@ Known causes of a stop, seen in an end-to-end run with the real pi and a fake pr
 1. pi dies during a turn: `pi_exit_UNEXPECTED` + `pi_exit_during_turn`, then the chat waits forever.
 2. A second tab or a reload restarts the shared agent and ends the running prompt with "ACP connection closed": `agent_replaced_DURING_PROMPT`.
 3. The output token limit ends a turn as if it were complete: `run_end stopReason="length"`.
+
+## Fixed: "Agent is already processing" after the first prompt
+
+Found with the log. pi compacts the context after `agent_end` and refuses
+prompts until `agent_settled`. pi-acp waited for `agent_settled` only after it
+had seen one, so the first prompt after every start ended at `agent_end`, and a
+prompt sent during the compaction was refused. pi-acp now always waits for
+`agent_settled`. It therefore needs pi 0.80.4 or later (`pi.version` pins 0.82.0).
