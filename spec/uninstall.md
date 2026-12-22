@@ -20,10 +20,10 @@ to them in step 8.
    of the VM. ollama stays installed. On Windows `.\start.ps1 -k` unregisters the
    WSL distro; it is run with `TRUSTANT_ASSUME_YES=1`, which skips `-k`'s own
    "type the distribution name" question.
-4. **MCP server**: `./start.sh -c` / `.\start.ps1 -c` unregisters `trumcp` from
-   Claude Code, Claude Desktop and Codex.
-5. **`trumcp` binary**: `~/.local/bin/trumcp` is deleted (`-c` already does it;
-   this covers a `-c` that stopped early). On Windows `trumcp.exe` and its
+4. **MCP server**: `./start.sh -M` unregisters `trumcp` from Claude Code and
+   Claude Desktop; `.\start.ps1 -c` from those and Codex.
+5. **`trumcp` binary**: `~/.local/bin/trumcp` is deleted (`-M`/`-c` already does it;
+   this covers one that stopped early). On Windows `trumcp.exe` and its
    `.old*` copies; one still in use by an open agent is reported, not fatal.
 6. **Folder**: the script moves to the parent and deletes the checkout. A
    failure prints how to finish by hand and exits 1.

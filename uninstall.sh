@@ -19,7 +19,7 @@
 #   1. ask for confirmation (type "yes"; -y skips the question)
 #   2. ./start.sh -k   stop and delete the VM (macOS); on native Linux instead
 #      purge the truserverless package and delete ~/.ops and ~/.local/bin/ops
-#   3. ./start.sh -c   unregister the MCP server from the agents
+#   3. ./start.sh -M   unregister the MCP server from the agents
 #   4. delete ~/.local/bin/trumcp
 #   5. delete this folder — including workspace/ and workbench/, YOUR APPS
 # A failing step is reported and the script goes on: a half-installed setup
@@ -44,7 +44,7 @@ VM="the Trustant virtual machine"
 cat <<EOF
 This removes Trustant from this machine:
   - $VM
-  - the Trustant MCP server from Claude Code, Claude Desktop and Codex
+  - the Trustant MCP server from Claude Code and Claude Desktop
   - $HOME/.local/bin/trumcp
   - the folder $HERE
     INCLUDING workspace/ and workbench/: ALL YOUR APPS ARE DELETED
@@ -68,8 +68,8 @@ else
   rm -rf "$HOME/.ops" "$HOME/.local/bin/ops"
 fi
 
-echo "--- Removing the MCP server (./start.sh -c) ---"
-./start.sh -c || echo "WARNING: ./start.sh -c failed - going on"
+echo "--- Removing the MCP server (./start.sh -M) ---"
+./start.sh -M || echo "WARNING: ./start.sh -M failed - going on"
 rm -f "$HOME/.local/bin/trumcp"
 
 echo "--- Removing $HERE ---"
@@ -78,4 +78,4 @@ if ! rm -rf "$HERE"; then
   echo "ERROR: could not remove all of $HERE - remove it yourself: sudo rm -rf $HERE"
   exit 1
 fi
-echo "Trustant has been uninstalled. Restart Claude Code, Claude Desktop or Codex to drop the MCP server."
+echo "Trustant has been uninstalled. Restart Claude Code or Claude Desktop to drop the MCP server."

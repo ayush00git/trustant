@@ -21,3 +21,28 @@ registered in an agent, "the Trustant tools" is ambiguous and the agent may buil
 
 A cloud Trustant added as a **claude.ai connector** lives in the user's account, not in a local config file:
 `trumcp` cannot remove it.
+
+## Follow-up: start.sh options (-m, -M, -c)
+
+Asked on the same branch. `start.sh` only; `start.ps1` is unchanged (see below).
+
+- **No Codex.** `start.sh` registers the MCP server in **Claude Code and Claude Desktop** only: a plain start
+  (while it runs) and `-m` (kept). `trumcp -x` still exists, for whoever wants Codex by hand.
+- **`-M`** replaces the old `-c`: `trumcp -C -D` (Claude Code, Claude Desktop), then deletes
+  `~/.local/bin/trumcp`. A Codex entry is not touched.
+- **`-c<mem>[:<cpu>]`** (also `-c <mem>[:<cpu>]`) writes `size.vm` in the support dir
+  (`~/Library/Application Support/Trustant`, Linux `$XDG_CONFIG_HOME/trustant`): one line `<memory GiB>:<cpus>`,
+  positive integers, `<cpu>` defaults to 4. It exits without touching the VM. A bare `-c` prints the current
+  size. A bad value fails with the help.
+- **Start** reads `size.vm` when it **creates** the VM (Lima `memory`/`cpus`); a missing or invalid file is
+  (re)written as the default `8:4`. An existing VM keeps its size. Native Linux has no VM: `-c` saves the file
+  and warns that nothing uses it.
+- `uninstall.sh` calls `./start.sh -M`.
+- Docs: usage text, `README.md`, `AGENTS.md`, `spec/start.md`, `spec/22-mcpserver.md`, `spec/uninstall.md`.
+  Tests: `main/start_mcp_test.go`, `main/start_script_test.go`.
+
+Out of scope: `start.ps1` keeps `-c` = clean and Codex (PowerShell parameters are case-insensitive, so `-M`
+cannot be told from `-m` there, and the WSL size lives in the global `.wslconfig`).
+
+Done as planned. `-c <mem>[:<cpu>]` (separate argument) is accepted too; `uninstall.sh` texts no longer name
+Codex; `TestStartScriptSizeAndAgents` guards the script.

@@ -76,7 +76,7 @@ Keep `--retry` on the download.
 
 A provisioning run (`./start.sh`, `-m`, `-v`) copies its whole output (stdout
 and stderr, `run.sh` included) to `./start.log` through `tee`, truncating it at
-the start. `-s`, `-k`, `-c` and `-h` leave the previous log alone. `tee` ignores
+the start. `-s`, `-k`, `-M`, `-c` and `-h` leave the previous log alone. `tee` ignores
 INT/TERM so the cleanup after a Ctrl-C is still logged. Gitignored.
 
 ## Where the VM lives
@@ -484,17 +484,17 @@ default final step is `./run.sh`
 inside the VM (foreground, `limactl shell` in the mounted repo dir, as the
 mirrored user); `./start.sh -v` opens VS Code over Remote-SSH instead, and
 `./start.sh -m` finishes without either and keeps the MCP server registered
-(until `./start.sh -c`).
+(until `./start.sh -M`).
 
 Just before the final step (VM, existing-VM and native paths alike, also with
 `-m`; **never with `-v`**, which skips the MCP step entirely through `SKIP_MCP`
 and warns `no MCP server has been registered (-v): add it with ./start.sh -m`),
 `start.sh` runs `ensure_mcp`: it builds `trumcp` **in the VM**
 (`util/trumcp-build.sh`, so the host needs no Go), installs it as
-`~/.local/bin/trumcp`, for the agents found on the host (Claude Code, Claude
-Desktop, Codex). With `-m` it registers them at once and prints a report: each agent
+`~/.local/bin/trumcp`, for the agents found on the host (Claude Code and Claude
+Desktop; `start.sh` never registers Codex). With `-m` it registers them at once and prints a report: each agent
 registered (with the config file it wrote), failed or without a config, that they must
-be restarted, and that `./start.sh -c` removes it (issue #279). Claude Code is
+be restarted, and that `./start.sh -M` removes it (issue #279). Claude Code is
 found on PATH or in `~/.local/bin`. On a default start (issue #281) the
 registration follows the server instead: `trumcp --up` runs in the background
 next to `run.sh` (`mcp_up`), which is started with `TRUSTANT_FROM_START=1` and
@@ -593,11 +593,22 @@ Use `./start.sh -k` first only when you want a clean rebuild.
 ./start.sh -s stops the VM without deleting it, so a later `./start.sh` restarts
 it (no reinstall) — the Stopped path above.
 ./start.sh -k stops and deletes the VM.
-./start.sh -c removes every MCP installation: `~/.local/bin/trumcp --clean`
-(unregisters it from Claude Code, Claude Desktop and Codex), then deletes the
+./start.sh -M deregisters the MCP server: `~/.local/bin/trumcp -C -D`
+(Claude Code and Claude Desktop; a Codex entry is not touched), then deletes the
 binary. It touches no VM and runs before any check; a missing binary is a
-warning, nothing to clean. `.\start.ps1 -c` (`-Clean`) does the same on Windows
-with `%USERPROFILE%\.local\bin\trumcp.exe`; when a running agent holds the exe
+warning, nothing to remove.
+./start.sh -c<mem>[:<cpu>] (also `-c <mem>[:<cpu>]`) saves the size of the VM in
+`size.vm` in the support dir (next to `current.ip`): one line
+`<memory GiB>:<cpus>`, positive integers, `<cpu>` defaulting to 4 — `-c16:8`,
+`-c12` (= `12:4`). It exits without touching the VM; a bare `-c` prints the
+current size; a bad value fails with the help. A start reads the file when it
+**creates** the VM (Lima `memory`/`cpus`) and (re)writes a missing or invalid
+one as the default `8:4`; an existing VM keeps its size. On native Linux there
+is no VM: the file is saved with a warning that nothing uses it.
+`.\start.ps1` is unchanged: its `-c` (`-Clean`) still runs `trumcp --clean`
+(Codex included) and deletes `%USERPROFILE%\.local\bin\trumcp.exe` — PowerShell
+parameters are case-insensitive, so `-M` cannot be told from `-m`, and the WSL
+size is the global `.wslconfig`. There, `%USERPROFILE%\.local\bin\trumcp.exe`; when a running agent holds the exe
 it cannot be deleted, so it is renamed to `trumcp.exe.old` with a warning naming
 the agents (`is in use by claude.exe (pid N): renamed to trumcp.exe.old, deleted
 on the next start`), never reported as deleted; the next start or `-c` sweeps it.
@@ -989,7 +1000,7 @@ the middle of a run.
 - `-v` (`-VSCode`) — open VS Code on the mount instead of running `./run.sh`
   (see "The final step"). Given together with `-m`, `-v` wins (no MCP), with a warning.
 - `-m` (`-Mcp`) — finish after `start.sh`, running neither `./run.sh` nor
-  VS Code, with the MCP server registered until `-c`. The short forms match `start.sh`'s. The script has no
+  VS Code, with the MCP server registered until `-c`. The short forms match `start.sh`'s, except `-c` (here: clean the MCP installations; `start.sh`: `-M`, its `-c` being the VM size). The script has no
   `[CmdletBinding()]`, so there are no common parameters and `-v` cannot collide
   with `-Verbose`; `-m` binds by exact alias match.
 - `-NoStart` — provision only; print the `wsl … -- ./start.sh` command instead
