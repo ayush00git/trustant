@@ -613,8 +613,8 @@ it cannot be deleted, so it is renamed to `trumcp.exe.old` with a warning naming
 the agents (`is in use by claude.exe (pid N): renamed to trumcp.exe.old, deleted
 on the next start`), never reported as deleted; the next start or `-c` sweeps it.
 ./start.sh -h (`.\start.ps1 -h`, `-Help`) lists the options and exits; `start.sh` then prints the size of the VM
-(`size.vm`, written as the default when missing) and where the MCP server is registered (`trumcp -l`, or
-`not installed`). Any other
+(`size.vm`, written as the default when missing) and, only when the VM answers one ping of `current.ip` (1 second), where the MCP server is registered
+(`trumcp -l`, or `not installed`); otherwise one line says the VM is not reachable. Any other
 unknown `start.sh` option fails with the help.
 
 

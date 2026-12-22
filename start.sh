@@ -121,8 +121,8 @@ Usage: ./start.sh [-h | -m | -M | -v | -s | -k | -c<mem>[:<cpu>]]
           save the size of the VM, memory in GiB and number of CPUs (default 4),
           e.g. -c16:8, in size.vm in the configuration folder; the next start
           that CREATES the VM uses it (default $SIZE_DEFAULT). A bare -c prints it
-  -h      this help, then the size of the VM and where the MCP server is
-          registered
+  -h      this help, then the size of the VM and, when the VM answers a
+          ping, where the MCP server is registered
 
 The VM lives in ./data/lima, downloads are cached in ./dist.
 On Windows use .\\start.ps1 (.\\start.ps1 -h).
@@ -151,6 +151,13 @@ case "${1:-}" in
     read_vm_size
     echo
     echo "VM size: ${VM_MEMORY} GiB memory, ${VM_CPUS} CPUs ($SIZE_FILE)"
+    # The MCP list only when the VM answers: one ping of current.ip, 1s.
+    IP="$(tr -d '[:space:]' <"$SUPPORT_DIR/current.ip" 2>/dev/null || true)"
+    if $NATIVE_LINUX; then PING_WAIT=-W; else PING_WAIT=-t; fi
+    if [[ -z "$IP" ]] || ! ping -c 1 "$PING_WAIT" 1 "$IP" >/dev/null 2>&1; then
+      echo "MCP server: not shown, the VM is not reachable (${IP:-no current.ip})"
+      exit 0
+    fi
     echo "MCP server:"
     if [[ -x "$HOME/.local/bin/trumcp" ]]; then
       "$HOME/.local/bin/trumcp" -l 2>&1 | sed 's/^/  /' || true
