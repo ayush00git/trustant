@@ -63,11 +63,12 @@ cd trustant
 
 `./start.sh` provisions the `trudev` VM, installs the toolchain inside it, registers the MCP server (see [MCP server](#mcp-server)) and starts the dev loop, which prints the URL to open. Press **^C** to stop it.
 
-- `./start.sh -m` does everything except starting the dev loop, and registers the MCP server until `-c`
+- `./start.sh -m` does everything except starting the dev loop, and registers the MCP server in Claude Code and Claude Desktop until `-M`
 - `./start.sh -v` opens VS Code on the folder in the VM, without registering the MCP server
 - `./start.sh -s` stops the VM
 - `./start.sh -k` destroys the VM
-- `./start.sh -c` removes the MCP server from Claude Code, Claude Desktop and Codex (`./start.sh -m` registers it again until `-c`, a plain start only while it runs)
+- `./start.sh -M` removes the MCP server from Claude Code and Claude Desktop (`./start.sh -m` registers it again until `-M`, a plain start only while it runs)
+- `./start.sh -c<mem>[:<cpu>]` saves the size of the VM (GiB of memory and CPUs, e.g. `-c16:8`; default `8:4`), used when the VM is created or started (a running VM: `-s` first)
 - `./start.sh -h` lists all the options
 - `./util/ssh.sh ./run.sh` restarts just the dev loop in a running VM
 
@@ -102,8 +103,8 @@ cd trustant
 
 There is no VM: `./start.sh` prepares this host, runs `./setup.sh` to install the toolchain, registers the MCP server (see [MCP server](#mcp-server)) and starts the dev loop with `./run.sh`, which prints the URL to open. Press **^C** to stop it.
 
-- `./start.sh -m` prepares the host and registers the MCP server (until `-c`) without starting the dev loop
-- `./start.sh -c` removes the MCP server from Claude Code, Claude Desktop and Codex
+- `./start.sh -m` prepares the host and registers the MCP server (until `-M`) without starting the dev loop
+- `./start.sh -M` removes the MCP server from Claude Code and Claude Desktop
 - `./start.sh -h` lists all the options
 - `./run.sh` restarts just the dev loop
 
@@ -113,7 +114,7 @@ There is no VM: `./start.sh` prepares this host, runs `./setup.sh` to install th
 
 Every start builds the `trumcp` MCP server for Claude Code, Claude Desktop and Codex, if they are installed. Once the dev server is up, start checks that the MCP server works on a ready app (the last one used, or `mcpapp`), registers it in those agents, and removes it again when you stop with **^C**. With `-m` it is registered at once and kept; with `-v` it is not registered. `trumcp` is compiled inside the VM (WSL on Windows), so your machine does not need Go. It is installed as `~/.local/bin/trumcp` (`%USERPROFILE%\.local\bin\trumcp.exe` on Windows) and talks to the dev server on port 8910.
 
-Start prints which agents got it: **restart them** to see the `trustant-desktop` MCP server (your local Trustant; the cloud one is `trustant-cloud`), then ask to `list trustant apps`. `./start.sh -c` (`.\start.ps1 -c`) removes it from all of them and deletes `trumcp`; `-m` registers it again until `-c`, a plain start only while it runs.
+Start prints which agents got it: **restart them** to see the `trustant-desktop` MCP server (your local Trustant; the cloud one is `trustant-cloud`), then ask to `list trustant apps`. `./start.sh -M` (`.\start.ps1 -c`) removes it from all of them and deletes `trumcp`; `-m` registers it again until then, a plain start only while it runs.
 
 ## Update sources
 
@@ -242,11 +243,12 @@ Licenses are issued by `trulicense` in the **trustant-installer** repo; this rep
 
 ```bash
 ./install             # installer: checks requirements, clones into <target>/trustant, preloads downloads (spec/install.md)
-./start.sh            # macOS: provision the VM and run setup.sh + run.sh in it (-m, -v, -s, -k, -c, -h); Linux: prepare the host; both register the MCP server
+./start.sh            # macOS: provision the VM and run setup.sh + run.sh in it (-m, -M, -v, -s, -k, -c<mem>[:<cpu>], -h); Linux: prepare the host; both register the MCP server
 .\start.ps1           # Windows: create the WSL2 distro and run start.sh in it (-v, -n, -s, -k, -c, -h)
 ./setup.sh            # inside the VM: install/verify the toolchain
 ./run.sh              # dev loop, inside the VM or on the Linux host; air rebuilds on every .go change
-./start.sh -c         # unregister the MCP server that start.sh/start.ps1 registered, delete trumcp
+./start.sh -M         # unregister the MCP server that start.sh registered, delete trumcp (Windows: .\start.ps1 -c)
+./start.sh -c16:8     # VM size for the next VM created: 16 GiB, 8 CPUs (default 8:4)
 ./util/ssh.sh         # SSH into the VM (no args: help)
 ./util/build.sh       # no args: help; --build [--no-deploy], --buildx, --tag
 ./util/hotfix.sh      # layers a rebuilt binary on the deployed image (minutes, not ~20)

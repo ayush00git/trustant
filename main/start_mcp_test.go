@@ -28,7 +28,7 @@ func TestStartScriptsOwnMCPRegistrationLifetime(t *testing.T) {
 		"../start.sh": {
 			`"$MCP_BIN" --up "${MCP_FLAGS[@]}" --port 8910 &`,
 			`"$MCP_BIN" "${MCP_UNFLAGS[@]}"`,
-			`"$TRUMCP" --clean ||`,
+			`"$TRUMCP" -C -D ||`,
 			`trap 'restore_tty; mcp_down; exit 130' INT TERM`,
 			`env TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh`,
 			`TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh || rc=$?`,
@@ -55,6 +55,34 @@ func TestStartScriptsOwnMCPRegistrationLifetime(t *testing.T) {
 			if !strings.Contains(string(data), want) {
 				t.Errorf("%s: missing %q", file, want)
 			}
+		}
+	}
+}
+
+// start.sh registers in Claude Code and Claude Desktop only, deregisters with
+// -M, and -c<mem>[:<cpu>] saves the VM size read at creation (size.vm).
+func TestStartScriptSizeAndAgents(t *testing.T) {
+	data, err := os.ReadFile("../start.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(data)
+	for _, want := range []string{
+		`SIZE_FILE="$SUPPORT_DIR/size.vm"`,
+		`SIZE_DEFAULT="8:4"`,
+		"  -M)\n",
+		"  -c*)\n",
+		"cpus: ${VM_CPUS}\nmemory: \"${VM_MEMORY}GiB\"\n",
+		"read_vm_size   # size.vm",
+		`limactl edit --tty=false --memory "$VM_MEMORY" --cpus "$VM_CPUS" "$VM_NAME"`,
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("start.sh must contain %q", want)
+		}
+	}
+	for _, bad := range []string{"flags+=(-x)", "CODEX_HOME", "--clean"} {
+		if strings.Contains(s, bad) {
+			t.Errorf("start.sh must not contain %q", bad)
 		}
 	}
 }

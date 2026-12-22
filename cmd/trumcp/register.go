@@ -131,6 +131,15 @@ func stdioEntry(raw json.RawMessage) (string, []string) {
 	return e.Command, e.Args
 }
 
+// staleNames are the entries removed besides serverName: the legacy names
+// always, the cloud ones only when registering.
+func staleNames(clean bool) []string {
+	if clean {
+		return legacyNames
+	}
+	return append(append([]string{}, legacyNames...), cloudNames...)
+}
+
 func claudeCode(clean bool, exe string, args []string) error {
 	// On PATH or in ~/.local/bin (issue #279).
 	bin, err := claudeBin()
@@ -147,12 +156,13 @@ func claudeCode(clean bool, exe string, args []string) error {
 			return err
 		}
 	}
-	// Legacy entries are removed whatever they run (see legacyNames).
+	// Legacy entries are removed whatever they run (see legacyNames), and the
+	// cloud one too when registering (see cloudNames).
 	if servers, err := jsonServers(path); err == nil {
-		for _, name := range legacyNames {
+		for _, name := range staleNames(clean) {
 			if _, ok := servers[name]; ok {
 				if exec.Command(bin, "mcp", "remove", "--scope", "user", name).Run() == nil {
-					done("Claude Code: legacy %s removed", name)
+					done("Claude Code: %s removed", name)
 				}
 			}
 		}
@@ -202,10 +212,13 @@ func desktop(clean bool, exe string, args []string) error {
 		return fmt.Errorf("Claude Desktop: unexpected null in %s, left untouched", path)
 	}
 	legacy := false
-	for _, name := range legacyNames {
+	for _, name := range staleNames(clean) {
 		if _, ok := servers[name]; ok {
 			delete(servers, name)
 			legacy = true
+			if !clean {
+				done("Claude Desktop: %s removed", name)
+			}
 		}
 	}
 	if clean {
@@ -326,7 +339,7 @@ func codex(clean bool, exe string, args []string) error {
 	if err != nil {
 		return fmt.Errorf("Codex: %w", err)
 	}
-	text := codexStrip(string(old))
+	text := codexStrip(string(old), staleNames(clean)...)
 	if clean {
 		if text == string(old) {
 			return nil
@@ -336,6 +349,11 @@ func codex(clean bool, exe string, args []string) error {
 			text += "\n"
 		}
 		text += codexBlock(exe, args)
+		for _, name := range cloudNames {
+			if strings.Contains(string(old), "[mcp_servers."+name+"]") {
+				done("Codex: %s removed", name)
+			}
+		}
 	}
 	if err := backup(path, old); err != nil {
 		return fmt.Errorf("Codex: %w", err)
@@ -359,8 +377,8 @@ func codexBlock(exe string, args []string) string {
 }
 
 // codexStrip drops the managed block (whatever table it holds) and any other
-// [mcp_servers.<serverName>] table, legacy names included.
-func codexStrip(text string) string {
+// [mcp_servers.<name>] table of serverName and of the stale names.
+func codexStrip(text string, stale ...string) string {
 	lines := strings.Split(text, "\n")
 	hasEnd := func(from int) bool {
 		for _, l := range lines[from:] {
@@ -386,7 +404,7 @@ func codexStrip(text string) string {
 		}
 		if strings.HasPrefix(s, "[") {
 			table = false
-			for _, name := range append([]string{serverName}, legacyNames...) {
+			for _, name := range append([]string{serverName}, stale...) {
 				prefix := "[mcp_servers." + name
 				table = table || strings.HasPrefix(s, prefix+"]") || strings.HasPrefix(s, prefix+".")
 			}

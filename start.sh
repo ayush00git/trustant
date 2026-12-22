@@ -87,45 +87,119 @@ case "$(uname -s)" in
   *) fail "start.sh supports macOS (Lima VM) and Ubuntu Linux, not $(uname -s)" ;;
 esac
 
+# The macOS app's support dir is a fixed Apple location; on Linux there is no
+# such app, so the same files (current.ip, apihost, size.vm) live under XDG
+# config. configure.go's apihostFilePath() resolves the identical path per OS.
+if $NATIVE_LINUX; then
+  SUPPORT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/trustant"
+else
+  SUPPORT_DIR="$HOME/Library/Application Support/Trustant"
+fi
+# The size of the VM, one line "<memory GiB>:<cpus>", written by -c and read
+# when the VM is created.
+SIZE_FILE="$SUPPORT_DIR/size.vm"
+SIZE_DEFAULT="8:4"
+
 usage() {
   cat <<USAGE
-Usage: ./start.sh [-h | -m | -v | -s | -k | -c]
+Usage: ./start.sh [-h | -m | -M | -v | -s | -k | -c<mem>[:<cpu>]]
 
   (none)  provision (or start) the dev environment, run ./run.sh, then check the
-          MCP server and register it in the agents found; Ctrl-C stops the dev
-          server and removes the MCP server from the agents
-  -m      provision and register the MCP server (kept until -c), but finish
-          without ./run.sh and without VS Code
+          MCP server and register it in Claude Code and Claude Desktop; Ctrl-C
+          stops the dev server and removes the MCP server from them
+  -m      provision and register the MCP server in Claude Code and Claude
+          Desktop (kept until -M), but finish without ./run.sh and without
+          VS Code
+  -M      deregister the MCP server from Claude Code and Claude Desktop
+          (trumcp -C -D) and delete ~/.local/bin/trumcp
   -v      provision and open VS Code on the VM over Remote-SSH instead of
           ./run.sh, without registering the MCP server (macOS; on Linux it only
           provisions)
   -s      stop the VM, keeping it; ./start.sh restarts it (macOS only)
   -k      stop and DELETE the VM (macOS only)
-  -c      remove every MCP installation: unregister trumcp from Claude Code,
-          Claude Desktop and Codex (trumcp --clean), and delete
-          ~/.local/bin/trumcp. trumcp -l shows where it is registered
-  -h      this help
+  -c<mem>[:<cpu>]
+          save the size of the VM, memory in GiB and number of CPUs (default 4),
+          e.g. -c16:8, in size.vm in the configuration folder; the next start
+          that creates or starts the VM uses it (default $SIZE_DEFAULT; a running VM:
+          -s first). A bare -c prints it
+  -h      this help, then the size of the VM and, when the VM answers a
+          ping, where the MCP server is registered
 
 The VM lives in ./data/lima, downloads are cached in ./dist.
 On Windows use .\\start.ps1 (.\\start.ps1 -h).
 USAGE
 }
 
+# Sets VM_MEMORY (GiB) and VM_CPUS from size.vm; a missing or invalid file is
+# (re)written as the default.
+read_vm_size() {
+  local size=""
+  if [[ -f "$SIZE_FILE" ]]; then size="$(tr -d '[:space:]' <"$SIZE_FILE")"; fi
+  if [[ ! "$size" =~ ^[1-9][0-9]*:[1-9][0-9]*$ ]]; then
+    [[ -z "$size" ]] || warn "$SIZE_FILE: invalid size '$size', reset to $SIZE_DEFAULT"
+    size="$SIZE_DEFAULT"
+    mkdir -p "$SUPPORT_DIR"
+    printf '%s\n' "$size" >"$SIZE_FILE"
+  fi
+  VM_MEMORY="${size%%:*}"
+  VM_CPUS="${size##*:}"
+}
+
 case "${1:-}" in
   ''|-m|-v|-s|-k) ;;
-  -h|--help) usage; exit 0 ;;
-  # Clean the MCP installations: touches no VM, so it runs before any check.
-  -c)
-    TRUMCP="$HOME/.local/bin/trumcp"
-    if [[ ! -x "$TRUMCP" ]]; then
-      warn "$TRUMCP not found: no MCP installation to clean"
+  -h|--help)
+    usage
+    read_vm_size
+    echo
+    echo "VM size: ${VM_MEMORY} GiB memory, ${VM_CPUS} CPUs ($SIZE_FILE)"
+    # The MCP list only when the VM answers: one ping of current.ip, 1s.
+    IP=""
+    if [[ -f "$SUPPORT_DIR/current.ip" ]]; then IP="$(tr -d '[:space:]' <"$SUPPORT_DIR/current.ip")"; fi
+    if $NATIVE_LINUX; then PING_WAIT=-W; else PING_WAIT=-t; fi
+    if [[ -z "$IP" ]] || ! ping -c 1 "$PING_WAIT" 1 "$IP" >/dev/null 2>&1; then
+      echo "MCP server: not shown, the VM is not reachable (${IP:-no current.ip})"
       exit 0
     fi
-    # --clean, not -C -D -X: the installed trumcp may predate #320.
-    "$TRUMCP" --clean || warn "trumcp --clean reported errors"
+    echo "MCP server:"
+    if [[ -x "$HOME/.local/bin/trumcp" ]]; then
+      "$HOME/.local/bin/trumcp" -l 2>&1 | sed 's/^/  /' || true
+    else
+      echo "  not installed (./start.sh -m registers it)"
+    fi
+    exit 0 ;;
+  # Deregister the MCP server: touches no VM, so it runs before any check.
+  -M)
+    TRUMCP="$HOME/.local/bin/trumcp"
+    if [[ ! -x "$TRUMCP" ]]; then
+      warn "$TRUMCP not found: no MCP installation to remove"
+      exit 0
+    fi
+    "$TRUMCP" -C -D || warn "trumcp -C -D reported errors"
     rm -f "$TRUMCP"
-    ok "MCP server removed from Claude Code, Claude Desktop and Codex, and $TRUMCP deleted"
-    echo "  restart the agents to drop it; ./start.sh -m registers it again (./start.sh: while it runs)"
+    ok "MCP server removed from Claude Code and Claude Desktop, and $TRUMCP deleted"
+    echo "  restart them to drop it; ./start.sh -m registers it again (./start.sh: while it runs)"
+    exit 0 ;;
+  # Save the VM size: touches no VM either. -c16:8 and -c 16:8 are the same.
+  -c*)
+    SIZE="${1#-c}"
+    if [[ -z "$SIZE" && $# -gt 1 ]]; then SIZE="$2"; fi
+    if [[ -z "$SIZE" ]]; then
+      read_vm_size
+      echo "VM size: ${VM_MEMORY} GiB memory, ${VM_CPUS} CPUs ($SIZE_FILE)"
+      exit 0
+    fi
+    if [[ ! "$SIZE" =~ ^[1-9][0-9]*(:[1-9][0-9]*)?$ ]]; then
+      usage >&2; fail "invalid size '$SIZE': use -c<memory GiB>[:<cpus>], e.g. -c16:8"
+    fi
+    [[ "$SIZE" == *:* ]] || SIZE="$SIZE:${SIZE_DEFAULT##*:}"
+    mkdir -p "$SUPPORT_DIR"
+    printf '%s\n' "$SIZE" >"$SIZE_FILE"
+    ok "VM size saved: ${SIZE%%:*} GiB memory, ${SIZE##*:} CPUs ($SIZE_FILE)"
+    if $NATIVE_LINUX; then
+      warn "this host runs Trustant natively, without a VM: the size is not used"
+    else
+      echo "  to have your VM pick up the change, stop and restart it: ./start.sh -s, then ./start.sh"
+    fi
     exit 0 ;;
   *) usage >&2; fail "unknown option: $1" ;;
 esac
@@ -136,14 +210,6 @@ esac
 case "${1:-}" in ''|-m|-v) exec > >(trap '' INT TERM; tee start.log) 2>&1 ;; esac
 
 VM_NAME="trudev"
-# The macOS app's support dir is a fixed Apple location; on Linux there is no
-# such app, so the same two files (current.ip, apihost) live under XDG config.
-# configure.go's apihostFilePath() resolves the identical path per OS.
-if $NATIVE_LINUX; then
-  SUPPORT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/trustant"
-else
-  SUPPORT_DIR="$HOME/Library/Application Support/Trustant"
-fi
 # The VM lives in this checkout, under data/lima, not in ~/.lima: LIMA_HOME
 # moves Lima's whole home (instances and _config), and every limactl call below
 # inherits it. A VM left in ~/.lima by an older start.sh is ignored, not moved.
@@ -1849,8 +1915,8 @@ open_vscode() {
   ok "VS Code opening — first connect installs the remote server, give it a moment"
 }
 
-# Build trumcp and register it in every agent found on this host (Claude Code,
-# Claude Desktop, Codex), pointing at the dev server (:8910). trumcp runs on the
+# Build trumcp and register it in the agents found on this host (Claude Code,
+# Claude Desktop; never Codex), pointing at the dev server (:8910). trumcp runs on the
 # host, next to the agents, but is always COMPILED in the VM (util/trumcp-build.sh)
 # so the host needs no Go; native Linux has no VM and builds here. Idempotent, so
 # it runs on every start. Never fatal: a failure is a warning. start.ps1 sets
@@ -1860,7 +1926,7 @@ open_vscode() {
 # When run.sh follows (RUN_APP=1, issue #281) this only builds and installs:
 # the registration waits for the server (mcp_up, next to run.sh) and is removed
 # when run.sh ends (mcp_down). With -m nothing owns that lifetime, so the
-# registration is done here and stays until ./start.sh -c. With -v there is no
+# registration is done here and stays until ./start.sh -M. With -v there is no
 # MCP step at all: nothing is built or registered.
 MCP_BIN=""
 MCP_FLAGS=()
@@ -1888,13 +1954,10 @@ ensure_mcp() {
   if [[ -f "$desktop_dir/claude_desktop_config.json" ]]; then
     flags+=(-d); unflags+=(-D); names+=("Claude Desktop")
   else missing+=("Claude Desktop"); fi
-  if [[ -f "${CODEX_HOME:-$HOME/.codex}/config.toml" ]]; then
-    flags+=(-x); unflags+=(-X); names+=("Codex")
-  else missing+=("Codex"); fi
   if [[ ${#flags[@]} -eq 0 ]]; then
     echo
     echo -e "${GREEN}=== MCP server \"trustant-desktop\" ===${NC}"
-    warn "no agent config found (Claude Code, Claude Desktop, Codex): MCP server not registered"
+    warn "no agent config found (Claude Code, Claude Desktop): MCP server not registered"
     return 0
   fi
 
@@ -1946,7 +2009,7 @@ ensure_mcp() {
     local sep=" / "
     echo "  restart ${list//, /$sep} to see it, then start by asking to list the MCP apps"
   fi
-  echo "  to remove it from every agent: ./start.sh -c"
+  echo "  to remove it: ./start.sh -M"
   echo
 }
 
@@ -2088,6 +2151,20 @@ kill_stale_vms
 # first if you actually want a clean rebuild.
 if limactl list --quiet 2>/dev/null | grep -qx "$VM_NAME"; then
   STATUS="$(limactl list --format '{{.Status}}' "$VM_NAME" 2>/dev/null)"
+  # size.vm also sizes an existing VM: a stopped one is edited before it
+  # starts; a running one is left alone (-s, then a start, applies it).
+  read_vm_size
+  VM_SIZE_NOW="$(limactl list --format '{{.Memory}}:{{.CPUs}}' "$VM_NAME" 2>/dev/null || true)"
+  VM_SIZE_WANT="$((VM_MEMORY * 1024 * 1024 * 1024)):$VM_CPUS"
+  if [[ -n "$VM_SIZE_NOW" && "$VM_SIZE_NOW" != "$VM_SIZE_WANT" ]]; then
+    if [[ "$STATUS" == "Running" ]]; then
+      warn "size.vm asks for ${VM_MEMORY} GiB and ${VM_CPUS} CPUs, the running VM has another size: ./start.sh -s, then ./start.sh applies it"
+    elif limactl edit --tty=false --memory "$VM_MEMORY" --cpus "$VM_CPUS" "$VM_NAME"; then
+      ok "VM '$VM_NAME' resized: ${VM_MEMORY} GiB memory, ${VM_CPUS} CPUs"
+    else
+      warn "could not resize VM '$VM_NAME': it starts with its previous size"
+    fi
+  fi
   if [[ "$STATUS" != "Running" ]]; then
     echo "--- VM '$VM_NAME' exists ($STATUS) — starting it ---"
     start_vm stop "$VM_NAME" || fail "failed to start existing VM '$VM_NAME'"
@@ -2114,6 +2191,8 @@ ensure_deb   # sets DEB_FILE
 # on the DEFAULT-route interface. We therefore force the vzNAT interface to hold the
 # default route (see the routefix provision below) so the DROP lands there and
 # lima0:80 stays reachable — that lima0 address is what we publish as the apihost.
+read_vm_size   # size.vm (./start.sh -c<mem>[:<cpu>]), default 8:4
+echo "--- VM size: ${VM_MEMORY} GiB memory, ${VM_CPUS} CPUs ---"
 LIMA_CONFIG="$(mktemp -t trustant-lima-XXXX).yaml"
 trap 'rm -f "$LIMA_CONFIG"' EXIT
 
@@ -2127,8 +2206,8 @@ images:
     arch: "aarch64"
   - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64.img"
     arch: "x86_64"
-cpus: 4
-memory: "8GiB"
+cpus: ${VM_CPUS}
+memory: "${VM_MEMORY}GiB"
 # Trustant keeps the full k3s service stack and imports multi-layer development
 # images locally; 60 GiB restores headroom over the DiskPressure-prone 40 GiB
 # default without imposing the larger 100 GiB allocation on every new VM.

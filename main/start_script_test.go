@@ -326,7 +326,7 @@ func TestStartScriptsOpenBrowser(t *testing.T) {
 }
 
 // uninstall.sh / uninstall.ps1 (issue #300): confirmation first, then the VM
-// (start -k), the MCP server (start -c), the trumcp binary, and the folder last
+// (start -k), the MCP server (start.sh -M, start.ps1 -c), the trumcp binary, and the folder last
 // - and only when it is a Trustant checkout.
 func TestUninstallScripts(t *testing.T) {
 	for file, order := range map[string][]string{
@@ -334,7 +334,7 @@ func TestUninstallScripts(t *testing.T) {
 			`! -f "$HERE/start.sh" || ! -d "$HERE/main"`,
 			`read -r answer </dev/tty`,
 			`./start.sh -k ||`,
-			`./start.sh -c ||`,
+			`./start.sh -M ||`,
 			`rm -f "$HOME/.local/bin/trumcp"`,
 			`rm -rf "$HERE"`,
 		},
