@@ -111,8 +111,7 @@ Usage: ./start.sh [-h | -m | -M | -v | -s | -k | -c<mem>[:<cpu>]]
           Desktop (kept until -M), but finish without ./run.sh and without
           VS Code
   -M      deregister the MCP server from Claude Code and Claude Desktop
-          (trumcp -C -D) and delete ~/.local/bin/trumcp. trumcp -l shows where
-          it is registered
+          (trumcp -C -D) and delete ~/.local/bin/trumcp
   -v      provision and open VS Code on the VM over Remote-SSH instead of
           ./run.sh, without registering the MCP server (macOS; on Linux it only
           provisions)
@@ -122,7 +121,8 @@ Usage: ./start.sh [-h | -m | -M | -v | -s | -k | -c<mem>[:<cpu>]]
           save the size of the VM, memory in GiB and number of CPUs (default 4),
           e.g. -c16:8, in size.vm in the configuration folder; the next start
           that CREATES the VM uses it (default $SIZE_DEFAULT). A bare -c prints it
-  -h      this help
+  -h      this help, then the size of the VM and where the MCP server is
+          registered
 
 The VM lives in ./data/lima, downloads are cached in ./dist.
 On Windows use .\\start.ps1 (.\\start.ps1 -h).
@@ -146,7 +146,18 @@ read_vm_size() {
 
 case "${1:-}" in
   ''|-m|-v|-s|-k) ;;
-  -h|--help) usage; exit 0 ;;
+  -h|--help)
+    usage
+    read_vm_size
+    echo
+    echo "VM size: ${VM_MEMORY} GiB memory, ${VM_CPUS} CPUs ($SIZE_FILE)"
+    echo "MCP server:"
+    if [[ -x "$HOME/.local/bin/trumcp" ]]; then
+      "$HOME/.local/bin/trumcp" -l 2>&1 | sed 's/^/  /' || true
+    else
+      echo "  not installed (./start.sh -m registers it)"
+    fi
+    exit 0 ;;
   # Deregister the MCP server: touches no VM, so it runs before any check.
   -M)
     TRUMCP="$HOME/.local/bin/trumcp"

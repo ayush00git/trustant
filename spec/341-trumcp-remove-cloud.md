@@ -44,5 +44,7 @@ Asked on the same branch. `start.sh` only; `start.ps1` is unchanged (see below).
 Out of scope: `start.ps1` keeps `-c` = clean and Codex (PowerShell parameters are case-insensitive, so `-M`
 cannot be told from `-m` there, and the WSL size lives in the global `.wslconfig`).
 
+`./start.sh -h` also prints the VM size and the `trumcp -l` list (asked later).
+
 Done as planned. `-c <mem>[:<cpu>]` (separate argument) is accepted too; `uninstall.sh` texts no longer name
 Codex; `TestStartScriptSizeAndAgents` guards the script.
