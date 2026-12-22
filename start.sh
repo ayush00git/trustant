@@ -198,7 +198,7 @@ case "${1:-}" in
     if $NATIVE_LINUX; then
       warn "this host runs Trustant natively, without a VM: the size is not used"
     else
-      echo "  used when ./start.sh creates or starts the VM; a running VM: ./start.sh -s first"
+      echo "  to have your VM pick up the change, stop and restart it: ./start.sh -s, then ./start.sh"
     fi
     exit 0 ;;
   *) usage >&2; fail "unknown option: $1" ;;
