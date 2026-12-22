@@ -152,7 +152,8 @@ case "${1:-}" in
     echo
     echo "VM size: ${VM_MEMORY} GiB memory, ${VM_CPUS} CPUs ($SIZE_FILE)"
     # The MCP list only when the VM answers: one ping of current.ip, 1s.
-    IP="$(tr -d '[:space:]' <"$SUPPORT_DIR/current.ip" 2>/dev/null || true)"
+    IP=""
+    if [[ -f "$SUPPORT_DIR/current.ip" ]]; then IP="$(tr -d '[:space:]' <"$SUPPORT_DIR/current.ip")"; fi
     if $NATIVE_LINUX; then PING_WAIT=-W; else PING_WAIT=-t; fi
     if [[ -z "$IP" ]] || ! ping -c 1 "$PING_WAIT" 1 "$IP" >/dev/null 2>&1; then
       echo "MCP server: not shown, the VM is not reachable (${IP:-no current.ip})"
