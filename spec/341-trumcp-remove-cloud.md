@@ -35,7 +35,8 @@ Asked on the same branch. `start.sh` only; `start.ps1` is unchanged (see below).
   positive integers, `<cpu>` defaults to 4. It exits without touching the VM. A bare `-c` prints the current
   size. A bad value fails with the help.
 - **Start** reads `size.vm` when it **creates** the VM (Lima `memory`/`cpus`); a missing or invalid file is
-  (re)written as the default `8:4`. An existing VM keeps its size. Native Linux has no VM: `-c` saves the file
+  (re)written as the default `8:4`. An existing stopped VM with another size is
+  resized before it starts (`limactl edit`); a running one gets a warning (`-s`, then start) — asked later. Native Linux has no VM: `-c` saves the file
   and warns that nothing uses it.
 - `uninstall.sh` calls `./start.sh -M`.
 - Docs: usage text, `README.md`, `AGENTS.md`, `spec/start.md`, `spec/22-mcpserver.md`, `spec/uninstall.md`.

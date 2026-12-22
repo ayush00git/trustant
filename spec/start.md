@@ -603,7 +603,10 @@ warning, nothing to remove.
 `-c12` (= `12:4`). It exits without touching the VM; a bare `-c` prints the
 current size; a bad value fails with the help. A start reads the file when it
 **creates** the VM (Lima `memory`/`cpus`) and (re)writes a missing or invalid
-one as the default `8:4`; an existing VM keeps its size. On native Linux there
+one as the default `8:4`. An existing **stopped** VM with another size is
+resized before it starts (`limactl edit --memory --cpus`; a failure is a
+warning and it starts as it was); a **running** one is left alone, with a
+warning to `./start.sh -s` and start again. On native Linux there
 is no VM: the file is saved with a warning that nothing uses it.
 `.\start.ps1` is unchanged: its `-c` (`-Clean`) still runs `trumcp --clean`
 (Codex included) and deletes `%USERPROFILE%\.local\bin\trumcp.exe` — PowerShell

@@ -74,6 +74,7 @@ func TestStartScriptSizeAndAgents(t *testing.T) {
 		"  -c*)\n",
 		"cpus: ${VM_CPUS}\nmemory: \"${VM_MEMORY}GiB\"\n",
 		"read_vm_size   # size.vm",
+		`limactl edit --tty=false --memory "$VM_MEMORY" --cpus "$VM_CPUS" "$VM_NAME"`,
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("start.sh must contain %q", want)

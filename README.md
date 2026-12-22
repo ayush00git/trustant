@@ -68,7 +68,7 @@ cd trustant
 - `./start.sh -s` stops the VM
 - `./start.sh -k` destroys the VM
 - `./start.sh -M` removes the MCP server from Claude Code and Claude Desktop (`./start.sh -m` registers it again until `-M`, a plain start only while it runs)
-- `./start.sh -c<mem>[:<cpu>]` saves the size of the VM (GiB of memory and CPUs, e.g. `-c16:8`; default `8:4`), used when the VM is created
+- `./start.sh -c<mem>[:<cpu>]` saves the size of the VM (GiB of memory and CPUs, e.g. `-c16:8`; default `8:4`), used when the VM is created or started (a running VM: `-s` first)
 - `./start.sh -h` lists all the options
 - `./util/ssh.sh ./run.sh` restarts just the dev loop in a running VM
 

@@ -120,7 +120,8 @@ Usage: ./start.sh [-h | -m | -M | -v | -s | -k | -c<mem>[:<cpu>]]
   -c<mem>[:<cpu>]
           save the size of the VM, memory in GiB and number of CPUs (default 4),
           e.g. -c16:8, in size.vm in the configuration folder; the next start
-          that CREATES the VM uses it (default $SIZE_DEFAULT). A bare -c prints it
+          that creates or starts the VM uses it (default $SIZE_DEFAULT; a running VM:
+          -s first). A bare -c prints it
   -h      this help, then the size of the VM and, when the VM answers a
           ping, where the MCP server is registered
 
@@ -197,7 +198,7 @@ case "${1:-}" in
     if $NATIVE_LINUX; then
       warn "this host runs Trustant natively, without a VM: the size is not used"
     else
-      echo "  used when ./start.sh creates the VM; an existing VM keeps its size"
+      echo "  used when ./start.sh creates or starts the VM; a running VM: ./start.sh -s first"
     fi
     exit 0 ;;
   *) usage >&2; fail "unknown option: $1" ;;
@@ -2150,6 +2151,20 @@ kill_stale_vms
 # first if you actually want a clean rebuild.
 if limactl list --quiet 2>/dev/null | grep -qx "$VM_NAME"; then
   STATUS="$(limactl list --format '{{.Status}}' "$VM_NAME" 2>/dev/null)"
+  # size.vm also sizes an existing VM: a stopped one is edited before it
+  # starts; a running one is left alone (-s, then a start, applies it).
+  read_vm_size
+  VM_SIZE_NOW="$(limactl list --format '{{.Memory}}:{{.CPUs}}' "$VM_NAME" 2>/dev/null || true)"
+  VM_SIZE_WANT="$((VM_MEMORY * 1024 * 1024 * 1024)):$VM_CPUS"
+  if [[ -n "$VM_SIZE_NOW" && "$VM_SIZE_NOW" != "$VM_SIZE_WANT" ]]; then
+    if [[ "$STATUS" == "Running" ]]; then
+      warn "size.vm asks for ${VM_MEMORY} GiB and ${VM_CPUS} CPUs, the running VM has another size: ./start.sh -s, then ./start.sh applies it"
+    elif limactl edit --tty=false --memory "$VM_MEMORY" --cpus "$VM_CPUS" "$VM_NAME"; then
+      ok "VM '$VM_NAME' resized: ${VM_MEMORY} GiB memory, ${VM_CPUS} CPUs"
+    else
+      warn "could not resize VM '$VM_NAME': it starts with its previous size"
+    fi
+  fi
   if [[ "$STATUS" != "Running" ]]; then
     echo "--- VM '$VM_NAME' exists ($STATUS) — starting it ---"
     start_vm stop "$VM_NAME" || fail "failed to start existing VM '$VM_NAME'"
