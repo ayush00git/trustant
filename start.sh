@@ -2013,18 +2013,58 @@ ensure_mcp() {
   echo
 }
 
+# Stops a run.sh left in the VM, with its air and kubefwd (issue #352). WHY:
+# the output of this script goes through tee, so `limactl shell` has no terminal
+# and Control-C here ends the connection without signalling run.sh in the VM.
+# It stays alive, the next ./start.sh starts a second one, and two `air` then
+# rebuild and run the same main/tmp/main ("Text file busy") and kill each
+# other's server. Called before run.sh starts and after it returns. TERM first,
+# so run.sh's own cleanup stops air and kubefwd and restores /etc/hosts; kubefwd
+# gets INT for the same reason. Only the mirrored user's processes, and only a
+# run.sh of this checkout. Never fatal.
+stop_vm_run() {
+  limactl shell --workdir "$MOUNT_DIR" "$VM_NAME" bash -s -- "$MOUNT_DIR" <<'STOP_VM_RUN' || true
+dir="$1"
+me="$(id -u)"
+pids=""
+for pid in $(pgrep -u "$me" -f 'bash [.]/run[.]sh$' || true); do
+  [ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" = "$dir" ] && pids="$pids $pid"
+done
+if [ -n "$pids" ]; then
+  echo "Stopping a previous run.sh in the VM:$pids"
+  kill -TERM $pids 2>/dev/null || true
+  for _ in $(seq 1 20); do
+    alive=""
+    for pid in $pids; do kill -0 "$pid" 2>/dev/null && alive=1; done
+    [ -z "$alive" ] && break
+    sleep 0.5
+  done
+  kill -KILL $pids 2>/dev/null || true
+fi
+pkill -TERM -u "$me" -x air 2>/dev/null || true
+sudo -n pkill -INT -x kubefwd 2>/dev/null || true
+exit 0
+STOP_VM_RUN
+}
+
 # Runs ./run.sh inside the VM, in the mounted repo dir, as the mirrored user.
 # This is the default finish and it stays in the foreground: run.sh owns kubefwd
-# and `air`, so Ctrl-C here is how you stop the dev server.
+# and `air`, so Ctrl-C here is how you stop the dev server. stop_vm_run makes
+# that true also when the signal does not reach the VM.
 run_in_vm() {
   restore_tty
+  stop_vm_run
   echo "--- Running ./run.sh in the VM as $HOST_USER ---"
   echo "Press Control-C to stop. Use ./start.sh to start again."
   local rc=0
   mcp_up
   browser_up
+  # Control-C: the trap runs when limactl returns and exits at once, so the
+  # leftover in the VM is stopped there too.
+  trap 'restore_tty; stop_vm_run; browser_down; mcp_down; exit 130' INT TERM
   limactl shell --workdir "$MOUNT_DIR" "$VM_NAME" \
     env TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh || rc=$?
+  stop_vm_run
   restore_tty
   browser_down
   mcp_down

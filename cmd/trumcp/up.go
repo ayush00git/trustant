@@ -81,6 +81,11 @@ func up(ctx context.Context, o options, v *vm, out io.Writer, reg func(options) 
 	say := func(format string, a ...any) { fmt.Fprintf(out, format+"\r\n", a...) }
 	closing := func() {
 		say("Interrupt with ^C")
+		// Control-C stops the server, not the VM (issue #352). Native Linux
+		// has no VM.
+		if runtime.GOOS != "linux" {
+			say("NOTE: you need also to stop the VM with %s -s to free resources.", restartCommand())
+		}
 		say("Restart with %s", restartCommand())
 		say("")
 	}
