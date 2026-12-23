@@ -1139,6 +1139,6 @@ behavior while restyling.
 ## MCP Server card
 
 The Configure page shows an "MCP Server" card filled from `GET /api/v1/token`:
-the MCP URL, the token fingerprint, and the `trumcp -c -d -x` / `trumcp -C -D -X` / `trumcp -l`
+the MCP URL, the token fingerprint, and the `trumcp -c -d` / `trumcp -C -D` / `trumcp -l`
 commands. It never shows the token and has no regenerate button: the token is
 owned by `trumcp`. See [22-mcpserver.md](22-mcpserver.md).

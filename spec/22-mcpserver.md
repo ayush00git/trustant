@@ -14,7 +14,7 @@ Issues #266, #268 and #283. Code: `main/mcpapps.go` (current app, app list view)
     - With local login off it is open, like the other UI APIs.
     - With local login on it needs a UI session plus CSRF, or `Bearer <current token>`.
 - `/mcp`, `/api/v1/token` and `/api/v1/init` are public in the session middleware (`publicAuthPath`): each one carries its own auth.
-- **Configure page**: an "MCP Server" card shows the URL, the token fingerprint and the `trumcp -c -d -x` / `trumcp -C -D -X` / `trumcp -l` commands.
+- **Configure page**: an "MCP Server" card shows the URL, the token fingerprint and the `trumcp -c -d` / `trumcp -C -D` / `trumcp -l` commands (Claude Code and Claude Desktop only: Codex is not offered there, issue #347).
 
 ## 2. `trumcp`: the stdio bridge (`cmd/trumcp/`, its own Go module)
 

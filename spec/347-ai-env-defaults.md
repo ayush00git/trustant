@@ -49,6 +49,11 @@ time, as with every other provider.
   Windows and Linux) → **Enable MCP** → check Claude and Claude Code; restart
   the agent; ask "list the Trustant apps" to see the available apps.
 
+**Configure page** (`main/web/configure.html`)
+
+- The MCP Server card names Claude Code and Claude Desktop only and shows
+  `trumcp -c -d`, `trumcp -C -D`, `trumcp -l`. `trumcp` itself keeps `-x`/`-X`.
+
 **Existing installations**
 
 - A workspace that #336 configured from `.env` keeps that provider: it is in the
