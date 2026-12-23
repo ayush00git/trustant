@@ -119,6 +119,17 @@ func loadEnv() error {
 	if WorkbenchDir == "" {
 		return fmt.Errorf("WORKBENCH_DIR is not set")
 	}
+	// Absolute from here on, for subprocesses too: a relative value
+	// (data/workspace, relative to main/) broke gh's git config, and the React
+	// MCP server ignores a workbench whose path is not absolute.
+	if WorkspaceDir, err = filepath.Abs(WorkspaceDir); err != nil {
+		return fmt.Errorf("WORKSPACE_DIR: %w", err)
+	}
+	if WorkbenchDir, err = filepath.Abs(WorkbenchDir); err != nil {
+		return fmt.Errorf("WORKBENCH_DIR: %w", err)
+	}
+	os.Setenv("WORKSPACE_DIR", WorkspaceDir)
+	os.Setenv("WORKBENCH_DIR", WorkbenchDir)
 	if OllamaEndpoint == "" {
 		return fmt.Errorf("OLLAMA_ENDPOINT is not set")
 	}

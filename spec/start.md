@@ -84,7 +84,9 @@ INT/TERM so the cleanup after a Ctrl-C is still logged. Gitignored.
 `start.sh` exports `LIMA_HOME=<checkout>/data/lima`, so the instance is
 `data/lima/trudev/` in the checkout rather than `~/.lima/trudev/`, and the Lima
 identity is `data/lima/_config/user`. Every `limactl` call inherits it. `data/`
-is git-ignored and in `.air.toml`'s `exclude_dir`. It sits inside the
+is git-ignored and in `.air.toml`'s `exclude_dir`. `main/data/`, where
+`.env.dist` puts the workspace and the workbench, is in `exclude_dir` too: a
+launch writing there must not make Air rebuild and restart the server. It sits inside the
 virtiofs-mounted checkout, so the guest can see its own disk files — harmless.
 
 - macOS caps a unix socket path at 103 bytes and Lima keeps its sockets in the
@@ -501,7 +503,21 @@ next to `run.sh` (`mcp_up`), which is started with `TRUSTANT_FROM_START=1` and
 prints no closing banner of its own; `--up` waits for the server, then checks
 the MCP server and the current app (its init completed), registers the agents
 and only then prints the closing block: the URL to open, the MCP server,
-`Interrupt with ^C` / `Restart with ./start.sh` (issue #331).
+`Interrupt with ^C` / `NOTE: you need also to stop the VM with ./start.sh -s to
+free resources.` / `Restart with ./start.sh` (issue #331; the NOTE, issue #352,
+only where there is a VM: macOS and Windows, there with `.\start.ps1`).
+**Leftover `run.sh` (issue #352).** The output of `start.sh` goes through `tee`,
+so `limactl shell` has no terminal and Control-C on the host ends the connection
+without signalling `run.sh`, which stays alive in the VM with `air` and
+`kubefwd`. A second `run.sh` then means two `air` rebuilding and running the
+same `main/tmp/main` ("Text file busy", and a server killed during a launch:
+"network error"). So `run_in_vm` calls `stop_vm_run` before starting `run.sh`,
+when it returns and in its Control-C trap: in the VM, for the mirrored user,
+`TERM` to every `bash ./run.sh` whose working directory is the mounted checkout
+(its own cleanup stops `air` and `kubefwd`), `KILL` after 10 s, then `TERM` to a
+remaining `air` and `sudo -n pkill -INT` to a remaining `kubefwd`. Never fatal.
+Control-C does not stop the VM: that is `./start.sh -s`.
+
 When `run.sh` ends, Ctrl-C included, `mcp_down` removes the registration
 (`trumcp -C|-D|-X`) and prints `MCP server removed from <agents>`.
 

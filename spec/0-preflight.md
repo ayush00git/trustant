@@ -19,6 +19,13 @@ WorkbenchDir
 OllamaEndpoint
 OpsSkills (defaults to "trustable-ai/skills", not editable in development)
 
+`WORKSPACE_DIR` and `WORKBENCH_DIR` may be relative (`.env.dist`:
+`data/workspace`, `data/workbench`, relative to `main/`, the server's working
+directory). They are made absolute at load, in the internal variables and in the
+environment passed to subcommands: with a relative value `gh auth setup-git`
+could not lock its git config ("isolated Git credential helper could not be
+configured") and the React MCP server found no workbench.
+
 ## Feature flags
 
 Two **hidden** variables toggle features. They are written in no

@@ -325,6 +325,40 @@ func TestStartScriptsOpenBrowser(t *testing.T) {
 	}
 }
 
+// Control-C on the host may not reach run.sh in the VM (the output goes through
+// tee, so limactl shell has no terminal). start.sh stops a leftover run.sh, air
+// and kubefwd before starting a new one, when run.sh returns and on Control-C,
+// or two air fight over main/tmp/main (issue #352).
+func TestStartScriptStopsLeftoverRunInVM(t *testing.T) {
+	b, err := os.ReadFile("../start.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	at := strings.Index(s, "\nrun_in_vm() {")
+	if at < 0 {
+		t.Fatal("run_in_vm not found")
+	}
+	body := s[at:]
+	body = body[:strings.Index(body, "\n}\n")]
+	first, run, last := strings.Index(body, "stop_vm_run"), strings.Index(body, "bash ./run.sh"), strings.LastIndex(body, "\n  stop_vm_run\n")
+	if first < 0 || run < first || last < run {
+		t.Errorf("run_in_vm must call stop_vm_run before and after run.sh:\n%s", body)
+	}
+	for _, want := range []string{
+		`trap 'restore_tty; stop_vm_run; browser_down; mcp_down; exit 130' INT TERM`,
+		`pgrep -u "$me" -f 'bash [.]/run[.]sh$'`, // never the script that searches
+		`readlink "/proc/$pid/cwd"`,              // only this checkout's run.sh
+		"kill -TERM $pids",                       // run.sh cleans up after itself
+		`pkill -TERM -u "$me" -x air`,
+		"sudo -n pkill -INT -x kubefwd", // INT: kubefwd restores /etc/hosts
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("start.sh must contain %q", want)
+		}
+	}
+}
+
 // uninstall.sh / uninstall.ps1 (issue #300): confirmation first, then the VM
 // (start -k), the MCP server (start.sh -M, start.ps1 -c), the trumcp binary, and the folder last
 // - and only when it is a Trustant checkout.

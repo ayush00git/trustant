@@ -33,9 +33,12 @@ tmp_dir = "tmp"
   #
   # Leaving apps/, packages/ and react-mcp/ off this list had Air checksumming
   # ~11,000 Node files on every poll against the 64 that can trigger a rebuild.
+  # data/ holds the workspace and the workbench (WORKSPACE_DIR=data/workspace):
+  # without it a launch, which writes .md/.js files there, made Air rebuild and
+  # kill the server in the middle of the launch ("network error").
   # These subrepos are built explicitly by setup.sh, and watching their build
   # artifacts also risks rebuild and permission loops.
-  exclude_dir = ["tmp", "web", "node_modules", "react-mcp", "mcp", "oplugins", "oplugins-truinst", "skills", "acp", "apps", "packages", "workspace", "workbench"]
+  exclude_dir = ["tmp", "web", "node_modules", "react-mcp", "mcp", "oplugins", "oplugins-truinst", "skills", "acp", "apps", "packages", "workspace", "workbench", "data"]
   exclude_regex = ["_test.go"]
   exclude_unchanged = true
   follow_symlink = false
