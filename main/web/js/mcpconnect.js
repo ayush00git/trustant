@@ -14,14 +14,13 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // Configure MCP (spec/1-index.md, issues #320, #347): how to connect Claude
-// and Claude Code to the local Trustant (trumcp). The menus belong to
-// the installer: the macOS menu bar icon and the Windows tray icon have an
-// Enable MCP submenu with one checkmark item per agent. On Linux there is no
-// installer menu, so the trumcp commands are shown.
+// and Claude Code to the local Trustant. The only way is the Trustant menu
+// (macOS, Windows and Linux): its Enable MCP submenu has one checkmark item
+// per agent.
 window.McpConnect = (() => {
     const AGENTS = [
-        { item: 'Claude', name: 'Claude (the desktop app)', flag: 'd', icon: 'claude' },
-        { item: 'Claude Code', name: 'Claude Code', flag: 'c', icon: 'claude' },
+        { item: 'Claude', name: 'Claude (the desktop app)', icon: 'claude' },
+        { item: 'Claude Code', name: 'Claude Code', icon: 'claude' },
     ];
 
     // Icons from Simple Icons (CC0 1.0, simpleicons.org): Claude, Model
@@ -47,58 +46,23 @@ window.McpConnect = (() => {
     }
 
 
-    // The browser runs on the host: on Windows Trustant runs in WSL but the
-    // page is opened by a Windows browser.
-    function osOf(nav) {
-        const p = String((nav && ((nav.userAgentData && nav.userAgentData.platform) || nav.platform || nav.userAgent)) || '');
-        if (/mac/i.test(p)) return 'mac';
-        if (/win/i.test(p)) return 'windows';
-        return 'linux';
-    }
-
-    // steps returns the instructions for one OS as {intro, steps[], code?}.
-    function steps(os) {
-        const menu = os === 'mac'
-            ? 'Click the Trustant icon in the menu bar (top right of the screen)'
-            : 'Click the Trustant icon in the system tray (bottom right of the taskbar; it may be hidden under ^)';
-        const after = [
-            'Restart the agent, then ask it "list the Trustant apps" to see the available apps.',
-            'An item is greyed out when that agent is not installed or was never started: its configuration file is missing. Start the agent once, then come back.',
-        ];
-        if (os === 'linux') {
-            return {
-                intro: 'Run trumcp, installed by start.sh, on this machine:',
-                code: [
-                    '~/.local/bin/trumcp -d   # Claude (desktop app)',
-                    '~/.local/bin/trumcp -c   # Claude Code',
-                    '~/.local/bin/trumcp -l   # show where it is registered',
-                    '~/.local/bin/trumcp -C -D   # disconnect',
-                ].join('\n'),
-                steps: [after[0], 'Registering fails when the agent\'s configuration file is missing: start the agent once first.'],
-            };
-        }
+    // steps returns the instructions as {intro, steps[]}: the same menu on
+    // every OS.
+    function steps() {
         return {
-            intro: 'Trustant connects to your agents through its own menu:',
+            intro: 'Trustant connects to your agents through its own menu, on macOS, Windows and Linux:',
             steps: [
-                menu + ', then open Enable MCP.',
+                'Click the Trustant icon (menu bar on macOS, system tray on Windows and Linux), then open Enable MCP.',
                 'Check ' + AGENTS.map((a) => a.item).join(' and ') + ': a checkmark means the agent is connected to Trustant; click it again to disconnect.',
-                ...after,
+                'Restart the agent, then ask it "list the Trustant apps" to see the available apps.',
+                'An item is greyed out when that agent is not installed or was never started: its configuration file is missing. Start the agent once, then come back.',
             ],
         };
     }
 
-    function render(os) {
-        const s = steps(os);
-        document.querySelectorAll('[data-mcp-os]').forEach((b) => {
-            b.classList.toggle('nu-btn-primary', b.dataset.mcpOs === os);
-            b.classList.toggle('nu-btn-secondary', b.dataset.mcpOs !== os);
-        });
+    function render() {
+        const s = steps();
         document.getElementById('mcpIntro').textContent = s.intro;
-        const code = document.getElementById('mcpCode');
-        code.textContent = s.code || '';
-        code.classList.toggle('hidden', !s.code);
-        const pic = document.getElementById('mcpMenu');
-        if (pic) pic.classList.toggle('hidden', os === 'linux');
         const list = document.getElementById('mcpSteps');
         list.replaceChildren(...s.steps.map((t) => {
             const li = document.createElement('li');
@@ -108,7 +72,7 @@ window.McpConnect = (() => {
     }
 
     function open() {
-        render(osOf(window.navigator));
+        render();
         const m = document.getElementById('mcpModal');
         m.classList.remove('hidden');
         m.classList.add('flex');
@@ -124,5 +88,5 @@ window.McpConnect = (() => {
         document.addEventListener('DOMContentLoaded', () => hydrate());
     }
 
-    return { AGENTS, ICONS, icon, hydrate, osOf, steps, render, open, close };
+    return { AGENTS, ICONS, icon, hydrate, steps, render, open, close };
 })();

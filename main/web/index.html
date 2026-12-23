@@ -36,7 +36,7 @@
     </div>
 
     <!-- Configure MCP (spec/1-index.md): how to connect the agents through the
-         installer's menu (macOS menu bar, Windows tray) or trumcp on Linux. -->
+         Trustant menu, the only way on macOS, Windows and Linux. -->
     <div id="mcpModal" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-[60]">
         <div class="nu-modal p-6 w-full max-w-lg mx-4 text-left">
             <h3 class="text-lg font-medium mb-1 flex items-center gap-2"><span data-mcp-icon="mcp" data-mcp-size="20"></span>Configure MCP</h3>
@@ -47,14 +47,8 @@
                 <span class="inline-flex items-center gap-1.5"><span data-mcp-icon="claude" data-mcp-size="20"></span>Claude</span>
                 <span class="inline-flex items-center gap-1.5"><span data-mcp-icon="claude" data-mcp-size="20"></span>Claude Code</span>
             </div>
-            <div class="flex gap-2 mb-4">
-                <button data-mcp-os="mac" onclick="McpConnect.render('mac')" class="nu-btn nu-btn-secondary">macOS</button>
-                <button data-mcp-os="windows" onclick="McpConnect.render('windows')" class="nu-btn nu-btn-secondary">Windows</button>
-                <button data-mcp-os="linux" onclick="McpConnect.render('linux')" class="nu-btn nu-btn-secondary">Linux</button>
-            </div>
             <p id="mcpIntro" class="text-sm mb-2"></p>
-            <img id="mcpMenu" src="menu.png" alt="Trustant menu: Enable MCP, with Claude and Claude Code checked" class="w-72 max-w-full h-auto mx-auto mb-3 hidden">
-            <pre id="mcpCode" class="nu-mono text-xs bg-[color:var(--nu-rule)] rounded p-2 overflow-x-auto mb-2 hidden"></pre>
+            <img src="menu.png" alt="Trustant menu: Enable MCP, with Claude and Claude Code checked" class="w-72 max-w-full h-auto mx-auto mb-3">
             <ol id="mcpSteps" class="text-sm list-decimal pl-5 space-y-1 mb-5"></ol>
             <div class="flex justify-end">
                 <button onclick="McpConnect.close()" class="nu-btn nu-btn-primary">Close</button>
@@ -102,9 +96,8 @@
                 <button id="mcpCard" onclick="McpConnect.open()"
                     class="nu-card flex flex-col h-full text-left p-5 transition-colors border-dashed">
                     <div class="font-medium text-2xl mb-1 flex items-center gap-2"><span data-mcp-icon="mcp" data-mcp-size="22"></span>MCP</div>
-                    <div class="text-sm text-[color:var(--nu-ink)]">Build apps with your agent.</div>
-                    <div class="text-sm text-[color:var(--nu-muted)] mt-1">Enable Claude, Claude Code.</div>
-                    <div class="text-sm text-[color:var(--nu-muted)] mt-3">Check them under <b>Enable MCP</b> in the Trustant menu: your agent creates, edits, deploys and shows your apps. Click for the instructions.</div>
+                    <div class="text-sm text-[color:var(--nu-ink)]">Build apps with Claude.</div>
+                    <div class="text-sm text-[color:var(--nu-muted)] mt-1">Enable MCP in the Trustant menu.</div>
                     <div class="flex items-center justify-center gap-3 mt-auto pt-5 text-2xl font-medium">
                         <span data-mcp-icon="claude" data-mcp-size="64"></span>Claude, Claude Code
                     </div>

@@ -9,31 +9,15 @@ const ctx = { window: {} };
 vm.runInNewContext(code, ctx);
 const M = ctx.window.McpConnect;
 
-test('the OS is the browser host', () => {
-    assert.equal(M.osOf({ userAgentData: { platform: 'macOS' } }), 'mac');
-    assert.equal(M.osOf({ platform: 'MacIntel' }), 'mac');
-    assert.equal(M.osOf({ platform: 'Win32' }), 'windows');
-    assert.equal(M.osOf({ platform: 'Linux x86_64' }), 'linux');
-    assert.equal(M.osOf(undefined), 'linux');
-});
-
-test('mac and windows point to the installer menu with the two agents', () => {
-    for (const [os, where] of [['mac', 'menu bar'], ['windows', 'system tray']]) {
-        const s = M.steps(os);
-        const text = s.steps.join(' ');
-        assert.ok(text.includes(where), os);
-        assert.ok(text.includes('MCP'), os);
-        for (const a of ['Claude', 'Claude Code']) assert.ok(text.includes(a), a);
-        assert.ok(!text.includes('Codex'), os);
-        assert.ok(text.includes('checkmark'));
-        assert.equal(s.code, undefined);
+test('the Trustant menu is the only way, on every OS', () => {
+    const s = M.steps();
+    const text = s.intro + ' ' + s.steps.join(' ');
+    for (const w of ['menu bar', 'system tray', 'macOS', 'Windows', 'Linux', 'Enable MCP', 'Claude', 'Claude Code', 'checkmark', 'list the Trustant apps']) {
+        assert.ok(text.includes(w), w);
     }
-});
-
-test('linux shows the trumcp commands', () => {
-    const s = M.steps('linux');
-    for (const f of ['-d', '-c', '-l', '-C -D']) assert.ok(s.code.includes('trumcp ' + f), f);
-    assert.ok(!s.code.includes('-x') && !s.code.includes('Codex'));
+    assert.ok(!text.includes('Codex') && !text.includes('trumcp'));
+    assert.equal(s.code, undefined);
+    assert.equal(M.osOf, undefined);
 });
 
 test('icons: MCP, Claude as inline SVG', () => {

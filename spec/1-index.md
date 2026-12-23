@@ -30,26 +30,23 @@ migration.
 
 Issues #320, #347. The provider choice modal has an **MCP card** after the
 provider cards, in the same style (dashed border: it is not a provider). It
-shows the MCP icon and title, "Build apps with your agent.", "Enable Claude,
-Claude Code.", a short text naming the **Enable MCP** menu item, and at the
-bottom a large Claude icon with "Claude, Claude Code", as large as the pictures
-of the other cards. Codex is not offered. The grid is `md:grid-cols-4`,
-`md:grid-cols-3` when the Sovereign AI card is removed. Clicking the card opens
-a modal (`web/js/mcpconnect.js`) explaining how to connect Claude (the desktop
-app) and Claude Code to the local Trustant (`trumcp`, registered as
-`trustant-desktop`):
+shows the MCP icon and title, "Build apps with Claude.", "Enable MCP in the
+Trustant menu.", and at the bottom a large Claude icon with "Claude, Claude
+Code", as large as the pictures of the other cards. Codex is not offered. The
+grid is `md:grid-cols-4`, `md:grid-cols-3` when the Sovereign AI card is
+removed. Clicking the card opens a modal (`web/js/mcpconnect.js`) explaining how
+to connect Claude (the desktop app) and Claude Code to the local Trustant
+(`trumcp`, registered as `trustant-desktop`). The Trustant menu is the only way
+shown, the same on macOS, Windows and Linux: no OS tabs, no `trumcp` commands.
 
-- Tabs **macOS / Windows / Linux**, preselected from the browser's platform
-  (the browser runs on the host; on Windows Trustant runs in WSL).
-- **macOS**: click the Trustant icon in the menu bar → **Enable MCP** → check
-  **Claude** and **Claude Code**. **Windows**: the same from the Trustant icon
-  in the system tray. Both show `web/menu.png`, a picture of that menu (600 px
-  wide, 34 KB). A checkmark means connected; clicking again disconnects; an
-  item is greyed out when the agent's configuration file is missing (start the
-  agent once). These menus belong to the installer (implemented there
-  separately: each item reads `trumcp -l` and runs `trumcp -c|-d` / `-C|-D`).
-- **Linux**: no installer menu and no picture; the `~/.local/bin/trumcp -d|-c`,
-  `-l` and `-C -D` commands.
+- `web/menu.png`, a picture of the menu with **Enable MCP** open (600 px wide,
+  34 KB).
+- Click the Trustant icon (menu bar on macOS, system tray on Windows and Linux)
+  → **Enable MCP** → check **Claude** and **Claude Code**. A checkmark means
+  connected; clicking again disconnects; an item is greyed out when the agent's
+  configuration file is missing (start the agent once). The menu belongs to the
+  installer (implemented there separately: each item reads `trumcp -l` and runs
+  `trumcp -c|-d` / `-C|-D`).
 - Then: restart the agent and ask it "list the Trustant apps" to see the
   available apps.
 - **Icons** (inline SVG from Simple Icons, CC0, listed in `legal/deps.manual.txt`): the MCP icon on the card and in the modal title; the Claude icon (brand colour `#D97757`) on the card and, in the modal, in a row Claude / Claude Code under the subtitle. The MCP icon follows the text colour.
