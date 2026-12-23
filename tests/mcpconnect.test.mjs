@@ -9,13 +9,13 @@ const ctx = { window: {} };
 vm.runInNewContext(code, ctx);
 const M = ctx.window.McpConnect;
 
-test('the Trustant menu is the only way, on every OS', () => {
+test('the Trustant menu is the only way, no Linux', () => {
     const s = M.steps();
     const text = s.intro + ' ' + s.steps.join(' ');
-    for (const w of ['menu bar', 'system tray', 'macOS', 'Windows', 'Linux', 'Enable MCP', 'Claude', 'Claude Code', 'checkmark', 'list the Trustant apps']) {
+    for (const w of ['menu bar', 'system tray', 'macOS', 'Windows', 'Enable MCP', 'Claude', 'Claude Code', 'checkmark', 'list the Trustant apps']) {
         assert.ok(text.includes(w), w);
     }
-    assert.ok(!text.includes('Codex') && !text.includes('trumcp'));
+    assert.ok(!text.includes('Codex') && !text.includes('trumcp') && !text.includes('Linux'));
     assert.equal(s.code, undefined);
     assert.equal(M.osOf, undefined);
 });

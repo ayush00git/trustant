@@ -39,14 +39,15 @@ time, as with every other provider.
 
 **MCP card** (`main/web/index.html`, `main/web/js/mcpconnect.js`, `main/web/menu.png`)
 
-- The MCP card of the provider choice says "Build apps with Claude.", "Enable
-  MCP in the Trustant menu." and shows a large Claude icon with "Claude, Claude
+- The MCP card of the provider choice says "Build apps straight with Claude.",
+  "All the features of Trustant straight inside Claude and Claude Code.",
+  "Enable it in the Trustant menu." and shows a large Claude icon with "Claude, Claude
   Code" at the bottom, as large as the pictures of the other cards.
 - Codex is removed from the card and from the Configure MCP modal.
 - The modal has no OS tabs and no `trumcp` commands: the Trustant menu is the
-  only way, on macOS, Windows and Linux. It shows `web/menu.png`, a picture of
+  only way, and Linux, which has no menu, is not mentioned. It shows `web/menu.png`, a picture of
   that menu, and the steps: Trustant icon (menu bar on macOS, system tray on
-  Windows and Linux) → **Enable MCP** → check Claude and Claude Code; restart
+  Windows) → **Enable MCP** → check Claude and Claude Code; restart
   the agent; ask "list the Trustant apps" to see the available apps.
 
 **Configure page** (`main/web/configure.html`)

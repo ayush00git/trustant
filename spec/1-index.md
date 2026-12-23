@@ -30,18 +30,20 @@ migration.
 
 Issues #320, #347. The provider choice modal has an **MCP card** after the
 provider cards, in the same style (dashed border: it is not a provider). It
-shows the MCP icon and title, "Build apps with Claude.", "Enable MCP in the
+shows the MCP icon and title, "Build apps straight with Claude.", "All the
+features of Trustant straight inside Claude and Claude Code.", "Enable it in the
 Trustant menu.", and at the bottom a large Claude icon with "Claude, Claude
 Code", as large as the pictures of the other cards. Codex is not offered. The
 grid is `md:grid-cols-4`, `md:grid-cols-3` when the Sovereign AI card is
 removed. Clicking the card opens a modal (`web/js/mcpconnect.js`) explaining how
 to connect Claude (the desktop app) and Claude Code to the local Trustant
 (`trumcp`, registered as `trustant-desktop`). The Trustant menu is the only way
-shown, the same on macOS, Windows and Linux: no OS tabs, no `trumcp` commands.
+shown, the same on macOS and Windows: no OS tabs, no `trumcp` commands, and no
+mention of Linux, which has no menu.
 
 - `web/menu.png`, a picture of the menu with **Enable MCP** open (600 px wide,
   34 KB).
-- Click the Trustant icon (menu bar on macOS, system tray on Windows and Linux)
+- Click the Trustant icon (menu bar on macOS, system tray on Windows)
   → **Enable MCP** → check **Claude** and **Claude Code**. A checkmark means
   connected; clicking again disconnects; an item is greyed out when the agent's
   configuration file is missing (start the agent once). The menu belongs to the

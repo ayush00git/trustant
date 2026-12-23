@@ -15,7 +15,7 @@
 
 // Configure MCP (spec/1-index.md, issues #320, #347): how to connect Claude
 // and Claude Code to the local Trustant. The only way is the Trustant menu
-// (macOS, Windows and Linux): its Enable MCP submenu has one checkmark item
+// (macOS and Windows; there is none on Linux): its Enable MCP submenu has one checkmark item
 // per agent.
 window.McpConnect = (() => {
     const AGENTS = [
@@ -47,12 +47,12 @@ window.McpConnect = (() => {
 
 
     // steps returns the instructions as {intro, steps[]}: the same menu on
-    // every OS.
+    // macOS and Windows.
     function steps() {
         return {
-            intro: 'Trustant connects to your agents through its own menu, on macOS, Windows and Linux:',
+            intro: 'Trustant connects to your agents through its own menu:',
             steps: [
-                'Click the Trustant icon (menu bar on macOS, system tray on Windows and Linux), then open Enable MCP.',
+                'Click the Trustant icon (menu bar on macOS, system tray on Windows), then open Enable MCP.',
                 'Check ' + AGENTS.map((a) => a.item).join(' and ') + ': a checkmark means the agent is connected to Trustant; click it again to disconnect.',
                 'Restart the agent, then ask it "list the Trustant apps" to see the available apps.',
                 'An item is greyed out when that agent is not installed or was never started: its configuration file is missing. Start the agent once, then come back.',
