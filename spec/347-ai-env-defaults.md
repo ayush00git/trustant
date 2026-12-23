@@ -60,3 +60,15 @@ time, as with every other provider.
   Save the model picker has `AI_CHAT_MODEL` selected; Configure → "Change
   Provider" switches to another provider and the choice survives a restart.
 - Same with only `AI_BASE_URL` set: only that field is pre-filled.
+
+## Done
+
+As planned. Notes:
+
+- The `ai_env` field needs no code on `POST`: the configuration is decoded into
+  a struct that has no such field, and a test checks it is not stored.
+- The fix of #336 (a 401 from a Private AI endpoint is an error with Retry, not
+  an Ollama Cloud sign-in) is kept, with its test.
+- Checked on the running server in the VM with the three variables set: `/`
+  answers 200 with no redirect and `GET /api/configuration` carries `ai_env`.
+  The pre-filled form itself was not opened in a browser.

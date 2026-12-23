@@ -4,12 +4,12 @@ This file describes the index splash screen page, put the code in file `index.ht
 
 When the page loads invoke the version api and show the version.
 
-# Provider set in .env
+# AI_* in .env
 
-When the provider comes from `AI_BASE_URL`, `AI_API_KEY` and `AI_CHAT_MODEL` in
-`main/.env`, the server redirects `/` and `/index.html` to `applist.html` and this
-page is not shown, except with `?choose=1`, while the workspace is initializing,
-or after the model test failed. See [336-ai-env.md](336-ai-env.md).
+`AI_BASE_URL`, `AI_API_KEY` and `AI_CHAT_MODEL` in `main/.env` do not change when
+this page is shown: they are only the defaults of the Private AI dialog (see
+"## Private AI selected"), in `ai_env` of `GET /api/configuration`. See
+[347-ai-env-defaults.md](347-ai-env-defaults.md).
 
 # Splash Screen
 
@@ -234,6 +234,10 @@ Opens the **Private AI endpoint** dialog, a sub-modal of the choice screen with:
 - **API key** — text input, optional, placeholder "optional".
 - **Cancel** (returns to the Provider Choice modal) and **Save**.
 
+When the dialog opens, an empty Base URL or API key is filled with
+`ai_env.base_url` / `ai_env.api_key` (`AI_BASE_URL` / `AI_API_KEY` of
+`main/.env`). The user can change them before Save.
+
 ### Validation on Save
 
 Checked in this order:
@@ -260,12 +264,14 @@ persisted:
 2. Build `models` as `{name: {maxToken: 131072, maxOutput: 32768}}` for each
    discovered model. An endpoint that returns no models is an error: show *"The
    endpoint returned no models."* inline and keep the dialog open.
-3. Set `pi.default` to `""`. The default model is **not** guessed — see
-   "No default model is chosen" below.
+3. Set `pi.default` to `ai_env.chat_model` (`AI_CHAT_MODEL` of `main/.env`) when
+   the endpoint lists that model, to `""` otherwise. The default model is
+   **not** guessed — see "No default model is chosen" below. The user confirms
+   or changes it on the configure screen in both cases.
 4. `POST /api/configuration` with the merged config plus `provider: "private"`,
    `base_url` as entered, `api_key` as entered or `"dummy"` when left empty (Pi
    requires a non-empty value to consider the provider configured — see
-   [pi.md](pi.md)), and the `models` / empty `pi.default` above. The legacy
+   [pi.md](pi.md)), and the `models` / `pi.default` above. The legacy
    `opencode` / `model_version` / `env` fields are dropped as in the other flows.
 5. Alert *"Connected. N models found — select the default model to finish the
    setup."*, then navigate to `configure.html?setup=1`.

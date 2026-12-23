@@ -660,6 +660,10 @@ func configurationPayload(cfg *trustantConfig) (map[string]interface{}, error) {
 	}
 	notebook["has_token"] = token != ""
 	payload["notebook"] = notebook
+	// Read-only defaults of the Private AI form; a POST does not store them.
+	if defaults := aiEnv.payload(); defaults != nil {
+		payload["ai_env"] = defaults
+	}
 	return payload, nil
 }
 
@@ -1600,7 +1604,6 @@ func handleConfigure(w http.ResponseWriter, r *http.Request) {
 			sendMsg(configurePiTestFailureLine(test))
 			return
 		}
-		aiEnvTestFailed.Store(false)
 		if err := writePiGlobalConfig(cfg); err != nil {
 			sendMsg("ERROR: Failed to write Pi configuration: " + err.Error())
 			return
@@ -2821,7 +2824,6 @@ func handlePostConfiguration(w http.ResponseWriter, r *http.Request) {
 	// and do not overwrite a previously working Pi configuration.
 	test := runTestModel(merged)
 	if test.OK {
-		aiEnvTestFailed.Store(false)
 		if err := writePiGlobalConfig(merged); err != nil {
 			http.Error(w, "Failed to write Pi configuration: "+err.Error(), http.StatusInternalServerError)
 			return

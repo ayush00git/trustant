@@ -1,5 +1,9 @@
 # Configure the AI provider from `main/.env`
 
+> **Superseded by [347-ai-env-defaults.md](347-ai-env-defaults.md):** the three
+> variables are now only defaults of the Private AI form. Nothing below is
+> applied automatically any more; only the fix under "Done" remains.
+
 When `main/.env` sets all of `AI_BASE_URL`, `AI_API_KEY` and `AI_CHAT_MODEL`,
 Trustant configures itself: no splash, no provider choice, and the three values
 are in the shared variables pool for the apps to import.
