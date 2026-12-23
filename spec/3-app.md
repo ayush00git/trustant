@@ -74,7 +74,7 @@ Right rail, top to bottom:
 |---|---|---|---|
 | Arrow left | `#backBtn` | action | "Back" |
 | File with plus | `#changesBtn` | menu `#changesMenu` | count badge; Commit and Revert — see "Changes" |
-| Monitor, tablet, phone | `#deviceToggle` (`#devDesktop`, `#devTablet`, `#devMobile`) | toggle group | "Device Preview" |
+| Monitor, tablet, phone, arrows | `#deviceToggle` (`#devDesktop`, `#devTablet`, `#devMobile`, `#devResponsive`) | toggle group | "Device Preview" |
 | Map | `#routeBtn` | action | the Route & Query popup — see "Query & Route" |
 | Circular arrow | `#reloadBtn` | action | "Reload"; Shift+click redeploys |
 
@@ -471,8 +471,8 @@ that application behaves at tablet and phone widths without leaving the
 workbench, the right iframe lives inside a **preview pane** that can constrain it
 to a device viewport.
 
-Three icon-only buttons on the right rail, between Changes and Route, pick the
-device: Computer (monitor), Tablet and Phone, with tooltips and `aria-label`s.
+Four icon-only buttons on the right rail, between Changes and Route, pick the
+device: Computer (monitor), Tablet, Phone and Responsive, with tooltips and `aria-label`s.
 The active one is marked `.is-active`. They are disabled while the App panel is
 closed.
 
@@ -481,11 +481,12 @@ closed.
 | Desktop | fills the pane (no device frame) |
 | Tablet | 820 × 1180 |
 | Mobile | 390 × 844 |
+| Responsive | any size, 200–4000 px per side |
 
 In Desktop mode the iframe fills the pane exactly as before: no frame, no
 backdrop, no transform.
 
-In Tablet and Mobile mode the iframe is laid out at the device's true pixel size
+In Tablet, Mobile and Responsive mode the iframe is laid out at the device's true pixel size
 and centered in the pane. If it does not fit, it is **scaled down** with a CSS
 `transform: scale(...)` so the whole device frame is always visible; the scale is
 clamped at 1 so the frame is never enlarged past 1:1. The frame gets a thin
@@ -501,8 +502,31 @@ The scale is recomputed whenever the pane's box changes — window resize,
 a panel divider drag, a panel turned on or off, and the
 terminal pane opening or being resized.
 
-The chosen mode is stored in the `DEVICE` cookie (`desktop`, `tablet` or
-`mobile`) and restored on page load. A missing or unrecognized value falls back
+## Responsive mode
+
+`#deviceBar`, a toolbar above the frame, is shown only in this mode:
+
+- a device list: Responsive (custom size), iPhone SE 375 × 667, iPhone Pro Max
+  440 × 956, Pixel 412 × 915, Galaxy 360 × 780, iPad Mini 744 × 1133, iPad Pro
+  1024 × 1366, Laptop 1440 × 900;
+- width and height fields: out-of-range values are clamped, invalid ones ignored;
+- Rotate, which swaps the sides and keeps the device;
+- the current zoom.
+
+Handles on the right edge, the bottom edge and the corner resize the frame live.
+The frame stays centered, so it grows on both sides; once it fills the pane it
+keeps growing in pixels and is scaled down. Dragging or typing a size switches
+the list to Responsive; picking Responsive keeps the current size.
+
+The size and device are stored in `localStorage` (`trustant.deviceSize`); the
+first time the size is 640 × 800. The sizing logic is `js/device-preview.js`,
+tested by `tests/device-preview.test.mjs`. Only the viewport size is simulated,
+not touch, user agent or pixel ratio.
+
+## Persistence
+
+The chosen mode is stored in the `DEVICE` cookie (`desktop`, `tablet`, `mobile`
+or `responsive`) and restored on page load. A missing or unrecognized value falls back
 to `desktop`.
 
 The device frame applies to whatever the right iframe is currently showing,

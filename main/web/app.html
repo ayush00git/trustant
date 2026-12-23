@@ -46,6 +46,7 @@
     <script src="js/hermes.js"></script>
     <script src="js/code-highlight.js"></script>
     <script src="js/code-tab.js"></script>
+    <script src="js/device-preview.js"></script>
     <script src="js/tutorial.js" defer></script>
     <link rel="stylesheet" href="js/xterm.css">
     <link rel="stylesheet" href="trustant-ui.css">
@@ -255,6 +256,21 @@
                         <div id="deviceStage" class="absolute inset-0">
                             <iframe id="rightFrame" class="w-full h-full"></iframe>
                         </div>
+                        <div id="deviceHandles" class="device-handles hidden" aria-hidden="true">
+                            <div class="device-handle device-handle-x" data-axis="x"></div>
+                            <div class="device-handle device-handle-y" data-axis="y"></div>
+                            <div class="device-handle device-handle-xy" data-axis="xy"></div>
+                        </div>
+                        <div id="deviceBar" class="device-bar hidden" role="toolbar" aria-label="Responsive preview">
+                            <select id="deviceSelect" aria-label="Device"></select>
+                            <input id="deviceWidth" type="number" aria-label="Preview width in pixels">
+                            <span aria-hidden="true">&times;</span>
+                            <input id="deviceHeight" type="number" aria-label="Preview height in pixels">
+                            <button id="deviceRotate" type="button" class="nu-icon-btn" title="Rotate" aria-label="Rotate the preview">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M4.6 9A8 8 0 1112 20"/></svg>
+                            </button>
+                            <span id="deviceZoom" title="Zoom"></span>
+                        </div>
                     </div>
                 </section>
                 <div id="workspaceEmpty" class="hidden flex-1 items-center justify-center text-sm text-[color:var(--nu-muted)] p-6 text-center">
@@ -312,6 +328,10 @@
                 <button id="devMobile" type="button" onclick="setDevice('mobile')" class="nu-rail-btn"
                     data-tip="Phone (390x844)" aria-label="Mobile preview">
                     <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path stroke-linecap="round" d="M11 18.5h2"/></svg>
+                </button>
+                <button id="devResponsive" type="button" onclick="setDevice('responsive')" class="nu-rail-btn"
+                    data-tip="Responsive (any size)" aria-label="Responsive preview">
+                    <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M20 15v5h-5M4 4l6 6M20 20l-6-6M14 4h6v6M10 20H4v-6"/></svg>
                 </button>
             </div>
             <button id="routeBtn" type="button" onclick="showRouteModal()" class="nu-rail-btn"
@@ -1216,12 +1236,26 @@
         // as they would on the device. See spec/3-app.md "Device Preview".
         const DEVICE_SIZES = { desktop: null, tablet: [820, 1180], mobile: [390, 844] };
         const DEVICE_PAD = 24;
+        // Responsive mode: any size, set from #deviceBar or the drag handles.
+        const DEVICE_MODES = [['devDesktop', 'desktop'], ['devTablet', 'tablet'], ['devMobile', 'mobile'], ['devResponsive', 'responsive']];
+        const DEVICE_SIZE_KEY = 'trustant.deviceSize';
+        const DEVICE_BAR_HEIGHT = 40;
+        const DEVICE_HANDLE_PAD = 44;
         let currentDevice = 'desktop';
+        let deviceScale = 1;
+        let responsiveSize = DevicePreview.parse(null);
+        try {
+            responsiveSize = DevicePreview.parse(localStorage.getItem(DEVICE_SIZE_KEY));
+        } catch (_) { /* storage blocked */ }
 
         function applyDevice() {
             const pane = document.getElementById('rightPane');
             const stage = document.getElementById('deviceStage');
-            const size = DEVICE_SIZES[currentDevice];
+            const handles = document.getElementById('deviceHandles');
+            const responsive = currentDevice === 'responsive';
+            const size = responsive ? [responsiveSize.w, responsiveSize.h] : DEVICE_SIZES[currentDevice];
+            document.getElementById('deviceBar').classList.toggle('hidden', !responsive);
+            handles.classList.toggle('hidden', !responsive);
 
             if (!size) {
                 stage.className = 'absolute inset-0';
@@ -1231,23 +1265,93 @@
             }
 
             const [w, h] = size;
-            const scale = Math.min(1, (pane.clientWidth - DEVICE_PAD) / w, (pane.clientHeight - DEVICE_PAD) / h);
+            const pad = responsive ? DEVICE_HANDLE_PAD : DEVICE_PAD;
+            const bar = responsive ? DEVICE_BAR_HEIGHT : 0;
+            const top = `calc(50% + ${bar / 2}px)`;
+            const scale = DevicePreview.fit(w, h, pane.clientWidth - pad, pane.clientHeight - bar - pad);
+            deviceScale = scale;
             stage.className = 'absolute';
             // content-box so the 1px frame border sits OUTSIDE the device box:
             // the iframe must be exactly w x h or the previewed app sees the
             // wrong viewport width and its breakpoints shift.
-            stage.style.cssText = `box-sizing:content-box;left:50%;top:50%;width:${w}px;height:${h}px;` +
-                `transform:translate(-50%,-50%) scale(${Math.max(scale, 0.05)});transform-origin:center center;` +
+            stage.style.cssText = `box-sizing:content-box;left:50%;top:${top};width:${w}px;height:${h}px;` +
+                `transform:translate(-50%,-50%) scale(${scale});transform-origin:center center;` +
                 'border:1px solid var(--nu-rule);border-radius:6px;overflow:hidden;background:#fff;' +
                 'box-shadow:0 8px 24px rgba(0,0,0,.18);';
             pane.style.background = 'color-mix(in oklab, var(--nu-rule) 45%, var(--nu-paper))';
+            if (!responsive) return;
+
+            // The handles sit around the frame as drawn, outside its scale.
+            handles.style.cssText = `top:${top};width:${w * scale}px;height:${h * scale}px;`;
+            document.getElementById('deviceSelect').value = responsiveSize.device;
+            document.getElementById('deviceWidth').value = w;
+            document.getElementById('deviceHeight').value = h;
+            document.getElementById('deviceZoom').textContent = Math.round(scale * 100) + '%';
         }
 
+        function setResponsiveSize(size, save = true) {
+            responsiveSize = size;
+            applyDevice();
+            if (!save) return;
+            try {
+                localStorage.setItem(DEVICE_SIZE_KEY, JSON.stringify(size));
+            } catch (_) { /* storage blocked: not remembered */ }
+        }
+
+        // Pointer capture keeps the drag alive over the iframe, which would
+        // otherwise swallow the moves.
+        function startDeviceDrag(e) {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            const handle = e.currentTarget;
+            const start = responsiveSize;
+            const scale = deviceScale;
+            handle.setPointerCapture(e.pointerId);
+            handle.classList.add('is-dragging');
+            const move = (ev) => {
+                const dx = ev.clientX - e.clientX;
+                const dy = ev.clientY - e.clientY;
+                if (dx || dy) setResponsiveSize(DevicePreview.drag(start, handle.dataset.axis, dx, dy, scale), false);
+            };
+            const end = () => {
+                handle.removeEventListener('pointermove', move);
+                handle.removeEventListener('lostpointercapture', end);
+                handle.classList.remove('is-dragging');
+                setResponsiveSize(responsiveSize);
+            };
+            handle.addEventListener('pointermove', move);
+            // Fires on release, on cancel and if the handle is hidden.
+            handle.addEventListener('lostpointercapture', end);
+        }
+
+        function initDeviceBar() {
+            const select = document.getElementById('deviceSelect');
+            select.add(new Option('Responsive', ''));
+            for (const d of DevicePreview.DEVICES) select.add(new Option(d.label, d.id));
+            select.addEventListener('change', () => setResponsiveSize(DevicePreview.pick(responsiveSize, select.value)));
+            for (const [id, side] of [['deviceWidth', 'w'], ['deviceHeight', 'h']]) {
+                const input = document.getElementById(id);
+                input.min = DevicePreview.MIN;
+                input.max = DevicePreview.MAX;
+                input.addEventListener('change', () => {
+                    const value = DevicePreview.dimension(input.value, responsiveSize[side]);
+                    // Unchanged: only put the valid number back in the field.
+                    if (value === responsiveSize[side]) applyDevice();
+                    else setResponsiveSize({ ...responsiveSize, [side]: value, device: '' });
+                });
+            }
+            document.getElementById('deviceRotate').addEventListener('click', () => setResponsiveSize(DevicePreview.rotate(responsiveSize)));
+            for (const handle of document.querySelectorAll('.device-handle')) {
+                handle.addEventListener('pointerdown', startDeviceDrag);
+            }
+        }
+        initDeviceBar();
+
         function setDevice(mode) {
-            if (!(mode in DEVICE_SIZES)) mode = 'desktop';
+            if (!DEVICE_MODES.some(([, m]) => m === mode)) mode = 'desktop';
             currentDevice = mode;
             document.cookie = `DEVICE=${mode};path=/`;
-            for (const [id, m] of [['devDesktop', 'desktop'], ['devTablet', 'tablet'], ['devMobile', 'mobile']]) {
+            for (const [id, m] of DEVICE_MODES) {
                 document.getElementById(id).classList.toggle('is-active', m === mode);
             }
             applyDevice();
@@ -1555,7 +1659,7 @@
         let workbenchBusy = false;
         function updateAppControls() {
             const appOn = !!panelState.on.app;
-            for (const id of ['devDesktop', 'devTablet', 'devMobile', 'routeBtn']) {
+            for (const id of ['devDesktop', 'devTablet', 'devMobile', 'devResponsive', 'routeBtn']) {
                 document.getElementById(id).disabled = !appOn;
             }
             document.getElementById('reloadBtn').disabled = !appOn || workbenchBusy;

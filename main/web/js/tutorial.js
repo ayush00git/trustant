@@ -1376,12 +1376,12 @@
                 {
                     id: 'device',
                     page: 'app',
-                    // The three buttons are one control, so the whole group is
+                    // The four buttons are one control, so the whole group is
                     // spotlighted rather than any single button.
                     target: '#deviceToggle',
-                    title: 'Computer, tablet and phone',
-                    text: 'These three buttons resize the preview to a desktop, a tablet (820x1180) ' +
-                        'or a phone (390x844), so you can check how your application looks on each.',
+                    title: 'Computer, tablet, phone and responsive',
+                    text: 'These buttons resize the preview to a desktop, a tablet (820x1180) or a phone ' +
+                        '(390x844). The last one, Responsive, offers more devices and any size you type or drag.',
                     next: 'Next'
                 },
                 {

@@ -42,6 +42,8 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 		// workspace
 		"workspace", "chatPanel", "leftFrame", "appPanel",
 		"rightPane", "rightFrame", "terminalPane",
+		// Responsive device preview
+		"deviceBar", "deviceSelect", "deviceWidth", "deviceHeight", "deviceRotate", "deviceZoom", "deviceHandles",
 		// Code tab of the Chat panel and its windows
 		"codeView", "codeFilesBtn", "codeThemeBtn", "codeFiles", "newFileBtn", "filesTree", "codeDivider", "codeEditor",
 		"codePath", "codeCopyBtn", "codeSaveBtn", "codeMessage", "codeGutter", "codeColors", "codeText",
@@ -64,7 +66,7 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 		}
 	}
 	order("leftRail", "panelsBtn", "terminalBtn", "configBtn", "utilsBtn", "tutorialBtn")
-	order("rightRail", "backBtn", "changesBtn", "devDesktop", "devTablet", "devMobile", "routeBtn", "reloadBtn")
+	order("rightRail", "backBtn", "changesBtn", "devDesktop", "devTablet", "devMobile", "devResponsive", "routeBtn", "reloadBtn")
 
 	// The old top-bar controls are gone, not duplicated.
 	for _, gone := range []string{
@@ -111,8 +113,8 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 		}
 		last = i
 	}
-	// The Code tab scripts, which tests/code-tab.test.mjs loads on their own.
-	for _, js := range []string{"code-highlight", "code-tab"} {
+	// Scripts that tests/*.test.mjs load on their own.
+	for _, js := range []string{"code-highlight", "code-tab", "device-preview"} {
 		if !strings.Contains(src, `<script src="js/`+js+`.js"></script>`) {
 			t.Errorf("app.html must load js/%s.js", js)
 		}
@@ -180,7 +182,7 @@ func TestWorkbenchTheme(t *testing.T) {
 	if strings.Contains(tabs, "prefers-color-scheme") {
 		t.Error(".wb-tabs must not follow prefers-color-scheme")
 	}
-	for _, sel := range []string{`html[data-theme="light"] .wb-tabs`, `html[data-theme="dark"] .wb-tabs`, `html[data-theme="dark"] .nu-rail`} {
+	for _, sel := range []string{`html[data-theme="light"] .wb-tabs`, `html[data-theme="dark"] .wb-tabs`, `html[data-theme="dark"] .nu-rail`, `html[data-theme="dark"] .device-bar`} {
 		if !strings.Contains(css, sel) {
 			t.Errorf("trustant-ui.css lacks %s", sel)
 		}

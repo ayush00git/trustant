@@ -246,9 +246,9 @@ top to bottom:
 5. **Back** — spotlight **Back**: leaves the workbench for the application list.
 6. **Changes** — spotlight the Changes icon: its badge counts the changed files,
    and it opens Commit and Revert.
-7. **Computer, tablet and phone** — spotlight the device group as a whole (the
-   three buttons are one control): desktop, tablet (820x1180) or phone
-   (390x844).
+7. **Computer, tablet, phone and responsive** — spotlight the device group as a
+   whole (the four buttons are one control): desktop, tablet (820x1180), phone
+   (390x844), or Responsive for more devices and any size.
 8. **The route** — spotlight **Route**: which page the preview opens, with query
    parameters; hover it for the current route.
 9. **Reload** — spotlight **Reload**: refreshes the preview; Shift+click

@@ -533,6 +533,120 @@ textarea {
     background: var(--nu-brand);
 }
 
+/* Responsive device preview (spec/3-app.md "Device Preview"). */
+.device-bar {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    gap: .375rem;
+    padding: 0 .5rem;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--nu-rule);
+    background: var(--nu-paper);
+    color: var(--nu-muted);
+    font-size: .75rem;
+}
+
+.device-bar.hidden,
+.device-handles.hidden {
+    display: none;
+}
+
+.device-bar > * {
+    flex: none;
+}
+
+.device-bar > :first-child {
+    margin-left: auto;
+}
+
+.device-bar > :last-child {
+    margin-right: auto;
+}
+
+.device-bar select,
+.device-bar input {
+    height: 1.75rem;
+    padding: 0 .375rem;
+    border: 1px solid var(--nu-rule);
+    border-radius: 4px;
+    background: var(--nu-paper);
+    color: var(--nu-ink);
+}
+
+.device-bar input {
+    width: 4.25rem;
+}
+
+/* The box of the frame as drawn; only the handles take the pointer. */
+.device-handles {
+    position: absolute;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+.device-handle {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: auto;
+    touch-action: none;
+}
+
+.device-handle::before {
+    content: '';
+    border-radius: 3px;
+    background: var(--nu-ink);
+}
+
+.device-handle:hover::before,
+.device-handle.is-dragging::before {
+    background: var(--nu-brand);
+}
+
+.device-handle-x {
+    top: 0;
+    left: calc(100% + 2px);
+    width: 16px;
+    height: 100%;
+    cursor: ew-resize;
+}
+
+.device-handle-x::before {
+    width: 4px;
+    height: 32px;
+}
+
+.device-handle-y {
+    left: 0;
+    top: calc(100% + 2px);
+    width: 100%;
+    height: 16px;
+    cursor: ns-resize;
+}
+
+.device-handle-y::before {
+    width: 32px;
+    height: 4px;
+}
+
+.device-handle-xy {
+    top: calc(100% + 2px);
+    left: calc(100% + 2px);
+    width: 16px;
+    height: 16px;
+    cursor: nwse-resize;
+}
+
+.device-handle-xy::before {
+    width: 8px;
+    height: 8px;
+}
+
 .nu-btn:disabled {
     cursor: not-allowed;
     opacity: .55;
@@ -1037,11 +1151,16 @@ html[data-theme="dark"] .code-dialog {
     --nu-danger: #ff5c5c;
 }
 
-/* Dark: the four frame bars and the windows of the Code tab are dark grey with white
+html[data-theme="dark"] .device-bar {
+    color-scheme: dark;
+}
+
+/* Dark: the four frame bars, the device bar and the windows of the Code tab are dark grey with white
  * icons and text; the workspace behind the panels is the chat's darker grey. */
 html[data-theme="dark"] .nu-rail,
 html[data-theme="dark"] #topStrip,
 html[data-theme="dark"] #bottomStrip,
+html[data-theme="dark"] .device-bar,
 html[data-theme="dark"] .code-dialog {
     --nu-ink: #ffffff;
     --nu-paper: #222222;
