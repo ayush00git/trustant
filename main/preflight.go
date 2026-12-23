@@ -208,15 +208,9 @@ func runPreflight() error {
 		log.Println("✓ Predefined environment variables up to date")
 	}
 
-	// Step 3b: AI provider from .env (spec/336-ai-env.md). Non-fatal: without
-	// it the splash asks for the provider.
-	applied, err := applyAIEnv()
-	if err != nil {
-		log.Printf("Warning: AI provider not configured from .env: %v", err)
-	} else if applied {
-		log.Printf("✓ AI provider configured from .env: %s at %s", aiEnv.Model, aiEnv.BaseURL)
-	}
-	go checkAIEnv(applied)
+	// Step 3b: AI_* in .env are only defaults of the Private AI form
+	// (spec/347-ai-env-defaults.md); drop the state of the old automatism.
+	removeAIEnvHash()
 
 	// Step 4: Check SSH key
 	log.Println("[4/4] Checking SSH key...")

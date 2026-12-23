@@ -534,9 +534,9 @@ edit on the card, and they are written after the payload is saved, so a stale
 per-app `.env` files are regenerated. They are ordinary pool entries otherwise:
 an app sees one only when it declares the name.
 
-The same values can come from `main/.env`: with all three set there, startup
-configures the provider and writes them to the pool, before the model is tested
-([336-ai-env.md](336-ai-env.md)).
+`AI_*` in `main/.env` never reach the pool by themselves: they only pre-fill the
+Private AI form ([347-ai-env-defaults.md](347-ai-env-defaults.md)), and the pool
+gets the values of the provider the user then configures.
 
 ### It is applied only to a variable the app already declares
 
@@ -1139,6 +1139,6 @@ behavior while restyling.
 ## MCP Server card
 
 The Configure page shows an "MCP Server" card filled from `GET /api/v1/token`:
-the MCP URL, the token fingerprint, and the `trumcp -c -d -x` / `trumcp -C -D -X` / `trumcp -l`
+the MCP URL, the token fingerprint, and the `trumcp -c -d` / `trumcp -C -D` / `trumcp -l`
 commands. It never shows the token and has no regenerate button: the token is
 owned by `trumcp`. See [22-mcpserver.md](22-mcpserver.md).

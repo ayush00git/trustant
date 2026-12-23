@@ -4,12 +4,12 @@ This file describes the index splash screen page, put the code in file `index.ht
 
 When the page loads invoke the version api and show the version.
 
-# Provider set in .env
+# AI_* in .env
 
-When the provider comes from `AI_BASE_URL`, `AI_API_KEY` and `AI_CHAT_MODEL` in
-`main/.env`, the server redirects `/` and `/index.html` to `applist.html` and this
-page is not shown, except with `?choose=1`, while the workspace is initializing,
-or after the model test failed. See [336-ai-env.md](336-ai-env.md).
+`AI_BASE_URL`, `AI_API_KEY` and `AI_CHAT_MODEL` in `main/.env` do not change when
+this page is shown: they are only the defaults of the Private AI dialog (see
+"## Private AI selected"), in `ai_env` of `GET /api/configuration`. See
+[347-ai-env-defaults.md](347-ai-env-defaults.md).
 
 # Splash Screen
 
@@ -28,28 +28,30 @@ migration.
 
 ## Configure MCP
 
-Issue #320. The provider choice modal has an **MCP card** after the provider
-cards, in the same style (dashed border: it is not a provider). It shows the
-MCP icon and title, "Build apps from your agent.", "Claude, Claude Code,
-Codex or any MCP Apps compatible UI.", a short text, and at the bottom the
-Claude icon once for "Claude, Claude Code", then the Codex icon for "Codex". The grid is `md:grid-cols-4`, `md:grid-cols-3` when the Sovereign AI
-card is removed. Clicking the card opens a modal (`web/js/mcpconnect.js`)
-explaining how to connect Claude (the desktop app), Claude Code and Codex to
-the local Trustant (`trumcp`, registered as `trustant-desktop`):
+Issues #320, #347. The provider choice modal has an **MCP card** after the
+provider cards, in the same style (dashed border: it is not a provider). It
+shows the MCP icon and title, "Build apps straight with Claude.", "All the
+features of Trustant straight inside Claude and Claude Code.", "Enable it in the
+Trustant menu.", and at the bottom a large Claude icon with "Claude, Claude
+Code", as large as the pictures of the other cards. Codex is not offered. The
+grid is `md:grid-cols-4`, `md:grid-cols-3` when the Sovereign AI card is
+removed. Clicking the card opens a modal (`web/js/mcpconnect.js`) explaining how
+to connect Claude (the desktop app) and Claude Code to the local Trustant
+(`trumcp`, registered as `trustant-desktop`). The Trustant menu is the only way
+shown, the same on macOS and Windows: no OS tabs, no `trumcp` commands, and no
+mention of Linux, which has no menu.
 
-- Tabs **macOS / Windows / Linux**, preselected from the browser's platform
-  (the browser runs on the host; on Windows Trustant runs in WSL).
-- **macOS**: click the Trustant icon in the menu bar → **MCP** → check
-  **Claude**, **Claude Code**, **Codex**. **Windows**: the same from the
-  Trustant icon in the system tray. A checkmark means connected; clicking
-  again disconnects; an item is greyed out when the agent's configuration
-  file is missing (start the agent once). These menus belong to the
-  installer (implemented there separately: each item reads `trumcp -l` and
-  runs `trumcp -c|-d|-x` / `-C|-D|-X`).
-- **Linux**: no installer menu; the `~/.local/bin/trumcp -d|-c|-x`, `-l` and
-  `-C -D -X` commands.
-- Then: restart the agent and ask it to "list the Trustant apps".
-- **Icons** (inline SVG from Simple Icons, CC0, listed in `legal/deps.manual.txt`): the MCP icon on the card and in the modal title; Claude / Claude Code / Codex icons on the card and a row Claude / Claude Code (Claude icon, brand colour `#D97757`) / Codex (OpenAI icon) under the subtitle. MCP and OpenAI icons follow the text colour.
+- `web/menu.png`, a picture of the menu with **Enable MCP** open (600 px wide,
+  34 KB).
+- Click the Trustant icon (menu bar on macOS, system tray on Windows)
+  → **Enable MCP** → check **Claude** and **Claude Code**. A checkmark means
+  connected; clicking again disconnects; an item is greyed out when the agent's
+  configuration file is missing (start the agent once). The menu belongs to the
+  installer (implemented there separately: each item reads `trumcp -l` and runs
+  `trumcp -c|-d` / `-C|-D`).
+- Then: restart the agent and ask it "list the Trustant apps" to see the
+  available apps.
+- **Icons** (inline SVG from Simple Icons, CC0, listed in `legal/deps.manual.txt`): the MCP icon on the card and in the modal title; the Claude icon (brand colour `#D97757`) on the card and, in the modal, in a row Claude / Claude Code under the subtitle. The MCP icon follows the text colour.
 
 ## Workspace initialization gate
 
@@ -234,6 +236,10 @@ Opens the **Private AI endpoint** dialog, a sub-modal of the choice screen with:
 - **API key** — text input, optional, placeholder "optional".
 - **Cancel** (returns to the Provider Choice modal) and **Save**.
 
+When the dialog opens, an empty Base URL or API key is filled with
+`ai_env.base_url` / `ai_env.api_key` (`AI_BASE_URL` / `AI_API_KEY` of
+`main/.env`). The user can change them before Save.
+
 ### Validation on Save
 
 Checked in this order:
@@ -260,12 +266,14 @@ persisted:
 2. Build `models` as `{name: {maxToken: 131072, maxOutput: 32768}}` for each
    discovered model. An endpoint that returns no models is an error: show *"The
    endpoint returned no models."* inline and keep the dialog open.
-3. Set `pi.default` to `""`. The default model is **not** guessed — see
-   "No default model is chosen" below.
+3. Set `pi.default` to `ai_env.chat_model` (`AI_CHAT_MODEL` of `main/.env`) when
+   the endpoint lists that model, to `""` otherwise. The default model is
+   **not** guessed — see "No default model is chosen" below. The user confirms
+   or changes it on the configure screen in both cases.
 4. `POST /api/configuration` with the merged config plus `provider: "private"`,
    `base_url` as entered, `api_key` as entered or `"dummy"` when left empty (Pi
    requires a non-empty value to consider the provider configured — see
-   [pi.md](pi.md)), and the `models` / empty `pi.default` above. The legacy
+   [pi.md](pi.md)), and the `models` / `pi.default` above. The legacy
    `opencode` / `model_version` / `env` fields are dropped as in the other flows.
 5. Alert *"Connected. N models found — select the default model to finish the
    setup."*, then navigate to `configure.html?setup=1`.

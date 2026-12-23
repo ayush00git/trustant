@@ -16,6 +16,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -31,22 +32,8 @@ func withAIEnv(t *testing.T, workspaceJSON string, s aiEnvSettings) {
 	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
 	t.Setenv("HERMES_HOME", t.TempDir())
 	orig := aiEnv
-	t.Cleanup(func() { aiEnv = orig; aiEnvTestFailed.Store(false) })
+	t.Cleanup(func() { aiEnv = orig })
 	aiEnv = s
-	aiEnvTestFailed.Store(false)
-}
-
-func mustApplyAIEnv(t *testing.T, want bool) *trustantConfig {
-	t.Helper()
-	applied, err := applyAIEnv()
-	if err != nil || applied != want {
-		t.Fatalf("applyAIEnv = %v, %v; want %v", applied, err, want)
-	}
-	cfg, err := loadWorkspaceConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return cfg
 }
 
 var testAIEnv = aiEnvSettings{BaseURL: "http://ai.example:8000/v1", APIKey: "k1", Model: "qwen-test"}
@@ -67,114 +54,97 @@ func TestAIEnvIsRemovedFromTheServerEnvironment(t *testing.T) {
 	}
 }
 
-func TestAIEnvConfiguresProviderPiAndSharedVariables(t *testing.T) {
-	withAIEnv(t, `{"provider":"ollama","models":{"old":{}},"pi":{"default":"old"},"apps":{"demo":{}},"predefined_env":{"KEEP":"1"}}`, testAIEnv)
-	cfg := mustApplyAIEnv(t, true)
-	if !testAIEnv.activeIn(cfg) || cfg.Models["old"] != nil || cfg.Models["qwen-test"] == nil {
-		t.Fatalf("unexpected configuration: %+v", cfg)
+func getAIEnvDefaults(t *testing.T) (defaults map[string]string, present bool) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	handleConfiguration(rec, httptest.NewRequest(http.MethodGet, "/api/configuration", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/configuration: %d %s", rec.Code, rec.Body.String())
 	}
-	if cfg.Apps["demo"] == nil || cfg.PredefinedEnv["KEEP"] != "1" {
-		t.Fatal("the rest of the workspace configuration was lost")
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
 	}
-	for name, want := range map[string]string{
-		"AI_BASE_URL": testAIEnv.BaseURL, "AI_API_KEY": "k1", "AI_CHAT_MODEL": "qwen-test",
-	} {
-		if got := cfg.PredefinedEnv[name]; got != want {
-			t.Errorf("shared %s = %q, want %q", name, got, want)
+	raw, present := payload["ai_env"]
+	if present {
+		if err := json.Unmarshal(raw, &defaults); err != nil {
+			t.Fatal(err)
 		}
 	}
-	settings, err := os.ReadFile(filepath.Join(os.Getenv("PI_CODING_AGENT_DIR"), "settings.json"))
-	if err != nil || !strings.Contains(string(settings), "qwen-test") {
-		t.Fatalf("Pi settings: %s, %v", settings, err)
-	}
-	if hash, _ := os.ReadFile(aiEnvHashPath()); strings.Contains(string(hash), "k1\n") || len(hash) != 65 {
-		t.Fatalf("unexpected hash file %q", hash)
-	}
+	return defaults, present
 }
 
-func TestAIEnvNeedsAllThreeVariables(t *testing.T) {
+// The variables are offered to the Private AI form, each on its own, and
+// never configure a provider.
+func TestAIEnvIsOnlyADefaultOfThePrivateAIForm(t *testing.T) {
 	withAIEnv(t, "{}", aiEnvSettings{})
-	if cfg := mustApplyAIEnv(t, false); cfg.Provider != "" {
-		t.Fatal("configured without variables")
+	if _, present := getAIEnvDefaults(t); present {
+		t.Fatal("ai_env present without variables")
 	}
-	aiEnv = aiEnvSettings{BaseURL: testAIEnv.BaseURL, Model: "m"}
-	if _, err := applyAIEnv(); err == nil || !strings.Contains(err.Error(), "AI_API_KEY") {
-		t.Fatalf("the missing variable is not named: %v", err)
+
+	aiEnv = aiEnvSettings{BaseURL: testAIEnv.BaseURL}
+	if got, _ := getAIEnvDefaults(t); len(got) != 1 || got["base_url"] != testAIEnv.BaseURL {
+		t.Fatalf("one variable set: ai_env = %v", got)
 	}
-	aiEnv = aiEnvSettings{BaseURL: "ai.example/v1", APIKey: "k", Model: "m"}
-	if _, err := applyAIEnv(); err == nil {
-		t.Fatal("accepted a base URL without a scheme")
+
+	aiEnv = testAIEnv
+	got, _ := getAIEnvDefaults(t)
+	if got["base_url"] != testAIEnv.BaseURL || got["api_key"] != "k1" || got["chat_model"] != "qwen-test" {
+		t.Fatalf("ai_env = %v", got)
 	}
-	if cfg, _ := loadWorkspaceConfig(); cfg.Provider != "" {
-		t.Fatal("a rejected .env changed the configuration")
+	if cfg, err := loadWorkspaceConfig(); err != nil || cfg.Provider != "" || cfg.BaseURL != "" {
+		t.Fatalf("the variables configured a provider: %+v, %v", cfg, err)
 	}
 }
 
-func TestAIEnvKeepsTheUIChoiceUntilItChanges(t *testing.T) {
+func TestAIEnvIsNotStoredByPost(t *testing.T) {
 	withAIEnv(t, "{}", testAIEnv)
-	cfg := mustApplyAIEnv(t, true)
-	mustApplyAIEnv(t, false)
-
-	cfg.Pi.Default = "other"
-	cfg.Models["other"] = &ModelLimits{}
-	if err := saveWorkspaceConfig(cfg); err != nil {
+	body := `{"provider":"ollama","models":{"m":{}},"pi":{"default":"m"},"ai_env":{"base_url":"http://stored.example/v1","api_key":"stored"}}`
+	rec := httptest.NewRecorder()
+	handleConfiguration(rec, httptest.NewRequest(http.MethodPost, "/api/configuration", strings.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/configuration: %d %s", rec.Code, rec.Body.String())
+	}
+	stored, err := os.ReadFile(filepath.Join(os.Getenv("WORKSPACE_DIR"), "trustant.json"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := mustApplyAIEnv(t, false); piDefaultModel(got) != "other" {
-		t.Fatal("a restart replaced the choice made in the UI")
+	if strings.Contains(string(stored), "ai_env") || strings.Contains(string(stored), "stored.example") {
+		t.Fatalf("ai_env was stored in the workspace configuration: %s", stored)
 	}
-
-	aiEnv.APIKey = "k2"
-	cfg = mustApplyAIEnv(t, true)
-	if !aiEnv.activeIn(cfg) || cfg.Models["other"] == nil {
-		t.Fatalf("a changed .env was not applied over the same endpoint: %+v", cfg)
-	}
-
-	cfg.Provider = ""
-	if err := saveWorkspaceConfig(cfg); err != nil {
-		t.Fatal(err)
-	}
-	mustApplyAIEnv(t, true)
 }
 
-func TestSkipSplash(t *testing.T) {
+func TestStaleAIEnvHashIsRemoved(t *testing.T) {
 	withAIEnv(t, "{}", testAIEnv)
-	handler := skipSplash(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	check := func(when, path string, redirected bool) {
-		t.Helper()
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-		if got := rec.Code == http.StatusFound && rec.Header().Get("Location") == "/applist.html"; got != redirected {
-			t.Errorf("%s: %s redirected = %v, want %v", when, path, got, redirected)
-		}
-	}
-	check("not configured", "/", false)
-	cfg := mustApplyAIEnv(t, true)
-	check("configured", "/", true)
-	check("configured", "/index.html", true)
-	check("configured", "/index.html?choose=1", false)
-	check("configured", "/applist.html", false)
-
-	aiEnvTestFailed.Store(true)
-	check("model test failed", "/", false)
-	aiEnvTestFailed.Store(false)
-
-	if err := os.WriteFile(initLockPath(), []byte("3"), 0600); err != nil {
+	path := stateDir("ai-env.sha256")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	check("initializing", "/", false)
-	os.Remove(initLockPath())
-
-	cfg.Provider = "ollama"
-	if err := saveWorkspaceConfig(cfg); err != nil {
+	if err := os.WriteFile(path, []byte("abc\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	check("another provider chosen", "/", false)
+	removeAIEnvHash()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("the hash file is still there: %v", err)
+	}
+	removeAIEnvHash() // missing file: no error, no panic
 }
 
-// A rejected key shows the splash with the endpoint's error, not the Ollama
-// Cloud sign-in, and a successful Retry restores the redirect.
-func TestAIEnvModelTest(t *testing.T) {
+// The splash is served as it is, with or without the variables: nothing
+// redirects / to the app list.
+func TestMainDoesNotSkipTheSplash(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(src), "skipSplash") {
+		t.Fatal("main.go wraps the static files in skipSplash again")
+	}
+}
+
+// A rejected key of a Private AI endpoint is reported as such, not as a
+// missing Ollama Cloud sign-in, and a retry with a working endpoint succeeds.
+func TestPrivateAIRejectedKeyIsAnError(t *testing.T) {
 	ok := false
 	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !ok {
@@ -184,23 +154,17 @@ func TestAIEnvModelTest(t *testing.T) {
 		fmt.Fprint(w, `{"choices":[{"message":{"content":"OK"}}]}`)
 	}))
 	defer stub.Close()
-	withAIEnv(t, "{}", aiEnvSettings{BaseURL: stub.URL + "/v1", APIKey: "bad", Model: "m"})
-	mustApplyAIEnv(t, true)
+	withAIEnv(t, fmt.Sprintf(`{"provider":"private","base_url":%q,"api_key":"bad","models":{"m":{"maxToken":131072,"maxOutput":32768}},"pi":{"default":"m"}}`, stub.URL+"/v1"), aiEnvSettings{})
 	configure := func() string {
 		rec := httptest.NewRecorder()
 		handleConfigure(rec, httptest.NewRequest(http.MethodGet, "/api/configure", nil))
 		return rec.Body.String()
 	}
-
-	checkAIEnv(false)
-	if !aiEnvTestFailed.Load() {
-		t.Fatal("a failed test was not recorded")
-	}
 	if out := configure(); strings.Contains(out, configureAuthRequiredPrefix) || !strings.Contains(out, "ERROR: Pi model test failed: Unauthorized") {
 		t.Fatalf("unexpected output: %s", out)
 	}
 	ok = true
-	if out := configure(); !strings.Contains(out, "DONE") || aiEnvTestFailed.Load() {
-		t.Fatalf("a successful retry did not clear the failure: %s", out)
+	if out := configure(); !strings.Contains(out, "DONE") {
+		t.Fatalf("the retry did not succeed: %s", out)
 	}
 }

@@ -36,25 +36,19 @@
     </div>
 
     <!-- Configure MCP (spec/1-index.md): how to connect the agents through the
-         installer's menu (macOS menu bar, Windows tray) or trumcp on Linux. -->
+         Trustant menu, the only way (macOS and Windows; none on Linux). -->
     <div id="mcpModal" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-[60]">
         <div class="nu-modal p-6 w-full max-w-lg mx-4 text-left">
             <h3 class="text-lg font-medium mb-1 flex items-center gap-2"><span data-mcp-icon="mcp" data-mcp-size="20"></span>Configure MCP</h3>
             <p class="text-sm text-[color:var(--nu-muted)] mb-3">
-                Build your Trustant apps from Claude, Claude Code or Codex.
+                Build your Trustant apps from Claude or Claude Code.
             </p>
             <div class="flex flex-wrap gap-4 mb-4 text-sm">
                 <span class="inline-flex items-center gap-1.5"><span data-mcp-icon="claude" data-mcp-size="20"></span>Claude</span>
                 <span class="inline-flex items-center gap-1.5"><span data-mcp-icon="claude" data-mcp-size="20"></span>Claude Code</span>
-                <span class="inline-flex items-center gap-1.5"><span data-mcp-icon="codex" data-mcp-size="20"></span>Codex</span>
-            </div>
-            <div class="flex gap-2 mb-4">
-                <button data-mcp-os="mac" onclick="McpConnect.render('mac')" class="nu-btn nu-btn-secondary">macOS</button>
-                <button data-mcp-os="windows" onclick="McpConnect.render('windows')" class="nu-btn nu-btn-secondary">Windows</button>
-                <button data-mcp-os="linux" onclick="McpConnect.render('linux')" class="nu-btn nu-btn-secondary">Linux</button>
             </div>
             <p id="mcpIntro" class="text-sm mb-2"></p>
-            <pre id="mcpCode" class="nu-mono text-xs bg-[color:var(--nu-rule)] rounded p-2 overflow-x-auto mb-2 hidden"></pre>
+            <img src="menu.png" alt="Trustant menu: Enable MCP, with Claude and Claude Code checked" class="w-72 max-w-full h-auto mx-auto mb-3">
             <ol id="mcpSteps" class="text-sm list-decimal pl-5 space-y-1 mb-5"></ol>
             <div class="flex justify-end">
                 <button onclick="McpConnect.close()" class="nu-btn nu-btn-primary">Close</button>
@@ -102,12 +96,11 @@
                 <button id="mcpCard" onclick="McpConnect.open()"
                     class="nu-card flex flex-col h-full text-left p-5 transition-colors border-dashed">
                     <div class="font-medium text-2xl mb-1 flex items-center gap-2"><span data-mcp-icon="mcp" data-mcp-size="22"></span>MCP</div>
-                    <div class="text-sm text-[color:var(--nu-ink)]">Build apps from your agent.</div>
-                    <div class="text-sm text-[color:var(--nu-muted)] mt-1">Claude, Claude Code, Codex or any MCP Apps compatible UI.</div>
-                    <div class="text-sm text-[color:var(--nu-muted)] mt-3">Connect your agent to this Trustant from the Trustant menu: it creates, edits, deploys and shows your apps. Click for the instructions.</div>
-                    <div class="flex flex-col gap-2 mt-auto pt-5 text-sm">
-                        <span class="inline-flex items-center gap-2"><span data-mcp-icon="claude" data-mcp-size="22"></span>Claude, Claude Code</span>
-                        <span class="inline-flex items-center gap-2"><span data-mcp-icon="codex" data-mcp-size="22"></span>Codex</span>
+                    <div class="text-sm text-[color:var(--nu-ink)]">Build apps straight with Claude.</div>
+                    <div class="text-sm text-[color:var(--nu-muted)] mt-1">All the features of Trustant straight inside Claude and Claude Code.</div>
+                    <div class="text-sm text-[color:var(--nu-muted)] mt-3">Enable it in the Trustant menu.</div>
+                    <div class="flex items-center justify-center gap-3 mt-auto pt-5 text-2xl font-medium">
+                        <span data-mcp-icon="claude" data-mcp-size="64"></span>Claude, Claude Code
                     </div>
                 </button>
 
@@ -321,7 +314,19 @@
             const modal = document.getElementById('privateModal');
             modal.classList.remove('hidden');
             modal.classList.add('flex');
-            document.getElementById('privateBaseUrl').focus();
+            // AI_BASE_URL and AI_API_KEY of main/.env are the defaults of this
+            // form (ai_env, spec/347-ai-env-defaults.md): the user confirms or
+            // changes them. A value already typed is kept.
+            const defaults = privateDefaults();
+            const baseUrl = document.getElementById('privateBaseUrl');
+            const apiKey = document.getElementById('privateApiKey');
+            if (!baseUrl.value && defaults.base_url) baseUrl.value = defaults.base_url;
+            if (!apiKey.value && defaults.api_key) apiKey.value = defaults.api_key;
+            baseUrl.focus();
+        }
+
+        function privateDefaults() {
+            return (currentConfig && currentConfig.ai_env) || {};
         }
 
         function hidePrivateModal() {
@@ -401,9 +406,12 @@
                 // A user-supplied endpoint carries no catalog metadata saying
                 // which model is suitable for coding, so guessing the first
                 // discovered one would silently pick an embedding or tiny
-                // model. Leave the default empty and make the user choose.
-                pi: { default: '' }
+                // model. Leave the default empty and make the user choose,
+                // unless main/.env names one the endpoint has (AI_CHAT_MODEL):
+                // it is then preselected on the configure screen.
+                pi: { default: models.includes(privateDefaults().chat_model) ? privateDefaults().chat_model : '' }
             });
+            delete cfg.ai_env;
             // Drop legacy fields if present.
             delete cfg.opencode;
             delete cfg.model_version;
