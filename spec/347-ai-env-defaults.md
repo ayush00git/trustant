@@ -39,10 +39,16 @@ time, as with every other provider.
 
 **MCP card** (`main/web/index.html`, `main/web/js/mcpconnect.js`, `main/web/menu.png`)
 
-- The MCP card of the provider choice shows `web/menu.png`, the Trustant menu
-  with **Enable MCP** open, in place of the agent icons, and its text names that
-  menu item: MCP is enabled there.
-- The Configure MCP modal says **Enable MCP** instead of **MCP**.
+- The MCP card of the provider choice says "Build apps with your agent.",
+  "Enable Claude, Claude Code.", names the **Enable MCP** menu item and shows a
+  large Claude icon with "Claude, Claude Code" at the bottom, as large as the
+  pictures of the other cards.
+- Codex is removed from the card and from the Configure MCP modal (text, icon,
+  `trumcp -x`).
+- The modal explains: Trustant menu (macOS menu bar, Windows system tray) →
+  **Enable MCP** → check Claude and Claude Code, with `web/menu.png`, a picture
+  of that menu; restart the agent; ask "list the Trustant apps" to see the
+  available apps.
 
 **Existing installations**
 
@@ -79,4 +85,5 @@ As planned. Notes:
 - Checked on the running server in the VM with the three variables set: `/`
   answers 200 with no redirect and `GET /api/configuration` carries `ai_env`.
   The pre-filled form itself was not opened in a browser.
-- MCP card: done as planned; the card was not opened in a browser.
+- MCP card: done as planned; `menu.png` reduced to 600 px, 34 KB. The card and
+  the modal were not opened in a browser.

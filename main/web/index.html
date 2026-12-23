@@ -41,12 +41,11 @@
         <div class="nu-modal p-6 w-full max-w-lg mx-4 text-left">
             <h3 class="text-lg font-medium mb-1 flex items-center gap-2"><span data-mcp-icon="mcp" data-mcp-size="20"></span>Configure MCP</h3>
             <p class="text-sm text-[color:var(--nu-muted)] mb-3">
-                Build your Trustant apps from Claude, Claude Code or Codex.
+                Build your Trustant apps from Claude or Claude Code.
             </p>
             <div class="flex flex-wrap gap-4 mb-4 text-sm">
                 <span class="inline-flex items-center gap-1.5"><span data-mcp-icon="claude" data-mcp-size="20"></span>Claude</span>
                 <span class="inline-flex items-center gap-1.5"><span data-mcp-icon="claude" data-mcp-size="20"></span>Claude Code</span>
-                <span class="inline-flex items-center gap-1.5"><span data-mcp-icon="codex" data-mcp-size="20"></span>Codex</span>
             </div>
             <div class="flex gap-2 mb-4">
                 <button data-mcp-os="mac" onclick="McpConnect.render('mac')" class="nu-btn nu-btn-secondary">macOS</button>
@@ -54,6 +53,7 @@
                 <button data-mcp-os="linux" onclick="McpConnect.render('linux')" class="nu-btn nu-btn-secondary">Linux</button>
             </div>
             <p id="mcpIntro" class="text-sm mb-2"></p>
+            <img id="mcpMenu" src="menu.png" alt="Trustant menu: Enable MCP, with Claude and Claude Code checked" class="w-72 max-w-full h-auto mx-auto mb-3 hidden">
             <pre id="mcpCode" class="nu-mono text-xs bg-[color:var(--nu-rule)] rounded p-2 overflow-x-auto mb-2 hidden"></pre>
             <ol id="mcpSteps" class="text-sm list-decimal pl-5 space-y-1 mb-5"></ol>
             <div class="flex justify-end">
@@ -102,9 +102,12 @@
                 <button id="mcpCard" onclick="McpConnect.open()"
                     class="nu-card flex flex-col h-full text-left p-5 transition-colors border-dashed">
                     <div class="font-medium text-2xl mb-1 flex items-center gap-2"><span data-mcp-icon="mcp" data-mcp-size="22"></span>MCP</div>
-                    <div class="text-sm text-[color:var(--nu-ink)]">Build apps with Claude or Claude Code.</div>
-                    <div class="text-sm text-[color:var(--nu-muted)] mt-3">Enable it from the Trustant menu, <b>Enable MCP</b>: your agent creates, edits, deploys and shows your apps. Click for the instructions.</div>
-                    <img src="menu.png" alt="Trustant menu: Enable MCP, with Claude and Claude Code checked" class="w-full h-auto mt-auto pt-5">
+                    <div class="text-sm text-[color:var(--nu-ink)]">Build apps with your agent.</div>
+                    <div class="text-sm text-[color:var(--nu-muted)] mt-1">Enable Claude, Claude Code.</div>
+                    <div class="text-sm text-[color:var(--nu-muted)] mt-3">Check them under <b>Enable MCP</b> in the Trustant menu: your agent creates, edits, deploys and shows your apps. Click for the instructions.</div>
+                    <div class="flex items-center justify-center gap-3 mt-auto pt-5 text-2xl font-medium">
+                        <span data-mcp-icon="claude" data-mcp-size="64"></span>Claude, Claude Code
+                    </div>
                 </button>
 
             </div>
