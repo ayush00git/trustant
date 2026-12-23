@@ -31,15 +31,17 @@ migration.
 Issue #320. The provider choice modal has an **MCP card** after the provider
 cards, in the same style (dashed border: it is not a provider). It shows the
 MCP icon and title, "Build apps from your agent.", "Claude, Claude Code,
-Codex or any MCP Apps compatible UI.", a short text, and at the bottom the
-Claude icon once for "Claude, Claude Code", then the Codex icon for "Codex". The grid is `md:grid-cols-4`, `md:grid-cols-3` when the Sovereign AI
+Codex or any MCP Apps compatible UI.", a short text naming the **Enable MCP**
+menu item, and at the bottom `web/menu.png`, a picture of the Trustant menu with
+**Enable MCP** open and its agents checked (issue #347; it replaces the agent
+icons). The grid is `md:grid-cols-4`, `md:grid-cols-3` when the Sovereign AI
 card is removed. Clicking the card opens a modal (`web/js/mcpconnect.js`)
 explaining how to connect Claude (the desktop app), Claude Code and Codex to
 the local Trustant (`trumcp`, registered as `trustant-desktop`):
 
 - Tabs **macOS / Windows / Linux**, preselected from the browser's platform
   (the browser runs on the host; on Windows Trustant runs in WSL).
-- **macOS**: click the Trustant icon in the menu bar → **MCP** → check
+- **macOS**: click the Trustant icon in the menu bar → **Enable MCP** → check
   **Claude**, **Claude Code**, **Codex**. **Windows**: the same from the
   Trustant icon in the system tray. A checkmark means connected; clicking
   again disconnects; an item is greyed out when the agent's configuration
@@ -49,7 +51,7 @@ the local Trustant (`trumcp`, registered as `trustant-desktop`):
 - **Linux**: no installer menu; the `~/.local/bin/trumcp -d|-c|-x`, `-l` and
   `-C -D -X` commands.
 - Then: restart the agent and ask it to "list the Trustant apps".
-- **Icons** (inline SVG from Simple Icons, CC0, listed in `legal/deps.manual.txt`): the MCP icon on the card and in the modal title; Claude / Claude Code / Codex icons on the card and a row Claude / Claude Code (Claude icon, brand colour `#D97757`) / Codex (OpenAI icon) under the subtitle. MCP and OpenAI icons follow the text colour.
+- **Icons** (inline SVG from Simple Icons, CC0, listed in `legal/deps.manual.txt`): the MCP icon on the card and in the modal title; in the modal a row Claude / Claude Code (Claude icon, brand colour `#D97757`) / Codex (OpenAI icon) under the subtitle. MCP and OpenAI icons follow the text colour.
 
 ## Workspace initialization gate
 

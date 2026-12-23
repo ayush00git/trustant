@@ -83,7 +83,7 @@ window.McpConnect = (() => {
         return {
             intro: 'Trustant connects to your agents through its own menu:',
             steps: [
-                menu + ', then open MCP.',
+                menu + ', then open Enable MCP.',
                 'Check ' + AGENTS.map((a) => a.item).join(', ') + ': a checkmark means the agent is connected to Trustant; click it again to disconnect.',
                 ...after,
             ],

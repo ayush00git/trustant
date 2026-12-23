@@ -37,6 +37,13 @@ time, as with every other provider.
   endpoint lists it, empty otherwise. The user still lands on
   `configure.html?setup=1` to confirm or change the model.
 
+**MCP card** (`main/web/index.html`, `main/web/js/mcpconnect.js`, `main/web/menu.png`)
+
+- The MCP card of the provider choice shows `web/menu.png`, the Trustant menu
+  with **Enable MCP** open, in place of the agent icons, and its text names that
+  menu item: MCP is enabled there.
+- The Configure MCP modal says **Enable MCP** instead of **MCP**.
+
 **Existing installations**
 
 - A workspace that #336 configured from `.env` keeps that provider: it is in the
@@ -72,3 +79,4 @@ As planned. Notes:
 - Checked on the running server in the VM with the three variables set: `/`
   answers 200 with no redirect and `GET /api/configuration` carries `ai_env`.
   The pre-filled form itself was not opened in a browser.
+- MCP card: done as planned; the card was not opened in a browser.

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Be brief. Never end a reply by offering more help ("if you need anything else, just ask", "se ti serve altro, dimmi pure"): when there is nothing to add, just say "ok". Do not report that you followed these instructions (that the plan is in the issue and the spec, that the branch exists, that you waited before implementing): say only what changed and what needs a decision. Update the specs under spec/*.md when change code.
+Be brief. Never end a reply by offering more help ("if you need anything else, just ask", "se ti serve altro, dimmi pure"): when there is nothing to add, just say "ok". Do not report that you followed these instructions (that the plan is in the issue and the spec, that the branch exists, that you waited before implementing): say only what changed and what needs a decision. Do not narrate work in progress ("I am running a command", "I will tell you how it ends"), by text or by voice: the user knows; speak when there is a result or a question. Update the specs under spec/*.md when change code.
 
 This file provides guidance to coding agents (Claude Code, Codex, Pi, …) when working with code in this repository. It is the single source: `CLAUDE.md` only imports it with `@AGENTS.md`, so edit this file, never CLAUDE.md.
 
