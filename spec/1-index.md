@@ -30,8 +30,7 @@ migration.
 
 Issue #320. The provider choice modal has an **MCP card** after the provider
 cards, in the same style (dashed border: it is not a provider). It shows the
-MCP icon and title, "Build apps from your agent.", "Claude, Claude Code
-or any MCP Apps compatible UI.", a short text naming the **Enable MCP**
+MCP icon and title, "Build apps with Claude or Claude Code.", a short text naming the **Enable MCP**
 menu item, and at the bottom `web/menu.png`, a picture of the Trustant menu with
 **Enable MCP** open and its agents checked (issue #347; it replaces the agent
 icons). The grid is `md:grid-cols-4`, `md:grid-cols-3` when the Sovereign AI
