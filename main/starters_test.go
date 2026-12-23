@@ -41,6 +41,11 @@ func TestSanitizeStarters(t *testing.T) {
 	if starters[0].Name != "trureact" || starters[1].Name != "truvue" {
 		t.Fatalf("not sorted by name: %+v", starters)
 	}
+	// trureact is first also when another name sorts before it (issue #349).
+	first := sanitizeStarters(append([]starter{{Name: "alpha", Repo: "trustable-ai/alpha"}, {Name: "zeta", Repo: "trustable-ai/zeta"}}, entries...))
+	if got := []string{first[0].Name, first[1].Name, first[2].Name, first[3].Name}; strings.Join(got, ",") != "trureact,alpha,truvue,zeta" {
+		t.Fatalf("trureact not first, then by name: %v", got)
+	}
 	// No templates in the index entry: falls back to the global default.
 	if starters[0].Templates != defaultNotebookRepository {
 		t.Errorf("templates = %q, want %q", starters[0].Templates, defaultNotebookRepository)

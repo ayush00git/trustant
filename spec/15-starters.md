@@ -52,7 +52,8 @@ Returns the sanitized index — both halves of it:
                                 "icon": "...", "description": "..." } ] } }
 ```
 
-`starters` is sorted by `name`. `applications` keeps the published order within
+`starters` has `trustable-ai/trureact` first (issue #349: the form preselects
+the first row), then the others sorted by `name`. `applications` keeps the published order within
 each group (`index.py` already sorts by `(title, name)`). An optional
 `"warning"` string may accompany either.
 
