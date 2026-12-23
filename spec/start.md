@@ -84,7 +84,9 @@ INT/TERM so the cleanup after a Ctrl-C is still logged. Gitignored.
 `start.sh` exports `LIMA_HOME=<checkout>/data/lima`, so the instance is
 `data/lima/trudev/` in the checkout rather than `~/.lima/trudev/`, and the Lima
 identity is `data/lima/_config/user`. Every `limactl` call inherits it. `data/`
-is git-ignored and in `.air.toml`'s `exclude_dir`. It sits inside the
+is git-ignored and in `.air.toml`'s `exclude_dir`. `main/data/`, where
+`.env.dist` puts the workspace and the workbench, is in `exclude_dir` too: a
+launch writing there must not make Air rebuild and restart the server. It sits inside the
 virtiofs-mounted checkout, so the guest can see its own disk files — harmless.
 
 - macOS caps a unix socket path at 103 bytes and Lima keeps its sockets in the
