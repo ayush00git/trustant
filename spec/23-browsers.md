@@ -68,6 +68,11 @@ added by `trustant-auth.js`).
   bad JSON → 400; non-POST → 405. A service error is a **tool error**
   (200, `isError: true`, the message as text), which the view shows. Body
   limit 16 MB; each call has a 30 s timeout.
+- **Env tab** (`browseEnvCall`, issue #353). `view/env` is `mcpview-env.html`,
+  and `call` takes `env_get` and `env_save` for the given app (no services
+  snapshot); `status` lists `env` as always configured. Here `env_save` does not
+  redeploy: its result carries `redeploy: true` and the page runs its own
+  Redeploy (spec/3-app.md "Env tab").
 - **API tab** (`browseAPICall`). `view/api` is the MCP API tab page
   (`mcpview-api.html`, spec/22-mcpserver.md §6a), and `call` also takes its two
   tools for the given app, without the services snapshot: `action_list` (the

@@ -336,6 +336,7 @@ func handleBrowse(w http.ResponseWriter, r *http.Request) {
 		services := browseServiceStatus(cfg, err)
 		// The API tab needs no service: only the app's functions.
 		services["api"] = map[string]any{"configured": true, "title": "API"}
+		services["env"] = map[string]any{"configured": true, "title": "Env"}
 		writeJSONStatus(w, http.StatusOK, map[string]any{"app": app, "services": services})
 	case strings.HasPrefix(rest, "view/"):
 		if r.Method != http.MethodGet {
@@ -348,6 +349,8 @@ func handleBrowse(w http.ResponseWriter, r *http.Request) {
 			page = b.page()
 		} else if id == "api" {
 			page = renderView(mcpViewAPI)
+		} else if id == "env" {
+			page = renderView(mcpViewEnv)
 		} else {
 			http.NotFound(w, r)
 			return
@@ -372,12 +375,16 @@ func handleBrowse(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, known := browseTools()[req.Name]
-		if !known && !browseAPITools[req.Name] {
+		if !known && !browseAPITools[req.Name] && !browseEnvTools[req.Name] {
 			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("unknown browser tool %q", req.Name)})
 			return
 		}
 		if !namePattern.MatchString(req.App) {
 			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "invalid app name"})
+			return
+		}
+		if browseEnvTools[req.Name] {
+			writeJSONStatus(w, http.StatusOK, browseEnvCall(req.App, req.Name, req.Arguments))
 			return
 		}
 		if !known {
@@ -394,6 +401,9 @@ func handleBrowse(w http.ResponseWriter, r *http.Request) {
 // /mcp are the tools of the same name. Here they work on the app the panel
 // was opened for: its functions, called on its own OPS_HOST, /api/my/... only.
 var browseAPITools = map[string]bool{"action_list": true, "app_fetch": true}
+
+// browseEnvTools are the calls of the Env tab (mcpview-env.html, mcpenv.go).
+var browseEnvTools = map[string]bool{"env_get": true, "env_save": true}
 
 func browseAPICall(ctx context.Context, app, name string, raw json.RawMessage) *browseResult {
 	if _, err := os.Stat(appRootFor(app)); err != nil {

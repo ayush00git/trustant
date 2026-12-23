@@ -38,7 +38,6 @@
     </script>
     <script src="tailwind.js"></script>
     <script src="trustant-auth.js"></script>
-    <script src="js/envtable.js"></script>
     <script src="js/marked.min.js"></script>
     <script src="js/xterm.min.js"></script>
     <script src="js/xterm-addon-fit.min.js"></script>
@@ -103,7 +102,7 @@
                     <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.573-1.066z"/><circle cx="12" cy="12" r="3"/></svg>
                 </button>
                 <div id="configMenu" class="nu-flyout hidden absolute top-0 left-full ml-2 nu-dropdown py-1 z-50 min-w-[170px]" role="menu">
-                    <button id="configEnv" onclick="hideConfigMenu(); showEnvModal()"
+                    <button id="configEnv" onclick="hideConfigMenu(); showEnvTab()"
                         class="nu-menu-item">
                         <svg class="w-4 h-4 text-[color:var(--nu-brand)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.573-1.066z"/><circle cx="12" cy="12" r="3"/></svg>
                         Env
@@ -470,35 +469,6 @@
             </div>
             <div id="skillsEmpty" class="hidden p-8 text-center text-[color:var(--nu-muted)]">No skills found. Click "Update Skills to Latest" to install.</div>
             <div id="skillsError" class="hidden p-4 text-left text-red-700 text-sm nu-code nu-output mx-4 mb-4 max-h-48 overflow-y-auto whitespace-pre-wrap"></div>
-        </div>
-    </div>
-
-    <!-- Env Modal (editable) -->
-    <div id="envModal" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-50">
-        <div class="nu-modal w-full max-w-4xl mx-4 max-h-[80vh] flex flex-col">
-            <div class="flex items-center justify-between p-4 border-b border-[color:var(--nu-rule)]">
-                <h3 class="text-lg font-medium">Environment Variables</h3>
-                <button onclick="hideEnvModal()" class="nu-close text-2xl leading-none">&times;</button>
-            </div>
-            <div id="envMissingBanner" class="hidden mx-4 mt-4 p-3 text-sm border border-red-500 text-red-700 rounded"></div>
-            <div id="envLoading" class="p-8 text-center text-[color:var(--nu-muted)]">Loading...</div>
-            <div id="envContent" class="hidden flex-1 overflow-y-auto p-4">
-                <table class="nu-table text-sm min-w-[720px]">
-                    <thead>
-                        <tr>
-                            <th class="text-left">Variable</th>
-                            <th class="text-left">Development</th>
-                            <th class="text-left">Production</th>
-                            <th class="text-right">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody id="envTableBody"></tbody>
-                </table>
-            </div>
-            <div id="envError" class="hidden p-4 text-left text-red-700 text-sm nu-code nu-output mx-4 mb-4 max-h-48 overflow-y-auto whitespace-pre-wrap"></div>
-            <div class="flex gap-3 p-4 border-t border-[color:var(--nu-rule)]">
-                <button onclick="hideEnvModal()" class="nu-btn nu-btn-secondary flex-1">Close</button>
-            </div>
         </div>
     </div>
 
@@ -1145,7 +1115,6 @@
                 }
                 hideUnsavedModal();
                 for (const [menuId] of RAIL_MENUS) hideRailMenu(menuId);
-                hideEnvModal();
                 hideSkillsModal();
                 hideSkillsUpdateModal();
                 hideRouteModal();
@@ -1186,10 +1155,6 @@
 
         document.getElementById('unsavedModal').addEventListener('click', (e) => {
             if (e.target === e.currentTarget) hideUnsavedModal();
-        });
-
-        document.getElementById('envModal').addEventListener('click', (e) => {
-            if (e.target === e.currentTarget) hideEnvModal();
         });
 
         document.getElementById('skillsModal').addEventListener('click', (e) => {
@@ -1277,6 +1242,7 @@
         // shows its view in place of the chat.
         // Tab icons, the same as the MCP workbench view's (mcpview-workbench.html).
         const CHAT_TAB_ICONS = {
+            env: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h10M18 18h2"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg>',
             chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
             api: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13M13 4l4 4-4 4"/><path d="M20 16H7M11 12l-4 4 4 4"/></svg>',
             postgres: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>',
@@ -1288,6 +1254,7 @@
         };
         const CHAT_TABS = [
             { id: 'chat', label: 'Chat', icon: CHAT_TAB_ICONS.chat },
+            { id: 'env', label: 'Env', browser: true, icon: CHAT_TAB_ICONS.env },
             { id: 'api', label: 'API', browser: true, icon: CHAT_TAB_ICONS.api },
             { id: 'postgres', label: 'SQL', browser: true, icon: CHAT_TAB_ICONS.postgres },
             { id: 'redis', label: 'Cache', browser: true, icon: CHAT_TAB_ICONS.redis },
@@ -1467,12 +1434,25 @@
                     view.id = 'browser-' + t.id;
                     view.className = 'wb-tab-view';
                     body.appendChild(view);
-                    if (window.TrustantViewHost) window.TrustantViewHost.mount(view, t.id, appName);
+                    if (window.TrustantViewHost) window.TrustantViewHost.mount(view, t.id, appName, { onToolResult: onViewToolResult });
                     else view.textContent = 'The browser host did not load.';
                 }
                 if (view) view.classList.toggle('hidden', t.id !== active);
             }
             renderChatTabs(active);
+        }
+
+        // The Env tab saved (spec/353-env-tab.md): redeploy, so the functions
+        // and the dev server get the new variables.
+        function onViewToolResult(name, result) {
+            const data = result && result.structuredContent;
+            if (name === 'env_save' && result && !result.isError && data && data.redeploy) redeploy();
+        }
+
+        // Config → Env: the Env tab of the Chat panel.
+        function showEnvTab() {
+            panelState.tab = 'env';
+            setPanel('chat', true);
         }
 
         function renderChatTabs(active) {
@@ -1702,68 +1682,6 @@
             // Closing the page should not leave a shell attached to a dead socket.
             window.addEventListener('beforeunload', closeTerminal);
         })();
-
-        // Env functions
-        //
-        // The table logic lives in js/envtable.js, shared with appconfig.html and
-        // applist.html. This modal is a READ-ONLY view of what the launched app
-        // received: editing belongs to the app list's Env action, because the
-        // values can come from the workspace-wide shared pool and a second
-        // editor here would be a second place to get them wrong.
-        // No `const envTable` here: register() puts the instance on window, which
-        // is the binding the table's inline handlers resolve to.
-        EnvTable.register('envTable', new EnvTable({
-            appName: appName,
-            tbodyId: 'envTableBody',
-            columns: 4,
-            readOnly: true,
-            onChange: () => updateEnvMissingBanner()
-        }));
-
-        function showEnvModal(options) {
-            const opts = options || {};
-            document.getElementById('envModal').classList.remove('hidden');
-            document.getElementById('envModal').classList.add('flex');
-            loadEnvVars(Boolean(opts.highlightMissing));
-        }
-
-        function hideEnvModal() {
-            if (envTable.hasUnsavedChanges() &&
-                !confirm('You have unsaved changes. Are you sure you want to close?')) {
-                return;
-            }
-            document.getElementById('envModal').classList.add('hidden');
-            document.getElementById('envModal').classList.remove('flex');
-        }
-
-        function updateEnvMissingBanner() {
-            const banner = document.getElementById('envMissingBanner');
-            const missing = envTable.highlightMissing ? envTable.missingNames() : [];
-
-            if (missing.length > 0) {
-                banner.textContent = `${missing.length} required variable${missing.length === 1 ? ' has' : 's have'} no value. Fill them in from the app list's Env action.`;
-                banner.classList.remove('hidden');
-            } else {
-                banner.classList.add('hidden');
-            }
-        }
-
-        async function loadEnvVars(highlightMissing) {
-            document.getElementById('envLoading').classList.remove('hidden');
-            document.getElementById('envContent').classList.add('hidden');
-            document.getElementById('envError').classList.add('hidden');
-
-            try {
-                envTable.highlightMissing = Boolean(highlightMissing);
-                await envTable.load();
-                document.getElementById('envLoading').classList.add('hidden');
-                document.getElementById('envContent').classList.remove('hidden');
-            } catch (error) {
-                document.getElementById('envLoading').classList.add('hidden');
-                document.getElementById('envError').textContent = error.message;
-                document.getElementById('envError').classList.remove('hidden');
-            }
-        }
 
         // Skills functions
         function showSkillsModal() {

@@ -27,7 +27,9 @@
  * Go handlers as the MCP tools. trustant-auth.js adds the CSRF header to that
  * fetch, as for every other /api call of this page.
  *
- * window.TrustantViewHost.mount(container, browserId, app)
+ * window.TrustantViewHost.mount(container, browserId, app, options)
+ *   options.onToolResult(name, result): called when a view's tool call
+ *   answered; the Env tab's env_save is how the page starts its redeploy.
  * window.TrustantViewHost.setTheme('light' | 'dark')
  *
  * app is the name the page fixed at load. It is never re-read from the NAME
@@ -74,7 +76,8 @@
         return data;
     }
 
-    function mount(container, browserId, app) {
+    function mount(container, browserId, app, options) {
+        const onToolResult = options && options.onToolResult;
         const frame = document.createElement('iframe');
         // allow-downloads: the bucket views save files; allow-popups: open
         // links. Never allow-same-origin — that would hand the view this page.
@@ -113,7 +116,10 @@
                 break;
             case 'tools/call':
                 callTool(app, m.params).then(
-                    (result) => reply(m.id, result),
+                    (result) => {
+                        reply(m.id, result);
+                        if (onToolResult) onToolResult(m.params && m.params.name, result);
+                    },
                     (err) => fail(m.id, -32603, err.message || String(err))
                 );
                 break;

@@ -132,7 +132,7 @@ once. The order in the workspace is the order of the menu.
 
 The Chat panel starts with a tab strip (`#chatTabs`, `.wb-tabs`, one
 `#chatTab-<id>` button each), in the order of the MCP workbench view: **Chat**,
-**API** — the app's functions called with parameters, a sub-path and headers
+**Env** — the environment variables, editable (see "Env tab") — **API** — the app's functions called with parameters, a sub-path and headers
 (the API tab of [22-mcpserver.md](22-mcpserver.md) §6a, served like a browser) —
 then **SQL** (PostgreSQL), **Cache** (Redis), **VectorDB** (Milvus), **Web** and
 **Data**, the data browsers of [23-browsers.md](23-browsers.md), and **Code**, the
@@ -169,7 +169,7 @@ assistant. The active tab is underlined and saved as `tab` in
 
 The **Config** menu (gear) groups, in this order:
 
-1. **Env** (gear icon) — opens the read-only environment-variables modal described in "Env (Read-only)".
+1. **Env** (gear icon) — opens the Env tab of the Chat panel, described in "Env tab".
 2. **Skills** (book icon) — opens the Skills modal described in "Skills" ([7-skills.md](7-skills.md)).
 3. **AGENTS.md** (brain icon) — opens the AGENTS.md editor described in "AGENTS.md".
 
@@ -347,55 +347,38 @@ Clicking on the button back will:
   - invoke the DELETE /api/launch to stop running subprocess
   - navigate to applist.html
 
-# Env (Read-only)
+# Env tab
 
-The **Env** entry of the Config menu opens a modal showing the
-environment variables the launched app received. It is a **viewer, not an
-editor**.
+Issue #353 ([353-env-tab.md](353-env-tab.md)). The environment variables are the
+**Env** tab of the Chat panel, right after Chat, and they are editable there.
+The **Env** entry of the Config menu turns the Chat panel on and selects that
+tab (`showEnvTab`); there is no Env modal any more.
 
-Editing lives in the app list's **Env** action
-([appconfig.html](../main/web/appconfig.html)). The values can come from the
-workspace-wide shared pool (see [18-shared.md](18-shared.md)), and a second
-editor here would be a second place to get them wrong; the pool itself is edited
-on the Configure page and through each app's **Share** button, neither of which
-this modal can reach.
+The tab is the sandboxed view `mcpview-env.html`, the same page as the ENV tab
+of the MCP workbench view, mounted like a browser (`/api/browse/view/env`, calls
+through `/api/browse/call`): a table Variable / Development / Production.
 
-The modal fetches `GET /api/appconfig/<name>` and renders a table with columns:
-VARIABLE, Development, Production, Actions.
+- Fixed rows (`OPS_USER`, `OPS_PASSWORD`, `OPS_APIHOST`, `OPS_REPO`,
+  `OPS_SKILLS`) are shown, tagged "fixed", not edited; `OPS_PASSWORD` reads
+  "(hidden)" — its value is not sent to the view.
+- Imported rows (declared in `.env.dist`) are shown, tagged "imported", not
+  edited: their value comes from the workspace-wide shared pool
+  ([18-shared.md](18-shared.md)) and is re-pointed in the app list's **Share**
+  → Import, so the tab is not a second place to get them wrong.
+- Every other row is editable: both values, and the name of a row just added.
+  **Add** appends a row, ✕ deletes one, **Reload** reads the variables again and
+  discards the edits.
+- **Save & Redeploy** (enabled when something changed; also Ctrl/Cmd+S) checks
+  the rows (a name is `[A-Za-z_][A-Za-z0-9_]*`, no duplicates, a row needs a
+  value), calls `env_save`, and the page then runs its full **Redeploy**
+  (`redeploy()`, `/api/redeploy`), so the functions and the dev server get the
+  new values. `viewhost.js` reports each tool result of a view to the page
+  (`mount(..., {onToolResult})`); a successful `env_save` whose result has
+  `redeploy: true` is what starts it.
 
-- Every cell renders as static text and the Actions column is empty. This is the
-  table-level `readOnly` option on `EnvTable`, distinct from the per-row
-  `readonly` flag the editable hosts use for the server-supplied `OPS_*` keys.
-  With it set, `add()`, `save()`, `importEnvText()` and `applyPredefined()` are
-  inert, so a stray caller cannot mutate a table the user cannot see is editable.
-- The footer carries **Close** alone: no Add Variable, no Save.
-- There are no unsaved changes to confirm on close.
-
-## Missing variables
-
-When the modal is opened for missing variables, empty Development cells are
-flagged and a banner reads "N required variables have no value. Fill them in
-from the app list's Env action." (singular "1 required variable has no value").
-The banner is informational: the fix is made in the app list's editor, not here.
-
-The blocked-launch flow itself does **not** live here — it belongs to the page
-that owns the launch. [applist.html](../main/web/applist.html) renders the same
-editor in place of the launch modal and resumes the launch on Save, in one
-step (see [4-launch.md](4-launch.md)). This modal is the ordinary per-app
-editor, reachable any time from the Config menu.
-
-## Shared implementation
-
-The render/edit/save logic lives in
-[web/js/envtable.js](../main/web/js/envtable.js) and is shared with
-[appconfig.html](../main/web/appconfig.html) and
-[applist.html](../main/web/applist.html), so the hosts cannot drift apart. The module
-owns the table; each host page supplies its own element ids and buttons. This
-modal passes `readOnly: true`; the app-list editor adds **Add from shared**, and
-the blocked-launch flow adds the missing-variable banner and resumes the launch
-on Save.
-
-The modal can be closed with the X button, Escape key, or clicking the backdrop.
+The app list's **Env** action ([appconfig.html](../main/web/appconfig.html))
+stays: it is where a variable gets a value before the first launch, and where
+`.env` text is imported.
 
 # Files
 

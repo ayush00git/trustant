@@ -325,10 +325,11 @@ src/ is the React frontend.
 - Writing a function deploys it at once (ops ide deploy packages/<pkg>/<name>) and the result gives its URL
   $OPS_HOST/api/my/<pkg>/<name>; a failed deploy is an error with the output. Use deploy:false while writing
   several files of one function, then action_deploy. action_list shows the functions, action_invoke tests one.
-- The user sees the app in one Trustant view with the tabs APP API SQL CACHE VECTORDB WEB DATA CODE PUBLISH;
+- The user sees the app in one Trustant view with the tabs APP ENV API SQL CACHE VECTORDB WEB DATA CODE PUBLISH;
   each view tool opens it on its own tab: app_show (APP), app_publish (PUBLISH), db_postgres, db_redis,
-  db_milvus, bucket_web, bucket_data (the data tabs), app_api (API, where the user calls the functions)
-  and app_code (CODE, the app's files).
+  db_milvus, bucket_web, bucket_data (the data tabs), app_api (API, where the user calls the functions),
+  app_code (CODE, the app's files) and app_env (ENV, where the user edits the environment variables: you
+  get their names, never their values; saving there redeploys the functions).
 - Call app_show after every change to the frontend (src/, package.json, ...): it bundles the frontend into one
   page and shows it to the user in the APP tab. The page's fetch() to /api/my/... goes through Trustant to the
   deployed functions (app_fetch).
@@ -375,6 +376,7 @@ func newTrustantMCPServer() *mcp.Server {
 	registerMCPPushTools(s)
 	registerMCPBrowseTools(s)
 	registerMCPWorkbenchView(s)
+	registerMCPEnvTools(s)
 	return s
 }
 

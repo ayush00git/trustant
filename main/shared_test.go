@@ -714,21 +714,31 @@ func TestShareButtonIsOnTheAppListAndNotTheEnvEditor(t *testing.T) {
 	}
 }
 
-func TestWorkbenchEnvModalIsReadOnly(t *testing.T) {
+// The workbench edits the variables in the Env tab (issue #353), a sandboxed
+// view: app.html has no env table of its own, and the tab does not edit the
+// imported rows, which belong to the shared pool.
+func TestWorkbenchEnvIsTheEnvTab(t *testing.T) {
 	body, err := os.ReadFile("web/app.html")
 	if err != nil {
 		t.Fatalf("read app.html: %s", err)
 	}
 	src := string(body)
-	if !strings.Contains(src, "readOnly: true") {
-		t.Fatalf("app.html must register its env table read-only")
+	for _, gone := range []string{"EnvTable", "envModal", "js/envtable.js"} {
+		if strings.Contains(src, gone) {
+			t.Errorf("app.html still has %q: the Env modal became the Env tab", gone)
+		}
 	}
-	// Editing belongs to the app list's Env action.
-	if strings.Contains(src, "saveEnvVars()") {
-		t.Fatalf("app.html still offers a Save path for env vars")
+	for _, want := range []string{"{ id: 'env', label: 'Env', browser: true", "showEnvTab()", "name === 'env_save'"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("app.html must contain %q", want)
+		}
 	}
-	if strings.Contains(src, "envTable.add()") {
-		t.Fatalf("app.html still offers Add Variable")
+	if at, api := strings.Index(src, "{ id: 'env', label: 'Env'"), strings.Index(src, "{ id: 'api', label: 'API'"); at < 0 || at > api ||
+		strings.Index(src, "{ id: 'chat', label: 'Chat'") > at {
+		t.Error("Env must be the tab right after Chat")
+	}
+	if !envLocked(EnvVar{Imported: true}) || !envLocked(EnvVar{Readonly: true}) || envLocked(EnvVar{Name: "MINE"}) {
+		t.Error("the Env tab must lock the fixed and the imported rows only")
 	}
 }
 

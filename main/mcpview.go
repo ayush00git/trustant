@@ -16,8 +16,8 @@
 package main
 
 // The workbench view (spec/22-mcpserver.md §6a, issue #322): one MCP App,
-// ui://trustant/workbench.html, with the tabs APP API SQL CACHE
-// VECTORDB WEB DATA CODE PUBLISH (Reload before PUBLISH). Every view tool (app_show, app_publish, db_*,
+// ui://trustant/workbench.html, with the tabs APP ENV API SQL CACHE
+// VECTORDB WEB DATA CODE PUBLISH (Reload before PUBLISH). Every view tool (app_show, app_env, app_publish, db_*,
 // bucket_*, app_api, app_code) opens it on its own tab. The shell
 // (mcpview-workbench.html) loads each tab's page with the app-only view_page
 // tool into a sandboxed srcdoc iframe and plays the MCP Apps host for it,
@@ -52,6 +52,7 @@ var mcpViewAPI string
 // mcpViewTabs are the workbench tabs, in order, with the tool that opens each.
 var mcpViewTabs = []struct{ ID, Title, Tool string }{
 	{"app", "App", "app_show"},
+	{"env", "Env", "app_env"},
 	{"api", "API", "app_api"},
 	{"postgres", "SQL", "db_postgres"},
 	{"redis", "Cache", "db_redis"},
@@ -112,6 +113,8 @@ func viewPage(ctx context.Context, id string) (string, error) {
 		return renderView(mcpViewCode), nil
 	case "api":
 		return renderView(mcpViewAPI), nil
+	case "env":
+		return renderView(mcpViewEnv), nil
 	}
 	if b, ok := browserByID(id); ok {
 		return b.page(), nil
@@ -120,7 +123,7 @@ func viewPage(ctx context.Context, id string) (string, error) {
 }
 
 type mcpViewPageArgs struct {
-	ID     string `json:"id" jsonschema:"the tab: app, publish, postgres, redis, milvus, web, data, api or code"`
+	ID     string `json:"id" jsonschema:"the tab: app, env, publish, postgres, redis, milvus, web, data, api or code"`
 	Offset *int   `json:"offset,omitempty" jsonschema:"byte offset of the piece to return; omitted: the whole page"`
 }
 
@@ -195,6 +198,6 @@ func registerMCPWorkbenchView(s *mcp.Server) {
 	})
 
 	s.AddResource(viewResource(mcpWorkbenchURI, "workbench-view", "Trustant",
-		"The current app in tabs: the app itself, publishing, its PostgreSQL, Redis and Milvus data, its web and data buckets, its functions and its code (MCP App view of app_show, app_publish, db_*, bucket_*, app_api and app_code).",
+		"The current app in tabs: the app itself, publishing, its PostgreSQL, Redis and Milvus data, its environment variables, its web and data buckets, its functions and its code (MCP App view of app_show, app_env, app_publish, db_*, bucket_*, app_api and app_code).",
 		mcpViewWorkbench))
 }

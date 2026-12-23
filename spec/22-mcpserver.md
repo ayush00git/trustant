@@ -284,12 +284,13 @@ The servers listed in the private launch config (`~/.config/trustant/runtime/<ap
 
 Issue #322. Every view of the current app is a tab of **one** MCP App, `ui://trustant/workbench.html`:
 
-**APP · PUBLISH · SQL · CACHE · VECTORDB · WEB · DATA · API · CODE**
+**APP · ENV · API · SQL · CACHE · VECTORDB · WEB · DATA · CODE · PUBLISH**
 
 | Tool | Tab |
 |---|---|
 | `app_show` | APP (§6) |
 | `app_publish` | PUBLISH (§7a) |
+| `app_env` | ENV (issue #353, [353-env-tab.md](353-env-tab.md)): the app's environment variables for development and production, editable but for the fixed `OPS_*` and the imported rows. The model-visible result lists the variable **names** only; the values travel in the app-only `env_get`, and `OPS_PASSWORD` not even there. `env_save` (app-only) stores the editable rows, regenerates `.env`/`.env.production`, runs `ops ide deploy --packages` as the current app (5 min limit), updates the deploy records and lets the APP bundle rebuild; a failed redeploy is reported as `redeploy_error`, the variables stay saved. |
 | `db_postgres`, `db_redis`, `db_milvus` | SQL, CACHE, VECTORDB (§7b): PostgreSQL, Redis, Milvus |
 | `bucket_web`, `bucket_data` | WEB, DATA (§7b) |
 | `app_api` | API: the app's functions (`action_list`); pick one, add key/value parameters (+ Add, ✕ removes), an optional sub-path (`/api/my/<pkg>/<name>/<path>`) and key/value headers, and Call it through `app_fetch` — GET puts the parameters in the query string, POST sends them as a JSON object (a value that parses as JSON is sent typed, any other as a string; `Content-Type: application/json` unless a typed header sets it); the request is previewed and the response shown with status, content type, time and body (pretty-printed when JSON). The same page is the API tab of the workbench Chat panel (spec/23-browsers.md §2) |

@@ -102,12 +102,12 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 	if !strings.Contains(src, `id="codeDivider" class="code-divider"`) {
 		t.Error("#codeDivider must not be a .wb-divider")
 	}
-	// The MCP workbench view's order: chat api sql cache vectordb web data code.
+	// The MCP workbench view's order: chat env api sql cache vectordb web data code.
 	last := -1
-	for _, id := range []string{"chat", "api", "postgres", "redis", "milvus", "web", "data", "code"} {
+	for _, id := range []string{"chat", "env", "api", "postgres", "redis", "milvus", "web", "data", "code"} {
 		i := strings.Index(src[tabs:], "id: '"+id+"'")
 		if i < last {
-			t.Errorf("CHAT_TABS: %s out of order (chat api postgres redis milvus web data code)", id)
+			t.Errorf("CHAT_TABS: %s out of order (chat env api postgres redis milvus web data code)", id)
 		}
 		last = i
 	}
@@ -138,7 +138,7 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 	if strings.Contains(string(host), "cookie(") || !strings.Contains(string(host), "app: app,") {
 		t.Error("viewhost.js must send the app passed to mount, not the NAME cookie")
 	}
-	if !strings.Contains(src, "TrustantViewHost.mount(view, t.id, appName)") {
+	if !strings.Contains(src, "TrustantViewHost.mount(view, t.id, appName, { onToolResult: onViewToolResult })") {
 		t.Error("app.html must pass its appName to TrustantViewHost.mount")
 	}
 }
