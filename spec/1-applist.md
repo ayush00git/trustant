@@ -289,7 +289,7 @@ panel: a line reading "Creating a copy of <title> from <repo>" and the repositor
 created from, an **Application Name** field, and **Cancel** / **Confirm**.
 
 **Cancel returns to the carousel** rather than closing the modal — the user is
-picking, not aborting. The modal's own Cancel and a scrim click still close it.
+picking, not aborting. Only the modal's own Cancel closes it: a scrim click does not (issue #349).
 
 The name is prefilled with the entry's `name`, which the generator already
 guarantees is a legal slug, so it is used as published. When an application of
@@ -337,12 +337,14 @@ launch, and later pushes are normal commits, never a force-push.
 
 The starter form is starter-driven. Under the heading **"Choose a
 starter"** it shows a vertical radio list built from `GET /api/starters`
-([15-starters.md](15-starters.md)): one row per starter with the **Name** as a
-link to `https://github.com/<repo>` (opens in a new tab and must not toggle the
-radio), followed by the **Description**. The last row is always **"My
+([15-starters.md](15-starters.md)): one row per starter with the **Name** in bold
+(plain text: clicking it selects the row), the **Description**, and then a small
+GitHub icon linking to the starter's source, `https://github.com/<repo>` (opens
+in a new tab and must not toggle the radio; issue #349). The last row is always **"My
 Application Starter"**.
 
-The first row is preselected. When the starter list cannot be loaded the
+The first row is preselected: it is always TruReact (`trustable-ai/trureact`),
+which `GET /api/starters` returns first. When the starter list cannot be loaded the
 endpoint returns a warning, which is shown under the list; "My Application
 Starter" is then the only row and is preselected, so the modal stays usable.
 

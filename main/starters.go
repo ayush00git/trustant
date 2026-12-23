@@ -107,7 +107,14 @@ func sanitizeStarters(entries []starter) []starter {
 			Description: strings.Join(strings.Fields(entry.Description), " "),
 		})
 	}
-	sort.Slice(starters, func(i, j int) bool { return starters[i].Name < starters[j].Name })
+	// trureact first (issue #349): the form preselects the first row. Then by name.
+	sort.Slice(starters, func(i, j int) bool {
+		di, dj := strings.EqualFold(starters[i].Repo, mcpDefaultStarter), strings.EqualFold(starters[j].Repo, mcpDefaultStarter)
+		if di != dj {
+			return di
+		}
+		return starters[i].Name < starters[j].Name
+	})
 	return starters
 }
 
