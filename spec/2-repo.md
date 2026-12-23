@@ -92,7 +92,9 @@ Before creating local state, check the managed GitHub account described in
 - obtain only its sanitized full name, HTTPS clone URL, visibility, and default
   branch;
 - fail clearly when the account cannot access the repository;
-- clone through the Trustant-owned isolated HTTPS credential helper.
+- clone through the Trustant-owned isolated HTTPS credential helper. Its
+  state directory is passed to `gh` and `git` as an absolute path: with a
+  relative `WORKSPACE_DIR` (`data/workspace`) git could not lock the config.
 
 When no managed account is authenticated, preserve the existing fallback:
 first try `git@github.com:<repo>` with `~/.ssh/id_ed25519`, then unauthenticated

@@ -121,7 +121,11 @@ func managedGitHubPaths() (root, configDir, gitConfig, home string, err error) {
 	if strings.TrimSpace(WorkspaceDir) == "" {
 		return "", "", "", "", errors.New("workspace directory is not configured")
 	}
-	root = stateDir("github")
+	// Absolute: gh runs git in another directory, where a relative
+	// GIT_CONFIG_GLOBAL (WORKSPACE_DIR=data/workspace) cannot be locked.
+	if root, err = filepath.Abs(stateDir("github")); err != nil {
+		return "", "", "", "", err
+	}
 	configDir = filepath.Join(root, "gh")
 	gitConfig = filepath.Join(root, "gitconfig")
 	home = filepath.Join(root, "home")
