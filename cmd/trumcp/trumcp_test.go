@@ -777,8 +777,8 @@ func TestUp(t *testing.T) {
 			t.Errorf("missing %q in\n%s", want, out)
 		}
 	}
-	// Control-C does not stop the VM: said where there is one (issue #352).
-	note := "NOTE: you need also to stop the VM with " + restartCommand() + " -s to free resources.\r\nRestart with"
+	// Control-C stops the VM too: said where there is one (issue #360).
+	note := "Interrupt with ^C (stops the VM too)\r\nRestart with"
 	if strings.Contains(out, note) != (runtime.GOOS != "linux") {
 		t.Errorf("VM note, want %v, in\n%s", runtime.GOOS != "linux", out)
 	}

@@ -33,7 +33,8 @@
 #              (localhost:11434, pinned to the image's OLLAMA_VERSION), ensures
 #              gh via apt in-VM, writes the VM ip/apihost/ssh key to the
 #              Trustant support dir, runs setup.sh in-VM, and finally runs
-#              ./run.sh in the VM (foreground — Ctrl-C stops the dev server).
+#              ./run.sh in the VM (foreground — Ctrl-C stops the dev server
+#              and the VM; a VM found running is stopped and restarted).
 #              Linux does the same minus everything that only makes sense
 #              against a VM, and stops before run.sh (just run it yourself).
 #   ./start.sh
@@ -106,7 +107,8 @@ Usage: ./start.sh [-h | -m | -M | -v | -s | -k | -c<mem>[:<cpu>]]
 
   (none)  provision (or start) the dev environment, run ./run.sh, then check the
           MCP server and register it in Claude Code and Claude Desktop; Ctrl-C
-          stops the dev server and removes the MCP server from them
+          stops the dev server, removes the MCP server from them and stops the
+          VM; a VM found running is stopped first and restarted (macOS)
   -m      provision and register the MCP server in Claude Code and Claude
           Desktop (kept until -M), but finish without ./run.sh and without
           VS Code
@@ -349,8 +351,26 @@ run_privileged() {
 restore_tty() {
   [[ -t 0 ]] && stty sane 2>/dev/null || true
 }
+# Issue #360: a plain start (the one that ends with run.sh) owns the VM. It is
+# stopped on Ctrl-C at any point once it is up, and when run.sh returns; -m and
+# -v leave it running on purpose. VM_UP is set when this run has it running.
+VM_UP=0
+stop_vm() {
+  limactl stop "$VM_NAME" >/dev/null 2>&1 \
+    || limactl stop -f "$VM_NAME" >/dev/null 2>&1 || return 1
+  kill_stale_vms
+}
+# No-op on native Linux, with -m/-v and before the VM is up. Never fatal.
+stop_vm_end() {
+  [[ "$VM_UP" == 1 && "${RUN_APP:-0}" == 1 ]] || return 0
+  VM_UP=0
+  trap '' INT TERM   # a second Ctrl-C must not leave the VM half stopped
+  echo "--- Stopping VM '$VM_NAME' ---"
+  if stop_vm; then ok "VM '$VM_NAME' stopped — ./start.sh restarts it"
+  else warn "could not stop VM '$VM_NAME': ./start.sh -s"; fi
+}
 # On Ctrl-C/TERM restore the tty too; the EXIT traps below still run.
-trap 'restore_tty; exit 130' INT TERM
+trap 'restore_tty; stop_vm_end; exit 130' INT TERM
 
 # ^C during limactl start leaves Lima's detached hostagent booting the VM.
 # Shut it down; a VM created by this run is deleted, since the next run would
@@ -361,8 +381,9 @@ start_vm() {
   restore_tty
   local rc=0
   limactl start "$@" || rc=$?
-  trap 'restore_tty; exit 130' INT TERM
+  trap 'restore_tty; stop_vm_end; exit 130' INT TERM
   restore_tty
+  [[ $rc == 0 ]] && VM_UP=1
   return $rc
 }
 
@@ -1304,7 +1325,7 @@ finish() {
   echo "  vscode:       ./start.sh -v (opens this folder over Remote-SSH instead)"
   echo "  ollama:       http://localhost:11434  (CPU, in-VM)"
   echo "  mount:        $MOUNT_DIR  (owned by $HOST_USER in the VM)"
-  echo "  stop:         ./start.sh -s   (keep the VM; restart with ./start.sh)"
+  echo "  stop:         Control-C stops the VM too; after -m or -v: ./start.sh -s"
   echo "  destroy:      ./start.sh -k"
 
   ensure_mcp
@@ -2050,24 +2071,27 @@ STOP_VM_RUN
 # Runs ./run.sh inside the VM, in the mounted repo dir, as the mirrored user.
 # This is the default finish and it stays in the foreground: run.sh owns kubefwd
 # and `air`, so Ctrl-C here is how you stop the dev server. stop_vm_run makes
-# that true also when the signal does not reach the VM.
+# that true also when the signal does not reach the VM. The VM is stopped when
+# run.sh ends, whatever the reason (stop_vm_end, issue #360): Control-C does not
+# always reach the trap.
 run_in_vm() {
   restore_tty
   stop_vm_run
   echo "--- Running ./run.sh in the VM as $HOST_USER ---"
-  echo "Press Control-C to stop. Use ./start.sh to start again."
+  echo "Press Control-C to stop the dev server and the VM. Use ./start.sh to start again."
   local rc=0
   mcp_up
   browser_up
   # Control-C: the trap runs when limactl returns and exits at once, so the
   # leftover in the VM is stopped there too.
-  trap 'restore_tty; stop_vm_run; browser_down; mcp_down; exit 130' INT TERM
+  trap 'restore_tty; stop_vm_run; browser_down; mcp_down; stop_vm_end; exit 130' INT TERM
   limactl shell --workdir "$MOUNT_DIR" "$VM_NAME" \
     env TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh || rc=$?
   stop_vm_run
   restore_tty
   browser_down
   mcp_down
+  stop_vm_end
   return "$rc"
 }
 
@@ -2081,7 +2105,7 @@ mcp_up() {
   MCP_UP_PID=$!
   MCP_FROM_START=1
   # A Ctrl-C that reaches this shell (native Linux) must deregister too.
-  trap 'restore_tty; mcp_down; exit 130' INT TERM
+  trap 'restore_tty; mcp_down; stop_vm_end; exit 130' INT TERM
 }
 
 # Opens the browser on Trustant once it answers on :8910 (issue #298) AND the
@@ -2119,7 +2143,7 @@ browser_up() {
   ) </dev/null &
   BROWSER_UP_PID=$!
   # A Ctrl-C that reaches this shell (native Linux) must stop the waiter too.
-  trap 'restore_tty; browser_down; mcp_down; exit 130' INT TERM
+  trap 'restore_tty; browser_down; mcp_down; stop_vm_end; exit 130' INT TERM
 }
 
 # run.sh is over (Ctrl-C included): stop a waiter that never saw the server.
@@ -2187,10 +2211,17 @@ ensure_source_submodules
 kill_stale_vms
 
 # If the VM already exists, don't re-provision. Start it when needed, refresh
-# support files, wait for SSH readiness, then open VS Code. Use ./start.sh -k
-# first if you actually want a clean rebuild.
+# support files, wait for SSH readiness, then take the final step. Use
+# ./start.sh -k first if you actually want a clean rebuild.
 if limactl list --quiet 2>/dev/null | grep -qx "$VM_NAME"; then
   STATUS="$(limactl list --format '{{.Status}}' "$VM_NAME" 2>/dev/null)"
+  # Issue #360: a plain start stops its VM when it ends, so one found running
+  # is a leftover: stop it and take the Stopped path. -m and -v reuse it.
+  if [[ "$STATUS" == "Running" && "$RUN_APP" == 1 ]]; then
+    echo "--- VM '$VM_NAME' is running: a leftover — stopping it first ---"
+    stop_vm || fail "failed to stop the running VM '$VM_NAME' (./start.sh -k deletes it)"
+    STATUS="$(limactl list --format '{{.Status}}' "$VM_NAME" 2>/dev/null)"
+  fi
   # size.vm also sizes an existing VM: a stopped one is edited before it
   # starts; a running one is left alone (-s, then a start, applies it).
   read_vm_size
@@ -2210,6 +2241,7 @@ if limactl list --quiet 2>/dev/null | grep -qx "$VM_NAME"; then
     start_vm stop "$VM_NAME" || fail "failed to start existing VM '$VM_NAME'"
   else
     echo "--- VM '$VM_NAME' already running ---"
+    VM_UP=1
   fi
   refresh_support_files
   wait_for_ssh_ready
