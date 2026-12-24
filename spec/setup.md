@@ -97,7 +97,7 @@ the guest user's own $HOME).
 - Then `mkdir -p "$WORKSPACE_DIR"` and `mkdir -p "$WORKBENCH_DIR"`, load .env with
   the bash loop, and confirm both dirs exist (they now will).
   A relative path is relative to `main/`, where the server runs, so
-  `../data/workspace` is `<repo>/data/workspace` (`run.sh` resolves its
+  `data/workspace` is `<repo>/main/data/workspace` (`run.sh` resolves its
   `chown` the same way).
 
 2. check ops is in the path and that it resolves the Trustant task source

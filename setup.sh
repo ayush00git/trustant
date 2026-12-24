@@ -148,7 +148,7 @@ source ./main/.env
 set +a
 
 # The server runs in main/, so a relative path is relative to main/, not to
-# this folder (../data/workspace is <repo>/data/workspace).
+# this folder (data/workspace is <repo>/main/data/workspace).
 in_main() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s\n' "$PWD/main/$1" ;; esac; }
 
 WORKSPACE_DIR_EXPANDED=$(in_main "$(eval echo "${WORKSPACE_DIR}")")
