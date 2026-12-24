@@ -860,23 +860,25 @@ prune_stale_hostports() {
 
 # Stage 0 (issue #361): the probes below can pass while the cluster is still
 # settling (a new account then finds its services missing), so first wait until
-# every pod of the namespace is Running or Completed. A timeout is not fatal:
+# every pod of the namespace is Completed or Running with all its containers
+# ready. A timeout is not fatal:
 # the pods still pending are listed and the probes decide.
 pods_settled=0
 last=""
 for _ in $(seq 1 $TRIES); do
   phases="$(sudo -n k3s kubectl get pods -n openserverless --no-headers \
-    -o custom-columns=NAME:.metadata.name,PHASE:.status.phase 2>/dev/null || true)"
-  pending="$(printf '%s\n' "$phases" | awk 'NF && $2 != "Running" && $2 != "Succeeded"')"
+    -o 'custom-columns=NAME:.metadata.name,PHASE:.status.phase,READY:.status.containerStatuses[*].ready' 2>/dev/null || true)"
+  # Completed, or Running with every container ready ("true,true", never "false").
+  pending="$(printf '%s\n' "$phases" | awk 'NF && $2 != "Succeeded" && !($2 == "Running" && $3 ~ /^true(,true)*$/)')"
   if [ -n "$phases" ] && [ -z "$pending" ]; then pods_settled=1; break; fi
   now="$(printf '%s\n' "$pending" | awk 'NF' | wc -l | tr -d ' ') of $(printf '%s\n' "$phases" | awk 'NF' | wc -l | tr -d ' ') pods not ready"
   if [ "$now" != "$last" ]; then echo "  $now"; last="$now"; fi
   sleep $DELAY
 done
 if [ "$pods_settled" = 1 ]; then
-  echo "all pods in namespace openserverless are running or completed"
+  echo "all pods in namespace openserverless are ready or completed"
 else
-  echo "WARNING: pods in namespace openserverless still not running or completed:" >&2
+  echo "WARNING: pods in namespace openserverless still not ready or completed:" >&2
   printf '%s\n' "${pending:-(no pods found)}" >&2
 fi
 

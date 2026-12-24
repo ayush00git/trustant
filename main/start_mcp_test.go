@@ -226,7 +226,7 @@ func TestStartScriptWaitsForOpenServerlessPods(t *testing.T) {
 	if existing < 0 || !strings.Contains(script[existing:existing+300], "\n  wait_for_openwhisk\n  ensure_mcp\n") {
 		t.Error("the existing-VM path of start.sh must call wait_for_openwhisk before ensure_mcp")
 	}
-	for _, want := range []string{`$2 != "Running" && $2 != "Succeeded"`, "all pods in namespace openserverless are running or completed"} {
+	for _, want := range []string{`$2 != "Succeeded" && !($2 == "Running" && $3 ~ /^true(,true)*$/)`, "all pods in namespace openserverless are ready or completed"} {
 		if !strings.Contains(script, want) {
 			t.Errorf("start.sh lost %q", want)
 		}
