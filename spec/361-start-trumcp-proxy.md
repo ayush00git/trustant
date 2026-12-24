@@ -1,6 +1,6 @@
 # start: fewer provisioning steps, the host proxy moves into trumcp
 
-`./start.sh` is slow and hard to follow ([start-steps.md](start-steps.md) lists what
+`./start.sh` is slow and hard to follow ([start-summary.md](../start-summary.md) lists what
 it does). Five of its steps exist only so that the macOS host can reach the VM by
 its IP: a changed default route, an extra SAN on the k3s API certificate, an
 nginx reverse proxy in k3s (`:8080`), a second nginx in the VM (`:8911`,
@@ -76,15 +76,15 @@ An existing VM keeps what the old steps installed (netplan file, SAN, the
 - `main/start_mcp_test.go`, `main/start_script_test.go`, `main/setup_test.go`:
   the removed steps are absent, `kill_stale_vms` only on the stop paths,
   `trumcp --proxy` started and stopped by a plain start.
-- `spec/start-steps.md`, `spec/start.md`, `spec/22-mcpserver.md`, `spec/17-proxy.md`,
+- `start-summary.md`, `spec/start.md`, `spec/22-mcpserver.md`, `spec/17-proxy.md`,
   `AGENTS.md`.
 
 ## Done
 
 As planned, with these differences:
 
-- The step list is `spec/start-steps.md`, not a root `start.md`: a test keeps
-  script documentation under `spec/`.
+- The step list is `start-summary.md` at the root, not `start.md`: a test
+  reserves that name for `spec/start.md`.
 - A plain macOS start builds `trumcp` even when no agent config exists, since
   the proxy needs it.
 - The three trap assertions that the work in progress of #360 had left failing

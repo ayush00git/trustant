@@ -1,7 +1,7 @@
 # What `start.sh` does
 
 The steps of `./start.sh`, in the order they run. The reasons behind each step
-are in [start.md](start.md); this file is only the sequence.
+are in [spec/start.md](spec/start.md); this file is only the sequence.
 
 One script, two hosts, chosen by `uname -s`:
 
