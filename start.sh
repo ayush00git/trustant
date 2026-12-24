@@ -2118,7 +2118,9 @@ if limactl list --quiet 2>/dev/null | grep -qx "$VM_NAME"; then
   fi
   refresh_support_files
   wait_for_ssh_ready
-  # Existing VM flow intentionally skips setup/provisioning.
+  # Existing VM flow intentionally skips setup/provisioning, but the cluster
+  # just booted: wait for its pods and for OpenWhisk before run.sh (issue #361).
+  wait_for_openwhisk
   ensure_mcp
   if [[ "$OPEN_VSCODE" == 1 ]]; then open_vscode; fi
   if [[ "$RUN_APP" == 1 ]]; then run_in_vm; fi

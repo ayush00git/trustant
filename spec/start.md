@@ -596,6 +596,10 @@ exist yet at this point.
 - Stopped: `limactl start` the existing instance, skip provisioning/setup,
 	refresh support files, wait for SSH readiness, then take the same final step.
 
+Both paths wait for the pods and for OpenWhisk (see "Waiting for OpenWhisk")
+after ssh is ready and before the final step: the cluster of a VM that just
+booted is not ready yet (issue #361).
+
 Use `./start.sh -k` first only when you want a clean rebuild.
 
 ---

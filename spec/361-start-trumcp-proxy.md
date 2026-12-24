@@ -105,7 +105,8 @@ As planned, with these differences:
   every pod in namespace `openserverless` is running or completed (up to 10
   minutes, then a warning and the probes decide). A start on a fresh workspace
   had registered no MCP server because the new account's services were not
-  ready yet.
+  ready yet. The wait (pods, then OpenWhisk) also runs when an existing VM is
+  started, a path that used to go straight to `run.sh`.
 
 Not verified on a VM: the Go and Node test suites pass and `limactl validate`
 accepts the new Lima config, but no VM was created or started with this branch.
