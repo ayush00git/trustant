@@ -287,7 +287,11 @@ func TestArgs(t *testing.T) {
 	if o, _ = parseArgs([]string{"-l"}, io.Discard); !o.list || o.registering() {
 		t.Fatalf("-l: %+v", o)
 	}
-	for _, bad := range [][]string{{"start"}, {"--nope"}, {"--port", "0"}, {"-c", "-C"}, {"--up", "-X"}, {"--up", "-l"}} {
+	if o, err = parseArgs([]string{"--proxy", "--port", "8910"}, io.Discard); err != nil || !o.proxy || o.registering() {
+		t.Fatalf("--proxy: %+v %v", o, err)
+	}
+	for _, bad := range [][]string{{"start"}, {"--nope"}, {"--port", "0"}, {"-c", "-C"}, {"--up", "-X"}, {"--up", "-l"},
+		{"--proxy", "--up"}, {"--proxy", "-c"}, {"--proxy", "-l"}, {"--proxy", "-D"}} {
 		if _, err := parseArgs(bad, io.Discard); err == nil {
 			t.Errorf("%v accepted", bad)
 		}
@@ -862,5 +866,121 @@ func TestClaudeBinFallback(t *testing.T) {
 	os.WriteFile(bin, []byte("#!/bin/sh\n"), 0755)
 	if got, err := claudeBin(); err != nil || got != bin {
 		t.Errorf("fallback: %q %v", got, err)
+	}
+}
+
+// Issue #361: `trumcp --proxy` forwards <label>.<anything> to the VM as
+// <label>.miniops.me, with the browser's name in X-Forwarded-Host.
+func TestProxy(t *testing.T) {
+	up := http.NewServeMux()
+	up.HandleFunc("/host", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "%s|%s|%s", r.Host, r.Header.Get("X-Forwarded-Host"), r.Header.Get("X-Forwarded-Proto"))
+	})
+	up.HandleFunc("/redirect", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://vite."+strings.SplitN(r.Host, ".", 2)[1]+"/next", http.StatusFound)
+	})
+	up.HandleFunc("/away", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://example.com/x", http.StatusFound)
+	})
+	up.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
+		c, rw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: echo\r\nConnection: Upgrade\r\n\r\n")
+		rw.Flush()
+		io.Copy(c, rw)
+	})
+	upstream := httptest.NewServer(up)
+	defer upstream.Close()
+	port := upstream.Listener.Addr().(*net.TCPAddr).Port
+	v := testVM(t, port)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serveProxy(ctx, v, ln) }()
+	addr := ln.Addr().String()
+	_, lport, _ := net.SplitHostPort(addr)
+
+	get := func(host, path string) (*http.Response, string) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", "http://"+addr+path, nil)
+		req.Host = host
+		resp, err := http.DefaultTransport.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp, string(body)
+	}
+	suffix := ".miniops.me:" + strconv.Itoa(port)
+	for host, label := range map[string]string{
+		"trustant.127.0.0.1.nip.io:" + lport: "trustant",
+		"vite.127.0.0.1.nip.io:" + lport:     "vite",
+		"MyApp.example.com":                  "myapp",
+		"truacp.miniops.me:" + lport:         "truacp",
+		"localhost:" + lport:                 "trustant",
+		"127.0.0.1:" + lport:                 "trustant",
+		"[::1]:" + lport:                     "trustant",
+	} {
+		if _, body := get(host, "/host"); body != label+suffix+"|"+host+"|http" {
+			t.Errorf("%s: upstream saw %q", host, body)
+		}
+	}
+
+	// A redirect to a miniops.me name comes back on the browser's domain.
+	from := "trustant.127.0.0.1.nip.io:" + lport
+	if resp, _ := get(from, "/redirect"); resp.Header.Get("Location") != "http://vite.127.0.0.1.nip.io:"+lport+"/next" {
+		t.Errorf("Location = %q", resp.Header.Get("Location"))
+	}
+	if resp, _ := get(from, "/away"); resp.Header.Get("Location") != "https://example.com/x" {
+		t.Errorf("foreign Location = %q", resp.Header.Get("Location"))
+	}
+	if got := browserLocation("http://trustant.miniops.me/x", "127.0.0.1:8910"); got != "http://trustant.miniops.me/x" {
+		t.Errorf("Location for an IP host = %q", got)
+	}
+
+	// A WebSocket upgrade passes through, both ways.
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	fmt.Fprintf(c, "GET /ws HTTP/1.1\r\nHost: %s\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n", from)
+	buf := make([]byte, 512)
+	n, _ := c.Read(buf)
+	if !strings.HasPrefix(string(buf[:n]), "HTTP/1.1 101") {
+		t.Fatalf("upgrade answered %q", buf[:n])
+	}
+	c.Write([]byte("ping"))
+	if _, err := io.ReadFull(c, buf[:4]); err != nil || string(buf[:4]) != "ping" {
+		t.Errorf("echo through the upgrade: %q %v", buf[:4], err)
+	}
+
+	// The proxy listens, so the URL to open is the local one.
+	pv := testVM(t, ln.Addr().(*net.TCPAddr).Port)
+	os.WriteFile(filepath.Join(pv.dir, "current.ip"), []byte("192.0.2.1\n"), 0644)
+	if got := pv.browserURL(); got != "http://trustant.127.0.0.1.nip.io:"+lport+"/" {
+		t.Errorf("browser URL with the proxy = %s", got)
+	}
+
+	// The VM down: 502 with a text that says so.
+	upstream.Close()
+	if resp, body := get(from, "/host"); resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "port") {
+		t.Errorf("VM down: %d %q", resp.StatusCode, body)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("serveProxy: %v", err)
+	}
+	if pv.local() {
+		t.Error("the proxy still listens after its context ended")
 	}
 }

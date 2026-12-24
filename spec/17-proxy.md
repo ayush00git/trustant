@@ -3,6 +3,10 @@
 This specification defines `util/proxy.sh`, which installs and
 configures nginx as a host-rewriting reverse proxy in front of the Go app.
 
+It is a manual tool: `start.sh` no longer runs it (issue #361). On a macOS
+development host the same rewrite is done by `trumcp --proxy`
+([22-mcpserver.md](22-mcpserver.md)).
+
 ## Why it exists
 
 [middleware.go](../main/middleware.go) routes by the **first label** of the request

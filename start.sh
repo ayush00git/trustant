@@ -25,15 +25,16 @@
 #   Linux  — no VM. Ubuntu/Debian already IS the environment, so the same
 #            initialization runs directly on this host: install the Trustant
 #            .deb when absent (a different installed version is purged after
-#            confirmation), then ollama/kubefwd/gh, the k3s host-rewrite
-#            proxy, the support files, and setup.sh.
+#            confirmation), then ollama/kubefwd/gh, the support files,
+#            and setup.sh.
 #
 # Plain run:   macOS boots a plain Ubuntu VM (vz), then installs the Trustant
 #              .deb (k3s + helpers) inside it, installs a CPU-only ollama host
 #              (localhost:11434, pinned to the image's OLLAMA_VERSION), ensures
 #              gh via apt in-VM, writes the VM ip/apihost/ssh key to the
 #              Trustant support dir, runs setup.sh in-VM, and finally runs
-#              ./run.sh in the VM (foreground — Ctrl-C stops the dev server
+#              ./run.sh in the VM, with `trumcp --proxy` on the host so the
+#              browser reaches it on 127.0.0.1:8910 (foreground — Ctrl-C stops the dev server
 #              and the VM; a VM found running is stopped and restarted).
 #              Linux does the same minus everything that only makes sense
 #              against a VM, and stops before run.sh (just run it yourself).
@@ -437,164 +438,6 @@ run_guest() {
   fi
 }
 
-# Ensure the k3s API serving cert covers the host-reachable lima0 IP, so any
-# host-side kubeconfig using that address verifies. The in-VM setup keeps its
-# local 127.0.0.1 endpoint; this SAN is only for host-side `kubectl`/`ops`.
-# Idempotent: only regenerates the cert when the IP isn't a SAN yet.
-ensure_tls_san() {
-  local IP="$1"
-  echo "--- Ensuring k3s API cert covers $IP ---"
-  run_privileged IP="$IP" <<'GUEST'
-# Already a SAN on the live cert? then nothing to do.
-if echo | openssl s_client -connect "127.0.0.1:6443" 2>/dev/null \
-     | openssl x509 -noout -text 2>/dev/null \
-     | grep -q "IP Address:${IP}\b"; then
-  echo "cert already covers ${IP}"
-  exit 0
-fi
-mkdir -p /etc/rancher/k3s
-# Merge the SAN into any existing tls-san config (don't clobber other entries).
-if [ -f /etc/rancher/k3s/config.yaml ] && grep -q '^tls-san:' /etc/rancher/k3s/config.yaml; then
-  grep -qF "- ${IP}" /etc/rancher/k3s/config.yaml || \
-    sed -i "/^tls-san:/a\\  - ${IP}" /etc/rancher/k3s/config.yaml
-else
-  printf 'tls-san:\n  - %s\n' "${IP}" >> /etc/rancher/k3s/config.yaml
-fi
-# Force k3s to reissue the serving cert with the new SAN: drop the dynamic-cert
-# state and the on-disk serving cert so k3s regenerates both on restart.
-rm -f /var/lib/rancher/k3s/server/tls/dynamic-cert.json \
-      /var/lib/rancher/k3s/server/tls/serving-kube-apiserver.crt \
-      /var/lib/rancher/k3s/server/tls/serving-kube-apiserver.key
-systemctl restart k3s
-# Wait for the API to come back.
-for _ in $(seq 1 30); do
-  k3s kubectl get --raw='/readyz' >/dev/null 2>&1 && break
-  sleep 2
-done
-echo "cert now covers ${IP}"
-GUEST
-  ok "k3s API cert covers $IP"
-}
-
-# Deploy (idempotently) an nginx reverse proxy into k3s that captures requests
-# addressed to the VM by IP and rewrites the Host header onto the *.miniops.me
-# names traefik's ingresses actually match. Reachable from the host at:
-#   http://<ip>:8080                    -> Host: miniops.me
-#   http://<label>.<ip>.nip.io:8080     -> Host: <label>.miniops.me
-# It forwards to traefik's in-cluster ClusterIP, so traefik keeps owning :80
-# untouched. Port 8080 is outside the package's :80/:443/:6443 firewall DROP.
-apply_reverse_proxy() {
-  local IP="$1"
-  local ipre="${IP//./\\.}"   # dotted IP escaped for the nginx regex
-  echo "--- Deploying host-rewrite reverse proxy into k3s ---"
-  run_privileged IP="$IP" IPRE="$ipre" <<'GUEST'
-# Resolve traefik's ClusterIP:port (the upstream we proxy to).
-TRAEFIK_IP="$(k3s kubectl get svc -n kube-system traefik -o jsonpath='{.spec.clusterIP}')"
-[ -n "$TRAEFIK_IP" ] || { echo "traefik ClusterIP not found" >&2; exit 1; }
-
-# nginx maps the incoming Host to the miniops.me name traefik expects:
-#   <ip> / <ip>.nip.io                 -> miniops.me
-#   <label>.<ip>.nip.io                -> <label>.miniops.me
-# The default (anything else) is passed through unchanged.
-k3s kubectl apply -f - <<YAML
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: apihost-proxy
-  namespace: openserverless
-data:
-  nginx.conf: |
-    user nginx;
-    worker_processes auto;
-    events { worker_connections 1024; }
-    http {
-      resolver 10.43.0.10 valid=30s;
-      map \$host \$upstream_host {
-        default                                      \$host;
-        "~^(?:www\\.)?${IPRE}(?::\\d+)?\$"            miniops.me;
-        "~^(?:www\\.)?${IPRE}\\.nip\\.io(?::\\d+)?\$" miniops.me;
-        "~^(?<label>[^.]+)\\.${IPRE}\\.nip\\.io(?::\\d+)?\$" \${label}.miniops.me;
-      }
-      server {
-        listen 8080;
-        location / {
-          proxy_http_version 1.1;
-          proxy_set_header Host \$upstream_host;
-          proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-          proxy_set_header X-Forwarded-Proto \$scheme;
-          # TruACP streams session updates over /ws. HTTP/1.1 alone does not
-          # preserve an Upgrade across this extra Lima proxy hop, so forwarding
-          # the browser headers is required to avoid turning /ws into a 404 GET.
-          proxy_set_header Upgrade \$http_upgrade;
-          proxy_set_header Connection "upgrade";
-          proxy_buffering off;
-          proxy_request_buffering off;
-          proxy_read_timeout 600s;
-          proxy_send_timeout 600s;
-          proxy_pass http://${TRAEFIK_IP}:80;
-        }
-      }
-    }
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: apihost-proxy
-  namespace: openserverless
-spec:
-  replicas: 1
-  selector:
-    matchLabels: { app: apihost-proxy }
-  template:
-    metadata:
-      labels: { app: apihost-proxy }
-    spec:
-      containers:
-        - name: nginx
-          image: nginx:1.27-alpine
-          ports: [{ containerPort: 8080 }]
-          volumeMounts:
-            - name: conf
-              mountPath: /etc/nginx/nginx.conf
-              subPath: nginx.conf
-      volumes:
-        - name: conf
-          configMap: { name: apihost-proxy }
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: apihost-proxy
-  namespace: openserverless
-spec:
-  type: LoadBalancer
-  selector: { app: apihost-proxy }
-  ports:
-    - name: http
-      port: 8080
-      targetPort: 8080
-YAML
-
-# Roll the deployment so a changed ConfigMap (new IP) is picked up.
-k3s kubectl -n openserverless rollout restart deploy/apihost-proxy
-
-# WSL can leave the old pod wedged in Terminating — its sandbox teardown never
-# completes against that kernel — and `rollout status` then sits on
-#   Waiting for deployment "apihost-proxy" rollout to finish:
-#   1 old replicas are pending termination...
-# until it times out, which under `set -e` aborts the whole run at a step that is
-# otherwise idempotent. Drop the pods outright (the Deployment recreates them) so
-# the wait only ever tracks a fresh ReplicaSet. --ignore-not-found keeps this a
-# no-op on a first install, where there is no pod yet.
-k3s kubectl -n openserverless delete pod -l app=apihost-proxy \
-  --force --grace-period=0 --ignore-not-found
-
-k3s kubectl -n openserverless rollout status deploy/apihost-proxy --timeout=300s
-echo "reverse proxy deployed (upstream traefik ${TRAEFIK_IP}:80)"
-GUEST
-  ok "reverse proxy listening on :8080"
-}
-
 # Resolve + cache the ollama release tarball for the guest arch into dist/,
 # downloading it only when the cache entry is absent. Sets the global
 # OLLAMA_TARBALL (empty when there is nothing usable, which leaves ensure_ollama
@@ -939,35 +782,6 @@ GUEST
   ok "obsolete OPS_BRANCH/OPS_REPO exports removed from .profile/.bashrc"
 }
 
-# Install the host-rewrite proxy catch-all with ./util/proxy.sh (see
-# spec/17-proxy.md) rather than `ops truinst proxy install`, so the configuration
-# lives in this repo and is reviewable here. It installs nginx with apt-get and
-# serves :8911, rewriting Host to <label>.miniops.me for the upstream.
-#
-# Must still run AFTER setup.sh, which supplies the toolchain and kubeconfig the
-# surrounding steps depend on. Idempotent — the site file is regenerated in full
-# on every run.
-#
-# Fatal on failure: without the catch-all the app is unreachable through the
-# reverse proxy, and a warning here would only defer that confusion to the user.
-ensure_openserverless_proxy() {
-  local where=" in the VM"
-  if $NATIVE_LINUX; then where=""; fi
-  echo "--- Installing the host-rewrite proxy catch-all${where} ---"
-  # `bash ./util/proxy.sh` rather than `./util/proxy.sh`: on WSL the exec bit of a
-  # Windows-hosted file depends on the automount options, so a checkout can
-  # present the script as non-executable however git records its mode.
-  if $NATIVE_LINUX; then
-    bash ./util/proxy.sh || fail "proxy.sh failed"
-  else
-    # Same invocation style as the setup.sh call: as the mirrored user, in the
-    # mounted repo dir, so the script is the worktree's own copy.
-    limactl shell --workdir "$MOUNT_DIR" "$VM_NAME" bash ./util/proxy.sh </dev/null \
-      || fail "proxy.sh failed in the VM"
-  fi
-  ok "host-rewrite proxy catch-all installed"
-}
-
 # A ready k3s API and a present openserverless namespace do not mean OpenWhisk serves
 # requests yet — the controller comes up minutes later. Block here until the
 # apihost is actually usable, in two stages, so the failure says which one lost:
@@ -985,7 +799,7 @@ DELAY=4
 
 # Stale CNI host-port rules (issue #294). The package's preloaded cluster was
 # built with another node IP: k3s's first start brings up the svclb pods
-# (hostPorts 80/443 for traefik, 8080 for apihost-proxy) and the CNI portmap
+# (hostPorts 80/443 for traefik) and the CNI portmap
 # plugin writes their CNI-HOSTPORT-DNAT rules; then k3s notices the node IP
 # changed and exits on purpose so systemd restarts it, skipping the CNI
 # teardown. The restarted k3s appends the new pods' rules BEHIND the stale
@@ -1128,11 +942,9 @@ refresh_support_files() {
   printf '%s' "$IP" > "$SUPPORT_DIR/current.ip"
   ok "wrote current.ip -> $IP"
 
-  # Point the apihost through the host-rewrite proxy (:8080), not bare <ip>:80.
-  # A plain http://<ip>/api/info would send Host: <ip>, which traefik doesn't
-  # match (404). Via <ip>.nip.io:8080 the proxy rewrites Host -> miniops.me, and
-  # subdomains derived from this base (e.g. <x>.<ip>.nip.io:8080) also route.
-  local APIHOST="http://${IP}.nip.io:8080"
+  # Issue #361: the apihost is the canonical miniops.me name. Nothing in the VM
+  # rewrites hosts any more: the host reaches Trustant through `trumcp --proxy`.
+  local APIHOST="http://miniops.me"
   printf '%s' "$APIHOST" > "$SUPPORT_DIR/apihost"
   ok "wrote apihost -> $APIHOST"
 
@@ -1297,8 +1109,6 @@ finish() {
   # After refresh_support_files (which runs ensure_guest_user) and the package
   # install, so both accounts this cleans up exist.
   remove_ops_env
-  ensure_tls_san "$IP"
-  apply_reverse_proxy "$IP"
 
   # setup.sh step 7 curls the apihost, so OpenWhisk must already be serving
   # before it runs — not merely k3s being up.
@@ -1313,13 +1123,12 @@ finish() {
     || { restore_tty; fail "setup.sh failed in the VM"; }
   restore_tty
   ok "setup.sh completed"
-  ensure_openserverless_proxy
   ensure_gh
 
   echo
   echo -e "${GREEN}=== Trustant VM ready ===${NC}"
   echo "  apihost:      $APIHOST"
-  echo "  host-rewrite: http://<label>.$IP.nip.io:8080  ->  <label>.miniops.me"
+  echo "  browser:      http://<label>.127.0.0.1.nip.io:8910  ->  <label>.miniops.me (trumcp --proxy, while ./start.sh runs)"
   echo "  ssh:          ./util/ssh.sh   |   ssh $HOST_USER@$IP   |   ssh trudev"
   echo "  next:         ./run.sh in the VM, started below (./start.sh -m: MCP only)"
   echo "  vscode:       ./start.sh -v (opens this folder over Remote-SSH instead)"
@@ -1365,8 +1174,6 @@ finish_native() {
   ensure_jq
   # After the package install above, so the 'trustant' account exists.
   remove_ops_env
-  ensure_tls_san "$IP"
-  apply_reverse_proxy "$IP"
 
   # setup.sh step 7 curls the apihost, so OpenWhisk must already be serving
   # before it runs — not merely k3s being up.
@@ -1379,13 +1186,11 @@ finish_native() {
   bash ./setup.sh || { restore_tty; fail "setup.sh failed"; }
   restore_tty
   ok "setup.sh completed"
-  ensure_openserverless_proxy
   ensure_gh
 
   echo
   echo -e "${GREEN}=== Trustant environment ready ===${NC}"
   echo "  apihost:      $APIHOST"
-  echo "  host-rewrite: http://<label>.$IP.nip.io:8080  ->  <label>.miniops.me"
   echo "  ollama:       http://localhost:11434"
   # There is no Remote-SSH hop on a native host: the sources are right here, so
   # the "connect" step is just opening this directory. Print the command rather
@@ -1468,9 +1273,9 @@ ensure_deb() {
   ok "Downloaded $DEB_FILE"
 }
 
-# Copy the cached .deb into the running VM and install it (k3s + helpers), set
-# the netplan route so the firewall DROP lands on vzNAT, and authorize the Lima
-# ssh key for the package-created 'trustant' user. No-op if already installed.
+# Copy the cached .deb into the running VM and install it (k3s + helpers),
+# delete a package firewall rule that would cut the host off, and authorize the
+# Lima ssh key for the package-created 'trustant' user. No-op if already installed.
 # Requires DEB_FILE (call ensure_deb first) and a running VM.
 install_package() {
   echo "--- Copying package into the VM ---"
@@ -1488,34 +1293,20 @@ fi
 apt-get update -qq
 apt-get install -y -qq iptables
 
-# Make vzNAT (eth0) the primary default route BEFORE installing. The package's
-# postinst reads the default-route interface (`ip route show default`, lowest
-# metric first) and installs a firewall dropin that DROPs :80/:443/:6443 on it.
-# Lima's netplan gives eth0 metric 200 and the host-facing lima0 metric 100, so
-# by default the DROP lands on lima0 and blocks the host. Override eth0 to a
-# lower metric than lima0 so the DROP lands on the non-host-reachable vzNAT.
-cat >/etc/netplan/99-trustant.yaml <<'NET'
-network:
-  version: 2
-  ethernets:
-    eth0:
-      dhcp4-overrides:
-        route-metric: 50
-NET
-chmod 0600 /etc/netplan/99-trustant.yaml
-netplan apply
-# Wait for the default route to actually move onto eth0 before installing.
-for _ in $(seq 1 10); do
-  ip -4 route show default | awk 'NR==1{print $5}' | grep -qx eth0 && break
-  sleep 1
-done
-DEF_IFACE=$(ip -4 route show default | awk 'NR==1{print $5}')
-echo "default-route interface is now: ${DEF_IFACE}"
-[ "$DEF_IFACE" = eth0 ] || echo "WARNING: default route is $DEF_IFACE, not eth0 — port 80 may be blocked from host" >&2
-
 [ -s /tmp/truserverless.deb ] || { echo "package not found in guest" >&2; exit 1; }
 apt-get install -y /tmp/truserverless.deb
 rm -f /tmp/truserverless.deb
+
+# Issue #361: the default route is left as Lima made it (lima0, the interface
+# the host reaches). A package that drops :80/:443/:6443 on the default-route
+# interface would then cut the host off, so such rules are deleted. The pinned
+# package installs none: this is a no-op kept for older ones. The rule spec is
+# re-parsed by the shell to undo the quoting of -S.
+iptables -S INPUT 2>/dev/null | grep -- '-j DROP' \
+  | grep -E -- '--dports? ([0-9:]+,)*(80|443|6443)(,|:| |$)' \
+  | while IFS= read -r rule; do
+      if eval "iptables -D ${rule#-A }"; then echo "removed firewall rule: ${rule#-A }"; fi
+    done || true
 
 # ssh.sh reaches the VM as trustant@<ip> with the Lima identity, so authorize
 # the Lima pubkey(s) for the package-created 'trustant' user.
@@ -1538,11 +1329,9 @@ GUEST
 # Native-Linux counterpart of install_package: install the cached .deb straight
 # into THIS machine. Two deliberate carve-outs versus the VM path:
 #
-#  * No netplan override. The VM needs one only because Lima gives it two
-#    interfaces and defaults the route to the host-facing lima0, which would put
-#    the package's :80/:443/:6443 firewall DROP between the Mac and k3s. A native
-#    host has no such split — its real default route is the correct one to
-#    protect, which is exactly what the package's postinst already picks.
+#  * No firewall rule is deleted. The VM path deletes a package rule that drops
+#    :80/:443/:6443 because there it would sit between the Mac and k3s. On a
+#    native host such a rule protects the real default route, as intended.
 #  * No authorized_keys grafting for the package's 'trustant' user. That exists
 #    so ssh.sh can reach the VM; nobody ssh's into the machine they are sitting at.
 #
@@ -1675,9 +1464,8 @@ refresh_support_files_native() {
   printf '%s' "$IP" > "$SUPPORT_DIR/current.ip"
   ok "wrote current.ip -> $IP"
 
-  # Same reasoning as the VM path: a bare http://<ip>/api/info sends Host: <ip>,
-  # which traefik does not match. Go through the host-rewrite proxy on :8080.
-  APIHOST="http://${IP}.nip.io:8080"
+  # Same as the VM path (issue #361): the canonical miniops.me name.
+  APIHOST="http://miniops.me"
   printf '%s' "$APIHOST" > "$SUPPORT_DIR/apihost"
   ok "wrote apihost -> $APIHOST"
 }
@@ -1955,6 +1743,8 @@ MCP_UNFLAGS=()
 MCP_NAMES=""
 MCP_UP_PID=""
 BROWSER_UP_PID=""
+PROXY_BIN=""
+PROXY_PID=""
 MCP_FROM_START=0
 ensure_mcp() {
   [[ "${TRUSTANT_SKIP_MCP:-}" == 1 ]] && return 0
@@ -1979,7 +1769,8 @@ ensure_mcp() {
     echo
     echo -e "${GREEN}=== MCP server \"trustant-desktop\" ===${NC}"
     warn "no agent config found (Claude Code, Claude Desktop): MCP server not registered"
-    return 0
+    # A plain start on macOS still needs trumcp, for the proxy (issue #361).
+    if $NATIVE_LINUX || [[ "$RUN_APP" != 1 ]]; then return 0; fi
   fi
 
   local goos=linux goarch out bin="$HOME/.local/bin/trumcp"
@@ -2000,6 +1791,8 @@ ensure_mcp() {
   mkdir -p "$(dirname "$bin")"
   cp "$out" "$bin.tmp" && chmod +x "$bin.tmp" && mv -f "$bin.tmp" "$bin" \
     || { warn "could not install $bin: MCP server not registered"; return 0; }
+  if ! $NATIVE_LINUX && [[ "$RUN_APP" == 1 ]]; then PROXY_BIN="$bin"; fi
+  [[ ${#flags[@]} -gt 0 ]] || return 0
 
   if [[ "$RUN_APP" == 1 ]]; then
     MCP_BIN="$bin"
@@ -2080,19 +1873,42 @@ run_in_vm() {
   echo "--- Running ./run.sh in the VM as $HOST_USER ---"
   echo "Press Control-C to stop the dev server and the VM. Use ./start.sh to start again."
   local rc=0
+  proxy_up
   mcp_up
   browser_up
   # Control-C: the trap runs when limactl returns and exits at once, so the
   # leftover in the VM is stopped there too.
-  trap 'restore_tty; stop_vm_run; browser_down; mcp_down; stop_vm_end; exit 130' INT TERM
+  trap 'restore_tty; stop_vm_run; browser_down; mcp_down; proxy_down; stop_vm_end; exit 130' INT TERM
   limactl shell --workdir "$MOUNT_DIR" "$VM_NAME" \
     env TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh || rc=$?
   stop_vm_run
   restore_tty
   browser_down
   mcp_down
+  proxy_down
   stop_vm_end
   return "$rc"
+}
+
+# Issue #361: `trumcp --proxy` on the host, for as long as run.sh runs in the
+# VM. It listens on 127.0.0.1:8910 and forwards <label>.<anything> to the VM as
+# <label>.miniops.me, so the browser uses http://trustant.127.0.0.1.nip.io:8910
+# and nothing in the VM has to rewrite hosts. Started before `trumcp --up`,
+# which prints that URL when the port answers, and before run.sh, so it holds
+# the port before Lima could forward it. macOS only: on Linux the server itself
+# listens on the host. Never fatal: without it the URL is the one on current.ip.
+proxy_up() {
+  [[ -n "$PROXY_BIN" ]] || return 0
+  "$PROXY_BIN" --proxy --port 8910 &
+  PROXY_PID=$!
+  trap 'restore_tty; proxy_down; stop_vm_end; exit 130' INT TERM
+}
+
+proxy_down() {
+  [[ -n "$PROXY_PID" ]] || return 0
+  kill "$PROXY_PID" 2>/dev/null || true
+  wait "$PROXY_PID" 2>/dev/null || true
+  PROXY_PID=""
 }
 
 # Starts `trumcp --up` in the background, on the host, right before run.sh takes
@@ -2105,7 +1921,7 @@ mcp_up() {
   MCP_UP_PID=$!
   MCP_FROM_START=1
   # A Ctrl-C that reaches this shell (native Linux) must deregister too.
-  trap 'restore_tty; mcp_down; stop_vm_end; exit 130' INT TERM
+  trap 'restore_tty; mcp_down; proxy_down; stop_vm_end; exit 130' INT TERM
 }
 
 # Opens the browser on Trustant once it answers on :8910 (issue #298) AND the
@@ -2126,6 +1942,8 @@ browser_up() {
   fi
   [[ -n "$opener" ]] || return 0
   ip="$(tr -d '[:space:]' <"$SUPPORT_DIR/current.ip" 2>/dev/null || true)"
+  # Through `trumcp --proxy` when it runs (issue #361).
+  if [[ -n "$PROXY_PID" ]]; then ip=127.0.0.1; fi
   url="http://trustant.${ip:-127.0.0.1}.nip.io:8910/"
   local mcp_pid="$MCP_UP_PID"
   (
@@ -2143,7 +1961,7 @@ browser_up() {
   ) </dev/null &
   BROWSER_UP_PID=$!
   # A Ctrl-C that reaches this shell (native Linux) must stop the waiter too.
-  trap 'restore_tty; browser_down; mcp_down; stop_vm_end; exit 130' INT TERM
+  trap 'restore_tty; browser_down; mcp_down; proxy_down; stop_vm_end; exit 130' INT TERM
 }
 
 # run.sh is over (Ctrl-C included): stop a waiter that never saw the server.
@@ -2208,7 +2026,6 @@ if $NATIVE_LINUX; then
 fi
 
 ensure_source_submodules
-kill_stale_vms
 
 # If the VM already exists, don't re-provision. Start it when needed, refresh
 # support files, wait for SSH readiness, then take the final step. Use
@@ -2257,12 +2074,10 @@ ensure_deb   # sets DEB_FILE
 
 # --- lima config ------------------------------------------------------------
 # vz gives the guest two interfaces:
-#   * lima0 (192.168.252.x) — Lima's shared bridge, REACHABLE from the macOS host
-#   * eth0  (vzNAT)         — outbound NAT, NOT host-reachable
-# The Trustant Serverless .deb installs a firewall dropin that DROPs :80/:443/:6443
-# on the DEFAULT-route interface. We therefore force the vzNAT interface to hold the
-# default route (see the routefix provision below) so the DROP lands there and
-# lima0:80 stays reachable — that lima0 address is what we publish as the apihost.
+#   * lima0 — Lima's shared bridge, REACHABLE from the macOS host: its address
+#     is current.ip, where `trumcp` dials the VM
+#   * eth0  — outbound NAT, NOT host-reachable
+# The routes are left as Lima makes them (issue #361).
 read_vm_size   # size.vm (./start.sh -c<mem>[:<cpu>]), default 8:4
 echo "--- VM size: ${VM_MEMORY} GiB memory, ${VM_CPUS} CPUs ---"
 LIMA_CONFIG="$(mktemp -t trustant-lima-XXXX).yaml"
@@ -2300,6 +2115,11 @@ mounts:
     writable: true
 ssh:
   loadDotSSHPubKeys: false
+# Issue #361: 127.0.0.1:8910 on the host belongs to `trumcp --proxy`, which
+# rewrites the Host; Lima must not forward the guest port there itself.
+portForwards:
+  - guestPort: 8910
+    ignore: true
 YAML
 
 # --- create + start (fast: no heavy install here) --------------------------

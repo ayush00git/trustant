@@ -54,14 +54,15 @@ type options struct {
 	list                  bool // -l: show the registrations
 	all, clean            bool // --all = -c -d -x; --clean = -C -D -X
 	up                    bool // --up: check, register, closing lines
+	proxy                 bool // --proxy: reverse proxy on 127.0.0.1:port
 }
 
 func (o options) registering() bool {
-	return !o.up && (o.claude || o.desktop || o.code || o.unClaude || o.unDesktop || o.unCode)
+	return !o.up && !o.proxy && (o.claude || o.desktop || o.code || o.unClaude || o.unDesktop || o.unCode)
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintf(w, `Usage: trumcp [--port N] [-c] [-d] [-x] [-C] [-D] [-X] [-l] [--all] [--clean] [--up]
+	fmt.Fprintf(w, `Usage: trumcp [--port N] [-c] [-d] [-x] [-C] [-D] [-X] [-l] [--all] [--clean] [--up] [--proxy]
 
 Without flags it is the Trustant MCP server on stdin/stdout, launched by an
 agent. It registers as "trustant-desktop" and removes any "trustant", "trumcp" or
@@ -77,6 +78,8 @@ Registering needs the agent's config file to exist already.
       --clean           deregister from all of them (-C -D -X)
       --up              wait for Trustant, check its MCP server and the current app,
                         then register in the ones given (run by start.sh/start.ps1)
+      --proxy           reverse proxy on 127.0.0.1:N: http://<name>.127.0.0.1.nip.io:N
+                        reaches <name>.miniops.me in the VM (run by start.sh on macOS)
       --port N          Trustant port (default %d; development uses 8910)
   -h, --help            this help
 `, defaultPort)
@@ -105,6 +108,7 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	fs.BoolVar(&o.all, "all", false, "")
 	fs.BoolVar(&o.clean, "clean", false, "")
 	fs.BoolVar(&o.up, "up", false, "")
+	fs.BoolVar(&o.proxy, "proxy", false, "")
 	fs.IntVar(&o.port, "port", defaultPort, "")
 	if err := fs.Parse(args); err != nil {
 		return o, err
@@ -132,6 +136,8 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 		bad = "cannot register and deregister the same agent"
 	case o.up && (o.unClaude || o.unDesktop || o.unCode || o.list):
 		bad = "--up only takes -c, -d, -x"
+	case o.proxy && (o.up || o.list || o.claude || o.desktop || o.code || o.unClaude || o.unDesktop || o.unCode):
+		bad = "--proxy only takes --port"
 	}
 	if bad != "" {
 		err := errors.New(bad)
@@ -164,6 +170,12 @@ func main() {
 	if o.up {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		code := up(ctx, o, newVM(o.port), os.Stdout, register)
+		stop()
+		os.Exit(code)
+	}
+	if o.proxy {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		code := runProxy(ctx, newVM(o.port), os.Stderr)
 		stop()
 		os.Exit(code)
 	}

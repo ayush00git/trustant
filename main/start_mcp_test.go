@@ -29,7 +29,7 @@ func TestStartScriptsOwnMCPRegistrationLifetime(t *testing.T) {
 			`"$MCP_BIN" --up "${MCP_FLAGS[@]}" --port 8910 &`,
 			`"$MCP_BIN" "${MCP_UNFLAGS[@]}"`,
 			`"$TRUMCP" -C -D ||`,
-			`trap 'restore_tty; mcp_down; exit 130' INT TERM`,
+			`trap 'restore_tty; mcp_down; proxy_down; stop_vm_end; exit 130' INT TERM`,
 			`env TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh`,
 			`TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh || rc=$?`,
 			`-v) OPEN_VSCODE=1; RUN_APP=0; SKIP_MCP=1; shift ;;`,
@@ -88,25 +88,68 @@ func TestStartScriptSizeAndAgents(t *testing.T) {
 }
 
 // Issue #290: a hostagent that outlives its instance keeps a second VM on the
-// same IP, and :8910 then flaps from the host. start.sh kills them on a start,
-// after -s and -k, and when a start is interrupted.
+// same IP, and :8910 then flaps from the host. start.sh kills them wherever it
+// stops a VM (stop_vm, -s, -k, an interrupted boot) and, since issue #361, not
+// at every start.
 func TestStartScriptKillsStaleVMs(t *testing.T) {
 	data, err := os.ReadFile("../start.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(data)
-	if n := strings.Count(s, "\n  kill_stale_vms\n"); n != 3 {
-		t.Errorf("kill_stale_vms called on %d of the 3 paths: -s, -k, interrupted start", n)
+	if n := strings.Count(s, "\n  kill_stale_vms\n"); n != 4 {
+		t.Errorf("kill_stale_vms called on %d of the 4 paths: stop_vm, -s, -k, interrupted start", n)
+	}
+	if strings.Contains(s, "\nkill_stale_vms\n") {
+		t.Error("kill_stale_vms must not run at every start (issue #361)")
 	}
 	for _, want := range []string{
 		"kill_stale_vms() {",
 		`local pidfile="$LIMA_HOME/$VM_NAME/ha.pid"`,
 		`index($0, "limactl hostagent") && index($0, f) && $1 != keep`,
-		"ensure_source_submodules\nkill_stale_vms\n",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("start.sh: missing %q", want)
 		}
+	}
+}
+
+// Issue #361: nothing in the VM rewrites hosts or changes its network for the
+// host any more; `trumcp --proxy` runs on the host next to run.sh instead.
+func TestStartScriptProxyIsTrumcp(t *testing.T) {
+	data, err := os.ReadFile("../start.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(data)
+	for _, gone := range []string{
+		"ensure_tls_san", "tls-san", "apply_reverse_proxy", "apihost-proxy",
+		"ensure_openserverless_proxy", "proxy.sh", "99-trustant.yaml", "netplan apply",
+		"nip.io:8080",
+	} {
+		if strings.Contains(s, gone) {
+			t.Errorf("start.sh must not contain %q", gone)
+		}
+	}
+	for _, want := range []string{
+		`"$PROXY_BIN" --proxy --port 8910 &`,
+		"  proxy_up\n  mcp_up\n  browser_up\n",
+		"  browser_down\n  mcp_down\n  proxy_down\n  stop_vm_end\n",
+		"trap 'restore_tty; stop_vm_run; browser_down; mcp_down; proxy_down; stop_vm_end; exit 130' INT TERM",
+		`if ! $NATIVE_LINUX && [[ "$RUN_APP" == 1 ]]; then PROXY_BIN="$bin"; fi`,
+		`if [[ -n "$PROXY_PID" ]]; then ip=127.0.0.1; fi`,
+		"portForwards:\n  - guestPort: 8910\n    ignore: true\n",
+		`APIHOST="http://miniops.me"`,
+		`eval "iptables -D ${rule#-A }"`,
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("start.sh: missing %q", want)
+		}
+	}
+	// The native path runs no proxy: its run.sh block has none.
+	native := s[strings.Index(s, "finish_native() {"):]
+	native = native[:strings.Index(native, "\n}\n")]
+	if strings.Contains(native, "proxy_up") {
+		t.Error("finish_native must not start the proxy")
 	}
 }

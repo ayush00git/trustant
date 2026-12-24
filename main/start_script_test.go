@@ -303,7 +303,7 @@ func TestStartScriptsOpenBrowser(t *testing.T) {
 		"../start.sh": {
 			"browser_up\n", "browser_down\n", `"$opener" "$url"`,
 			`TRUSTANT_NO_BROWSER`, `${DISPLAY:-}${WAYLAND_DISPLAY:-}`,
-			`trap 'restore_tty; browser_down; mcp_down; exit 130' INT TERM`,
+			`trap 'restore_tty; browser_down; mcp_down; proxy_down; stop_vm_end; exit 130' INT TERM`,
 			// after the MCP installation, not next to it (issue #300)
 			`while kill -0 "$mcp_pid" 2>/dev/null; do sleep 1; done`,
 		},
@@ -346,7 +346,7 @@ func TestStartScriptStopsLeftoverRunInVM(t *testing.T) {
 		t.Errorf("run_in_vm must call stop_vm_run before and after run.sh:\n%s", body)
 	}
 	for _, want := range []string{
-		`trap 'restore_tty; stop_vm_run; browser_down; mcp_down; exit 130' INT TERM`,
+		`trap 'restore_tty; stop_vm_run; browser_down; mcp_down; proxy_down; stop_vm_end; exit 130' INT TERM`,
 		`pgrep -u "$me" -f 'bash [.]/run[.]sh$'`, // never the script that searches
 		`readlink "/proc/$pid/cwd"`,              // only this checkout's run.sh
 		"kill -TERM $pids",                       // run.sh cleans up after itself

@@ -20,7 +20,7 @@ Issues #266, #268 and #283. Code: `main/mcpapps.go` (current app, app list view)
 
 The agents launch it over stdio on the host. It is pure Go (darwin, linux, windows), and its only direct dependency is `go-sdk`, at the version pinned in `main/go.mod` (a test checks this).
 
-`trumcp [--port N] [-c] [-d] [-x] [-C] [-D] [-X] [-l] [--all] [--clean] [--up]`
+`trumcp [--port N] [-c] [-d] [-x] [-C] [-D] [-X] [-l] [--all] [--clean] [--up] [--proxy]`
 
 - `-c` / `-d` / `-x` (`--claude-code`, `--claude-desktop`, `--codex`) register in Claude Code, Claude Desktop, Codex; `-C` / `-D` / `-X` deregister from them; `-l` (`--list`) prints, per agent, `trumcp -> <command>`, `not registered` or `no config`, with the config path. `--all` = `-c -d -x`; `--clean` = `-C -D -X` (with lower-case flags, only those). Registering and deregistering the same agent at once is refused; `--up` takes only `-c -d -x` (issue #320).
 
@@ -71,6 +71,7 @@ The agents launch it over stdio on the host. It is pure Go (darwin, linux, windo
   - **Remove**: `./start.sh -M` runs `trumcp -C -D` (Claude Code and Claude Desktop) and deletes the binary; `.\start.ps1 -c` runs `trumcp --clean` (all agents) and deletes it. `./start.sh -c<mem>[:<cpu>]` is the VM size (spec/start.md).
   - Every failure is a warning; start goes on.
   - On Windows `start.ps1` runs `start.sh -m` with `TRUSTANT_SKIP_MCP=1` (the WSL agents are not the user's) and registers the Windows agents itself. trumcp there reaches the dev server on `localhost:8910` through WSL localhost forwarding (its default when `current.ip` is absent; the relay listens on `[::1]` only, so it must be the name).
+- **`--proxy` (issue #361): the host's reverse proxy** (`proxy.go`). `trumcp --proxy --port N` runs in the foreground until interrupted and takes no other flag. It listens on `127.0.0.1:N` and forwards every request to the VM (`current.ip:N`, the dialer of the bridge) with `Host` rewritten to `<label>.miniops.me[:N]`, `<label>` being the first label of the name the browser used: `http://<label>.127.0.0.1.nip.io:N` reaches `trustant`, `truacp`, `vite` and, through the development proxy of `middleware.go`, any app. A name without a label (`localhost`, an IP) becomes `trustant`. `X-Forwarded-Host` carries the browser's name, with `X-Forwarded-Proto` and `X-Forwarded-For`; WebSocket upgrades pass through; replies are streamed, with no limit on size or duration. A `Location` that points at `<label>.miniops.me` is rewritten to the browser's domain. With the VM unreachable it answers `502` with the text the MCP tools give. A busy port is an error on stderr and exit 1. `start.sh` runs it on macOS next to `run.sh` ([start.md](start.md)); it replaces the nginx proxies once installed in the VM. `--up` prints `http://trustant.127.0.0.1.nip.io:N/` when something listens on `127.0.0.1:N` (this proxy, or WSL's localhost forwarding), else the URL on `current.ip`.
 - **`util/mcptest.sh`** (host, `--port 8910`):
   - With no arguments it runs the pinned MCP Inspector on `go run .`.
   - `-k` stops a running test.
