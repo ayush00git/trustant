@@ -88,8 +88,13 @@ As planned, with these differences:
 
 - The step list is `start-summary.md` at the root, not `start.md`: a test
   reserves that name for `spec/start.md`.
-- A plain macOS start builds `trumcp` even when no agent config exists, since
-  the proxy needs it.
+- `start.sh` always builds and installs `trumcp`: with every option (`-v`
+  included) and whether or not an agent config exists. Only the registration
+  depends on them. `start.ps1` still builds its own Windows binary
+  (`TRUSTANT_SKIP_MCP=1`).
+- The Lima config heredoc is unquoted, so a backtick in a YAML comment ran
+  `trumcp --proxy` at VM creation. Fixed, with a test that the heredoc holds no
+  command substitution.
 - The three trap assertions that the work in progress of #360 had left failing
   (`start_mcp_test.go`, `start_script_test.go`) are updated here, as the same
   lines gained `proxy_down`.

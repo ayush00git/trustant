@@ -92,11 +92,12 @@ in the VM: the names are `miniops.me` inside it, and the host goes through
 
 ### 3. Final step
 
-**Build `trumcp`** (skipped with `-v`): compiled in the VM for the host
-(`util/trumcp-build.sh`) and installed to `~/.local/bin/trumcp`. Only the agents
-whose config file exists count (Claude Code, Claude Desktop); a plain start
-builds it even with no agent, for the proxy. With `-m` the MCP server is
-registered here and stays until `./start.sh -M`.
+**Build `trumcp`**, always: compiled in the VM for the host
+(`util/trumcp-build.sh`) and installed to `~/.local/bin/trumcp`, whatever the
+option and whether or not an agent is found. Only the agents whose config file
+exists count for the registration (Claude Code, Claude Desktop). With `-m` the
+MCP server is registered here and stays until `./start.sh -M`; with `-v` it is
+never registered.
 
 **`-v`**: wait for ssh, then `code --remote` on this folder.
 

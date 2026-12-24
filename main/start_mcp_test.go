@@ -173,3 +173,37 @@ func TestStartScriptShowsCloudInit(t *testing.T) {
 		}
 	}
 }
+
+// The Lima config is an unquoted heredoc: a backtick or $( in it, even in a
+// YAML comment, runs a command at every VM creation (it once ran trumcp).
+func TestStartScriptLimaConfigRunsNothing(t *testing.T) {
+	data, err := os.ReadFile("../start.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(data)
+	at := strings.Index(s, `cat >"$LIMA_CONFIG" <<YAML`)
+	if at < 0 {
+		t.Fatal("Lima config heredoc not found")
+	}
+	body := s[at:]
+	body = body[:strings.Index(body, "\nYAML\n")]
+	if strings.ContainsAny(body, "`") || strings.Contains(body, "$(") {
+		t.Errorf("command substitution in the Lima config heredoc:\n%s", body)
+	}
+}
+
+// Issue #361: trumcp is built and installed before anything can skip it (-v,
+// no agent config): only the registration depends on those.
+func TestStartScriptAlwaysBuildsTrumcp(t *testing.T) {
+	data, err := os.ReadFile("../start.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(data)
+	body := s[strings.Index(s, "ensure_mcp() {"):]
+	build, skip, none := strings.Index(body, "trumcp-build.sh"), strings.Index(body, `"$SKIP_MCP" == 1`), strings.Index(body, "no agent config found")
+	if build < 0 || skip < build || none < build {
+		t.Errorf("ensure_mcp must build trumcp before the -v and no-agent returns (build=%d skip=%d none=%d)", build, skip, none)
+	}
+}

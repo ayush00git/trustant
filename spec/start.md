@@ -293,7 +293,8 @@ ends and on Control-C (`proxy_down`, after `mcp_down`, before the VM is
 stopped). It listens on `127.0.0.1:8910` and forwards `<label>.<anything>` to
 the VM as `<label>.miniops.me` ([22-mcpserver.md](22-mcpserver.md)), so the
 browser is opened on `http://trustant.127.0.0.1.nip.io:8910/`. For this
-`trumcp` is built on a plain macOS start even when no agent config exists.
+`trumcp` is always built and installed by `start.sh`, with every option and
+whether or not an agent config exists; only the registration depends on them.
 A failed build or a busy port is not fatal: the URL is then the one on
 `current.ip`.
 

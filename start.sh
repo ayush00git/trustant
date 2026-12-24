@@ -1761,8 +1761,8 @@ open_vscode() {
 # When run.sh follows (RUN_APP=1, issue #281) this only builds and installs:
 # the registration waits for the server (mcp_up, next to run.sh) and is removed
 # when run.sh ends (mcp_down). With -m nothing owns that lifetime, so the
-# registration is done here and stays until ./start.sh -M. With -v there is no
-# MCP step at all: nothing is built or registered.
+# registration is done here and stays until ./start.sh -M. With -v trumcp is
+# built and installed like always (issue #361), but nothing is registered.
 MCP_BIN=""
 MCP_FLAGS=()
 MCP_UNFLAGS=()
@@ -1774,6 +1774,35 @@ PROXY_PID=""
 MCP_FROM_START=0
 ensure_mcp() {
   [[ "${TRUSTANT_SKIP_MCP:-}" == 1 ]] && return 0
+
+  # trumcp is ALWAYS built and installed (issue #361), whatever the option and
+  # whether or not an agent is found: a plain macOS start needs it as the
+  # proxy, and a stale ~/.local/bin/trumcp is worse than none.
+  local goos=linux goarch out bin="$HOME/.local/bin/trumcp" built=1
+  $NATIVE_LINUX || goos=darwin
+  case "$(uname -m)" in
+    arm64|aarch64) goarch=arm64 ;;
+    *) goarch=amd64 ;;
+  esac
+  echo "--- Building trumcp ($goos/$goarch) in the VM ---"
+  if $NATIVE_LINUX; then
+    out="$(bash ./util/trumcp-build.sh "$goos" "$goarch")" || built=0
+  else
+    out="$(limactl shell --workdir "$MOUNT_DIR" "$VM_NAME" bash ./util/trumcp-build.sh "$goos" "$goarch")" || built=0
+    restore_tty
+  fi
+  if [[ "$built" == 1 ]]; then
+    out="$(echo "$out" | tail -n1 | tr -d '\r')"
+    mkdir -p "$(dirname "$bin")"
+    cp "$out" "$bin.tmp" && chmod +x "$bin.tmp" && mv -f "$bin.tmp" "$bin" || built=0
+  fi
+  if [[ "$built" != 1 ]]; then
+    warn "trumcp build or install failed: no proxy, MCP server not registered"
+    return 0
+  fi
+  ok "trumcp installed: $bin"
+  if ! $NATIVE_LINUX && [[ "$RUN_APP" == 1 ]]; then PROXY_BIN="$bin"; fi
+
   if [[ "$SKIP_MCP" == 1 ]]; then
     warn "no MCP server has been registered (-v): add it with ./start.sh -m"
     return 0
@@ -1795,30 +1824,8 @@ ensure_mcp() {
     echo
     echo -e "${GREEN}=== MCP server \"trustant-desktop\" ===${NC}"
     warn "no agent config found (Claude Code, Claude Desktop): MCP server not registered"
-    # A plain start on macOS still needs trumcp, for the proxy (issue #361).
-    if $NATIVE_LINUX || [[ "$RUN_APP" != 1 ]]; then return 0; fi
+    return 0
   fi
-
-  local goos=linux goarch out bin="$HOME/.local/bin/trumcp"
-  $NATIVE_LINUX || goos=darwin
-  case "$(uname -m)" in
-    arm64|aarch64) goarch=arm64 ;;
-    *) goarch=amd64 ;;
-  esac
-  echo "--- Building trumcp ($goos/$goarch) in the VM ---"
-  if $NATIVE_LINUX; then
-    out="$(bash ./util/trumcp-build.sh "$goos" "$goarch")" || { warn "trumcp build failed: MCP server not registered"; return 0; }
-  else
-    out="$(limactl shell --workdir "$MOUNT_DIR" "$VM_NAME" bash ./util/trumcp-build.sh "$goos" "$goarch")" \
-      || { restore_tty; warn "trumcp build failed in the VM: MCP server not registered"; return 0; }
-    restore_tty
-  fi
-  out="$(echo "$out" | tail -n1 | tr -d '\r')"
-  mkdir -p "$(dirname "$bin")"
-  cp "$out" "$bin.tmp" && chmod +x "$bin.tmp" && mv -f "$bin.tmp" "$bin" \
-    || { warn "could not install $bin: MCP server not registered"; return 0; }
-  if ! $NATIVE_LINUX && [[ "$RUN_APP" == 1 ]]; then PROXY_BIN="$bin"; fi
-  [[ ${#flags[@]} -gt 0 ]] || return 0
 
   if [[ "$RUN_APP" == 1 ]]; then
     MCP_BIN="$bin"
@@ -2141,8 +2148,9 @@ mounts:
     writable: true
 ssh:
   loadDotSSHPubKeys: false
-# Issue #361: 127.0.0.1:8910 on the host belongs to `trumcp --proxy`, which
+# Issue #361: 127.0.0.1:8910 on the host belongs to trumcp --proxy, which
 # rewrites the Host; Lima must not forward the guest port there itself.
+# (No backticks here: this heredoc is unquoted and would run them.)
 portForwards:
   - guestPort: 8910
     ignore: true
