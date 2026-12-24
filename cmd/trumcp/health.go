@@ -71,11 +71,12 @@ func (v *vm) authority(host string) string {
 
 func (v *vm) base() string { return "http://" + v.authority(trustantHost) }
 
-// browserURL is the address to open Trustant at: the same nip.io form run.sh
-// prints, on current.ip (127.0.0.1 when it is unknown).
+// browserURL is the address to open Trustant at: 127.0.0.1 when something
+// listens there (`trumcp --proxy`, issue #361, or WSL's localhost forwarding)
+// or current.ip is unknown, else the nip.io form run.sh prints, on current.ip.
 func (v *vm) browserURL() string {
 	ip, err := v.ip()
-	if err != nil || net.ParseIP(ip) == nil {
+	if err != nil || net.ParseIP(ip) == nil || v.local() {
 		ip = "127.0.0.1"
 	}
 	return "http://" + v.authority("trustant."+ip+".nip.io") + "/"

@@ -238,7 +238,7 @@ Usage: .\start.ps1 [options]
 
   (none)            create the WSL distro if needed, run ./start.sh in it,
                     ./run.sh, then check the MCP server and register it in
-                    the agents found; Ctrl-C stops the dev server and removes
+                    the agents found; Ctrl-C stops the dev server and the distro, and removes
                     the MCP server from the agents
   -m, -Mcp          provision and register the MCP server (kept until -c), but
                     finish without ./run.sh and without VS Code
@@ -805,7 +805,7 @@ if ($Mcp) {
 # depends on the automount options, and this does not care. No arguments:
 # run.sh takes none.
 Write-Step "Running ./run.sh in '$Distro' as '$User'"
-Write-Host 'Press Control-C to stop. Use .\start.ps1 to start again.'
+Write-Host "Press Control-C to stop the dev server and '$Distro'. Use .\start.ps1 to start again."
 # `trumcp --up` runs next to it, on Windows: it waits for the server, checks the
 # MCP entry point and the current app, registers the agents and prints the
 # closing lines, which is why run.sh is told (TRUSTANT_FROM_START=1) to print
@@ -855,6 +855,10 @@ try {
         & $script:McpBin @cleanFlags | Out-Null
         if ($registered) { Write-Ok "MCP server removed from $($script:McpNames)" }
     }
+    # Issue #360: a plain start owns the distribution, so its end (Ctrl-C
+    # included) stops it; the next start restarts it. -m and -v leave it running.
+    Write-Step "Terminating '$Distro'"
+    & wsl.exe --terminate $Distro | Out-Null
 }
 
 Show-NextSteps 'Trustant development environment ready'

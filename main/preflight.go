@@ -95,6 +95,7 @@ func loadEnv() error {
 	}
 
 	captureAIEnv()
+	captureGitEnv()
 
 	// Set package-level variables from environment
 	WorkspaceDir = os.Getenv("WORKSPACE_DIR")
@@ -198,6 +199,11 @@ func runPreflight() error {
 	if err := migrateToLayeredConfig(); err != nil {
 		log.Printf("Warning: config migration failed: %v", err)
 	}
+
+	// Step 2c: GIT_USER, GIT_EMAIL and GITHUB_TOKEN of .env
+	// (spec/362-git-env.md), after the migration that creates the workspace
+	// trustant.json.
+	applyGitEnv()
 
 	// Restore Pi's managed JSON before an application can launch. WHY: the
 	// workspace volume survives a pod replacement, while ~/.pi/agent itself is

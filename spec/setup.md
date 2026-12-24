@@ -92,10 +92,13 @@ the guest user's own $HOME).
   - GIT_EMAIL=noreply@example.com
 - If .env is PRESENT, do NOT overwrite it — validate it as before: every key in
   .env.dist must be set (no empty value, no leftover <placeholder>), warn/abort on
-  any missing. `GITHUB_TOKEN` is the exception: it is optional (only the developer
-  `ghlogin.sh` reads it), so the `.env` written by `install` passes.
+  any missing. `GITHUB_TOKEN` is the exception: it is optional (the server logs in
+  to GitHub with it, [362-git-env.md](362-git-env.md); the developer `ghlogin.sh` reads it too), so the `.env` written by `install` passes.
 - Then `mkdir -p "$WORKSPACE_DIR"` and `mkdir -p "$WORKBENCH_DIR"`, load .env with
   the bash loop, and confirm both dirs exist (they now will).
+  A relative path is relative to `main/`, where the server runs, so
+  `data/workspace` is `<repo>/main/data/workspace` (`run.sh` resolves its
+  `chown` the same way).
 
 2. check ops is in the path and that it resolves the Trustant task source
 

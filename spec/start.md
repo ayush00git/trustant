@@ -21,8 +21,8 @@ Windows is reached through the same native-Linux path: `start.ps1` creates a
 WSL2 Ubuntu and runs this script inside it. `start.sh` itself stays entirely
 Windows-unaware — see "Windows (WSL2)" at the end.
 
-The two paths share every provisioning payload — the k3s cert SAN, the
-host-rewrite reverse proxy, ollama, kubefwd, and gh are the same Ubuntu bash on
+The two paths share every provisioning payload — ollama, kubefwd, jq and gh
+are the same Ubuntu bash on
 both, differing only in whether they run in the VM or on this machine. They are
 therefore implemented once and dispatched through a single indirection, rather
 than duplicated per host.
@@ -107,7 +107,7 @@ A staircase (LF without CR) appears only when the **host** tty is raw. Under
 `curl | bash`, `install` runs `exec ./start.sh </dev/tty`, so any `limactl shell`
 inheriting that stdin runs `ssh -t` and switches the host tty to raw while it
 runs; an ssh that dies uncleanly leaves it raw. Therefore every non-interactive
-`limactl shell` (IP lookup, `dpkg -l` checks, `proxy.sh`) reads `</dev/null`,
+`limactl shell` (IP lookup, `dpkg -l` checks) reads `</dev/null`,
 and only `setup.sh` and `run.sh` keep the terminal. `restore_tty` (`stty sane`
 when stdin is a terminal) runs before and after both, on their failure path,
 and from an INT/TERM trap.
@@ -135,17 +135,33 @@ readiness wait, which times out after ~10min on the big package. Instead boot a
 bare VM fast, then copy the cached deb in (`limactl copy`) and `apt install` it
 over `limactl shell`, where the install is not time-bounded.
 
-## Networking (so the apihost is actually reachable)
+## cloud-init progress
 
-The VM gets two interfaces: lima0 (192.168.252.x, reachable from the macOS host)
-and eth0 (vzNAT, NOT host-reachable). The package's postinst installs a firewall
-dropin that DROPs :80/:443/:6443 on the DEFAULT-route interface. Lima defaults the
-default route to lima0, which would block the host from reaching k3s on :80.
+`limactl start` only reports that it is waiting. While it runs (`start_vm`, a
+new VM and a restarted one alike) `start.sh` follows the guest's serial console
+log in the instance dir (`serial.log`, `serialv.log`) with `tail -F` and prints
+the lines that contain `cloud-init`, indented, without the console's carriage
+returns and colour codes (issue #361). A log left by an earlier boot is
+followed from its end, a new one from its first line. The follower is stopped
+when `limactl start` returns and when the boot is interrupted, and it never
+fails the start.
 
-So, BEFORE installing, write a netplan override giving eth0 a lower route-metric
-than lima0 (e.g. 50 vs 100) and `netplan apply`, so the default route moves to
-eth0 and the firewall DROP lands on the non-host-reachable vzNAT interface,
-leaving lima0:80 open. Publish the lima0 (192.168.252.x) address as the apihost.
+## Networking
+
+The VM gets two interfaces: lima0 (reachable from the macOS host; its address is
+`current.ip`) and eth0 (outbound NAT, NOT host-reachable). The routes are left
+as Lima makes them (issue #361): no netplan override, no `netplan apply`.
+
+The package once installed a firewall rule that DROPs :80/:443/:6443 on the
+default-route interface, which with Lima's routes is lima0 and would cut the
+host off. So, right after the package is installed, delete every `INPUT` rule
+that drops one of those ports, when there is one (`iptables -S INPUT`, then
+`iptables -D` of the same spec). The pinned package installs no such rule, so
+this is normally a no-op. Native Linux deletes nothing: there the rule protects
+the host's real default route.
+
+The Lima config tells Lima not to forward guest port 8910 (`portForwards`,
+`ignore: true`): on the host `127.0.0.1:8910` belongs to `trumcp --proxy`.
 
 ## Authorize ssh
 
@@ -244,64 +260,49 @@ Idempotent and re-run on every start (not only fresh installs), since an existin
 VM may predate the user. Skip when the host user is already `trustant` or `root`;
 only pin the UID when it isn't already taken by another account.
 
-## k3s API cert (tls-san)
+## k3s API cert
 
-The in-VM setup keeps the local k3s kubeconfig on `127.0.0.1`, but host-side
-tools may use the host-reachable lima0 address. k3s's serving cert lists only
-the node IP (eth0/vzNAT) plus 127.0.0.1 by default, not lima0, so those
-host-side clients would fail TLS verification. Add the lima0 IP to k3s's
-tls-san (write `/etc/rancher/k3s/config.yaml`, drop the serving cert plus
-`dynamic-cert.json`, restart k3s to reissue). Idempotent: skip if the live cert
-already covers the IP. No change is needed in setup.sh.
+Nothing is added to the k3s API certificate (issue #361; `ensure_tls_san` is
+gone, on both hosts). Inside the VM everything uses `127.0.0.1` and the
+`miniops.me` names. On the host, `util/get-k3s-kubeconfig.sh` rewrites the
+server of the VM's kubeconfig to `https://<VM IP>:6443` and adds
+`tls-server-name: localhost`, a name the certificate already covers.
 
 ## Write the support files
 
 Read the host-reachable ip (the lima0 / 192.168.252.x address from hostname -I) and write:
 
 - ~/Library/Application Support/Trustant/current.ip   -> <ip>
-- ~/Library/Application Support/Trustant/apihost      -> http://<ip>.nip.io:8080
+- ~/Library/Application Support/Trustant/apihost      -> http://miniops.me
 - ~/Library/Application Support/Trustant/id_ed25519   -> copy of the limactl key ($LIMA_HOME/_config/user)
 
-The apihost points through the host-rewrite proxy (see above), NOT bare <ip>:80 —
-a plain http://<ip>/api/info sends Host: <ip>, which traefik does not match (404).
-Via <ip>.nip.io:8080 the proxy rewrites Host -> miniops.me, so setup.sh's step-7
-check (curl <apihost>/api/info -> .description == "OpenWhisk") passes unchanged, and
-subdomains ops derives from this base also route.
+The apihost is the canonical `miniops.me` name (issue #361): nothing in the VM
+rewrites hosts for the host any more.
 
-Success check: curl http://<ip>.nip.io:8080/api/info returns .description == "OpenWhisk"
-(OpenWhisk takes ~60-90s to come up after install).
+## The host proxy is `trumcp --proxy`
 
-The final "VM ready" summary must print the actual resolved apihost — the real
-lima0 IP substituted in (e.g. http://192.168.252.3.nip.io:8080) — never the
-literal 127.0.0.1 or an unexpanded <ip> placeholder. It's the value written to
-~/Library/Application Support/Trustant/apihost, so echo that same string.
+`start.sh` deploys no reverse proxy: not the nginx Deployment `apihost-proxy`
+on `:8080` in k3s, and not `util/proxy.sh` (nginx on `:8911`, see
+[17-proxy.md](17-proxy.md), now a manual tool). Both are gone on both hosts
+(issue #361).
 
-## Host-rewrite reverse proxy (in k3s)
+On macOS a plain start (the one that ends with `run.sh`) runs
+`~/.local/bin/trumcp --proxy --port 8910` in the background on the host
+(`proxy_up`), before `trumcp --up` and `run.sh`, and stops it when `run.sh`
+ends and on Control-C (`proxy_down`, after `mcp_down`, before the VM is
+stopped). It listens on `127.0.0.1:8910` and forwards `<label>.<anything>` to
+the VM as `<label>.miniops.me` ([22-mcpserver.md](22-mcpserver.md)), so the
+browser is opened on `http://trustant.127.0.0.1.nip.io:8910/`. For this
+`trumcp` is always built and installed by `start.sh`, with every option and
+whether or not an agent config exists; only the registration depends on them.
+A failed build or a busy port is not fatal: the URL is then the one on
+`current.ip`.
 
-traefik's ingresses only match the *.miniops.me hostnames, but from the macOS
-host you reach the VM by IP. So deploy (idempotently, via kubectl apply) an nginx
-reverse proxy into k3s, in the openserverless namespace, as a LoadBalancer Service on
-:8080 that rewrites the Host header and forwards to traefik's ClusterIP:
+`-m` and `-v` run no proxy, and neither do native Linux and Windows, where the
+server listens on the host's own `:8910` (WSL forwards `localhost`).
 
-- http://<apihost>            (Host: <ip> or <ip>.nip.io)        -> Host: miniops.me
-- http://<host>.<apihost>     (Host: <host>.<ip>.nip.io)         -> Host: <host>.miniops.me
-
-Reachable from the host at http://<ip>:8080 and http://<host>.<ip>.nip.io:8080.
-Port 8080 is used (not 80) so traefik keeps owning the node's :80 untouched, and
-8080 is outside the package's :80/:443/:6443 firewall DROP. The proxy is
-re-applied on every run so it tracks the current VM IP.
-
-After the `rollout restart` that picks up a changed ConfigMap, and **before**
-waiting for the rollout, delete the proxy pods with `--force --grace-period=0
---ignore-not-found`. Under WSL the old pod can stay in `Terminating`
-indefinitely — its sandbox teardown never completes against that kernel — and
-`rollout status` then blocks on `1 old replicas are pending termination` until
-it times out, aborting a run at a step that is otherwise idempotent. Deleting
-lets the Deployment recreate the pod, so the wait only ever tracks a fresh
-ReplicaSet; the wait itself allows 300s. This is unconditional rather than
-gated on WSL — on macOS and native Linux the pods terminate immediately and the
-delete costs nothing — and a rollout that still cannot converge remains a hard
-failure, because the apihost genuinely does not work without this proxy.
+An existing VM keeps what earlier versions installed (the netplan file, the
+SAN, `apihost-proxy`, nginx on `:8911`); nothing removes them.
 
 ## CPU ollama in the VM
 
@@ -404,24 +405,6 @@ unchanged. Removal is idempotent and silent when there is no block to remove.
 A pre-existing `/etc/environment` inside an already-built image is **not**
 reachable from here; it clears on the next image build.
 
-## Host-rewrite proxy catch-all
-
-After `setup.sh` completes, on every finish path, `start.sh` runs the repository's
-own [`./util/proxy.sh`](17-proxy.md) -- **not** `ops truinst proxy install`. The
-configuration then lives in this repo, where it is reviewable and versioned with
-the code it fronts, instead of inside the plugin.
-
-It still runs after `setup.sh` (step 8 writes `~/.ops/tmp/kubeconfig`) and after
-the OpenWhisk wait, not before: the surrounding steps depend on the toolchain
-and kubeconfig `setup.sh` provides.
-
-It runs as the mirrored user in the mounted repo dir, the same way `setup.sh` is
-invoked, so the script executed is the worktree's own copy. Failure is
-**fatal**: without the catch-all the app is unreachable through the reverse
-proxy, and warning-only would defer that failure to the user. `proxy.sh`
-regenerates its site file in full on every run, so it is idempotent and needs no
-extra guard here.
-
 ## Waiting for OpenWhisk
 
 A ready k3s API and a present `openserverless` namespace do not mean OpenWhisk serves
@@ -429,22 +412,32 @@ requests — the controller comes up minutes after the cluster does. So **before
 running `setup.sh`, on both hosts, `start.sh` blocks until the apihost is
 actually usable: `setup.sh` step 7 curls the apihost and would otherwise fail
 against a cluster that is merely booting. The check runs from where the cluster
-is (inside the VM on macOS, on this host on Linux), in two stages so a failure
+is (inside the VM on macOS, on this host on Linux), in three stages so a failure
 names the one that lost:
 
+0. every pod in namespace `openserverless` is `Running` with all its
+   containers ready (`k3s kubectl get pods`, at least one pod). The pods of
+   jobs (owner kind `Job`: init and cron jobs) are skipped: they complete or
+   fail on their own, and a failed cron job would hold every start for the
+   whole timeout.
+   The count of pods not ready is printed when it changes. Without this the two
+   probes below can pass while the cluster is still settling, and a new account
+   then finds its services (S3, Postgres, Redis, Milvus) missing. A timeout here
+   is only a warning listing the pods still pending: the probes decide;
 1. `curl http://miniops.me` answers at all — traefik and the ingress are wired;
 2. `curl http://miniops.me/api/info | jq -r .description` returns `OpenWhisk` —
    the controller itself is serving, not merely some other backend reachable
    behind the same ingress.
 
-Each stage retries every 4s for up to 10 minutes and then aborts the run with the
-stage that timed out (the second one also reporting the last description seen).
+Each stage retries every 4s for up to 10 minutes. Stages 1 and 2 then abort the
+run with the stage that timed out (the second one also reporting the last
+description seen).
 
 **Stale host-port rules on a fresh install (issue #294).** The truserverless
 package ships a preloaded k3s state built on a machine with another node IP
 (`10.1.0.218` at the time of writing). On its first start in a new VM or distro
-k3s brings up the snapshot's `svclb-traefik` (hostPorts 80/443) and
-`svclb-apihost-proxy` (8080) pods, and the CNI `portmap` plugin writes their
+k3s brings up the snapshot's `svclb-traefik` (hostPorts 80/443) pods (and, in a
+VM made before issue #361, `svclb-apihost-proxy` on 8080), and the CNI `portmap` plugin writes their
 `CNI-HOSTPORT-DNAT` rules. Seconds later k3s logs `NodeIPs changed for the node`
 and **exits with status 1 on purpose** so systemd restarts it; that exit skips
 the CNI teardown. The restarted k3s recreates the pods with new IPs and appends
@@ -557,8 +550,10 @@ instance (a stop or delete that did not reach it) keeps its VM running. Every
 without the dev server part of the time and `:8910` flaps. `kill_stale_vms`
 kills every hostagent whose `--pidfile` is this checkout's
 `data/lima/trudev/ha.pid`, except the pid written in that file: `kill`, up to
-10 s, then `kill -9`; the VM ends with its hostagent. It runs at the beginning
-of a start, after `-s` and `-k`, and when a start is interrupted. It warns with
+10 s, then `kill -9`; the VM ends with its hostagent. It runs wherever a VM is
+stopped: in `stop_vm` (Control-C, the end of `run.sh`, a leftover running VM
+found by a plain start), after `-s` and `-k`, and when a boot is interrupted.
+It no longer runs at the beginning of every start (issue #361). It warns with
 the pids, is silent when there is none and never fails the start.
 
 `start.ps1` does the same for the Windows agents (`Register-Mcp` and its final
@@ -596,12 +591,17 @@ exist yet at this point.
 
 `./start.sh` is idempotent — an existing VM is not an error:
 
-- Running: skip provisioning/setup, refresh support files, wait until a command
+- Running: on a plain start it is a leftover and is stopped first (issue #360),
+	then the Stopped path; with `-m`/`-v`: skip provisioning/setup, refresh support files, wait until a command
 	can be executed in the VM over ssh (bounded retries + logind self-heal, see
 	above), then take the selected final step (`run.sh`
 	by default, VS Code with `-v`, neither with `-m`).
 - Stopped: `limactl start` the existing instance, skip provisioning/setup,
 	refresh support files, wait for SSH readiness, then take the same final step.
+
+Both paths wait for the pods and for OpenWhisk (see "Waiting for OpenWhisk")
+after ssh is ready and before the final step: the cluster of a VM that just
+booted is not ready yet (issue #361).
 
 Use `./start.sh -k` first only when you want a clean rebuild.
 
@@ -732,11 +732,9 @@ first — this is the one step that mutates the host outside the repository.
 
 Two deliberate differences from the in-VM install:
 
-- **No netplan override.** The VM needs one only because Lima gives it two
-  interfaces and defaults the route to the host-facing lima0, which would put
-  the package's :80/:443/:6443 firewall DROP between the Mac and k3s. A native
-  host has no such split — its real default route is the correct one to protect,
-  which is what the package's postinst already selects.
+- **No firewall rule is deleted.** The VM path deletes a package rule that
+  drops :80/:443/:6443, because there it would sit between the Mac and k3s. On
+  a native host such a rule protects the real default route, as intended.
 - **No authorized_keys grafting** for the package-created `trustant` user. That
   exists so `ssh.sh` can reach the VM; nobody ssh's into the machine they are
   sitting at.
@@ -764,12 +762,13 @@ Resolve the host-reachable address as the source address of the default route
 Write, under `${XDG_CONFIG_HOME:-$HOME/.config}/trustant/`:
 
 - `current.ip` -> `<ip>`
-- `apihost`    -> `http://<ip>.nip.io:8080`
+- `apihost`    -> `http://miniops.me`
 
 There is no `id_ed25519`: nothing ssh's anywhere on this path.
 
-The apihost goes through the host-rewrite proxy for the same reason as on macOS —
-a bare `http://<ip>/api/info` sends `Host: <ip>`, which traefik does not match.
+The apihost is the canonical `miniops.me` name, as on macOS (issue #361): no
+host-rewrite proxy is deployed. From another machine Trustant is reached on
+`http://trustant.<ip>.nip.io:8910`, which the server itself accepts.
 
 `configure.go`'s `apihostFilePath()` resolves this identical location for
 `GOOS=linux`, so the Go server honours the written value. Leaving that case
@@ -785,10 +784,6 @@ the Mac VM" branch on `id_ed25519` **and** `current.ip` both existing under the
 
 Run the same helpers the macOS finish path runs, against this host:
 
-- the k3s API cert SAN for the resolved IP;
-- the host-rewrite reverse proxy on `:8080`, so
-  `http://<label>.<ip>.nip.io:8080` reaches `<label>.miniops.me`. This is what
-  makes the app reachable from another machine on the network;
 - ollama on `localhost:11434`, pinned to the image's `OLLAMA_VERSION`, from the
   same `dist/` cache (see above). Unlike the VM, a native host is not restricted
   to CPU, but the cached tarball path installs no GPU drivers — only the
@@ -821,7 +816,7 @@ and print `./run.sh` as the next step instead.
 
 ## Summary
 
-Print the apihost, the host-rewrite URL pattern, the ollama endpoint, and a
+Print the apihost, the ollama endpoint, and a
 `vscode` line; when the dev loop is not being started, also print `./run.sh` as
 the next step. Omit the ssh, mount, stop, and destroy lines — none of them exist
 here.
@@ -1064,9 +1059,9 @@ the Windows filesystem, so `-v` attaches VS Code to the `wsl+<distro>` remote
 instead of an `ssh-remote+` one, and nothing on this path ever ssh's anywhere.
 Reachability from the Windows browser
 is the WSL2 default — the distribution's `eth0` address is routable from the
-host, and the apihost `start.sh` publishes is
-`http://<wsl-ip>.nip.io:8080`, on the host-rewrite proxy port, which the
-package's `:80/:443/:6443` firewall dropin does not cover.
+host, and WSL forwards `localhost`, so the browser uses
+`http://trustant.127.0.0.1.nip.io:8910/`. The apihost `start.sh` publishes is
+`http://miniops.me` (issue #361).
 
 **`-k` without the question (issue #300).** `start.ps1 -k` asks to type the
 distribution name before unregistering it; `TRUSTANT_ASSUME_YES=1` skips that

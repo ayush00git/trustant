@@ -80,11 +80,11 @@ func up(ctx context.Context, o options, v *vm, out io.Writer, reg func(options) 
 	// \r\n: on macOS the terminal is in raw mode while `limactl shell` runs.
 	say := func(format string, a ...any) { fmt.Fprintf(out, format+"\r\n", a...) }
 	closing := func() {
-		say("Interrupt with ^C")
-		// Control-C stops the server, not the VM (issue #352). Native Linux
-		// has no VM.
+		// Control-C stops the VM as well (issue #360). Native Linux has none.
 		if runtime.GOOS != "linux" {
-			say("NOTE: you need also to stop the VM with %s -s to free resources.", restartCommand())
+			say("Interrupt with ^C (stops the VM too)")
+		} else {
+			say("Interrupt with ^C")
 		}
 		say("Restart with %s", restartCommand())
 		say("")

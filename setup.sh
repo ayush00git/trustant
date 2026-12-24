@@ -134,7 +134,7 @@ else
   while IFS='=' read -r key _; do
     [[ -z "$key" || "$key" =~ ^# ]] && continue
     key=$(echo "$key" | xargs)
-    [[ "$key" == GITHUB_TOKEN ]] && continue  # optional: only ghlogin.sh uses it
+    [[ "$key" == GITHUB_TOKEN ]] && continue  # optional: the server logs in to GitHub with it (issue #362)
     val=$(grep "^${key}=" main/.env | cut -d'=' -f2- || true)
     if [[ -z "$val" || "$val" == "<"*">" ]]; then
       fail "Variable $key is not set in .env (still has placeholder or is empty)"
@@ -147,12 +147,16 @@ set -a
 source ./main/.env
 set +a
 
-WORKSPACE_DIR_EXPANDED=$(eval echo "${WORKSPACE_DIR}")
+# The server runs in main/, so a relative path is relative to main/, not to
+# this folder (data/workspace is <repo>/main/data/workspace).
+in_main() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s\n' "$PWD/main/$1" ;; esac; }
+
+WORKSPACE_DIR_EXPANDED=$(in_main "$(eval echo "${WORKSPACE_DIR}")")
 mkdir -p "${WORKSPACE_DIR_EXPANDED}"
 [[ -d "${WORKSPACE_DIR_EXPANDED}" ]] || fail "WORKSPACE_DIR '${WORKSPACE_DIR}' could not be created"
 ok "WORKSPACE_DIR exists: ${WORKSPACE_DIR_EXPANDED}"
 
-WORKBENCH_DIR_EXPANDED=$(eval echo "${WORKBENCH_DIR}")
+WORKBENCH_DIR_EXPANDED=$(in_main "$(eval echo "${WORKBENCH_DIR}")")
 mkdir -p "${WORKBENCH_DIR_EXPANDED}"
 [[ -d "${WORKBENCH_DIR_EXPANDED}" ]] || fail "WORKBENCH_DIR '${WORKBENCH_DIR}' could not be created"
 ok "WORKBENCH_DIR exists: ${WORKBENCH_DIR_EXPANDED}"
