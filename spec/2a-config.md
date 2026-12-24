@@ -1009,6 +1009,8 @@ Accepts `{ "vars": [{ "name": "...", "dev_value": "...", "prod_value": "..." }] 
 
 Saves the development and production values to `apps.<name>.development` and `apps.<name>.production` in the workspace config, then regenerates the workbench `.env` and `.env.production` files.
 
+Both routes are thin handlers over `appEnvConfig` and `saveAppEnvVars`, which the Env tab's `env_get` / `env_save` call too (issue #353, [353-env-tab.md](353-env-tab.md)).
+
 # Configuration UI (configure.html)
 
 ## Entry point

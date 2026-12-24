@@ -358,10 +358,11 @@ The picker is a two-column modal: the config tree on the left (objects expand,
 only leaves are selectable, values masked), the chosen variables on the right as
 stacked rows — path above, editable name below.
 
-**The app.html Env modal is read-only** (`EnvTable` gains a table-level
-`readOnly` option): every cell renders as text, no Actions button, and `add`,
-`save`, `importEnvText` and `applyPredefined` are inert. Editing belongs to the
-app list's Env action.
+**The workbench does not edit imported variables.** Its Env modal was read-only
+for this reason; since issue #353 it is the Env tab, which edits the app's own
+variables and shows the imported rows locked (spec/3-app.md "Env tab"). They are
+re-pointed here, in Share → Import. `EnvTable` keeps its table-level `readOnly`
+option, with no caller left in `app.html`.
 
 **Configure** renames the palette card to **Shared Variables** and adds an
 environment selector — Development, plus one entry per production host; a

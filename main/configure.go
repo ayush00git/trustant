@@ -3141,10 +3141,22 @@ func handleAppConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleGetAppConfig(w http.ResponseWriter, r *http.Request, name, workspacePath string) {
-	cfg, err := loadTrustantConfig()
+	out, err := appEnvConfig(name)
 	if err != nil {
 		http.Error(w, "Failed to load config: "+err.Error(), http.StatusInternalServerError)
 		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(out)
+}
+
+// appEnvConfig is the env editor's view of an app: the fixed rows, its own
+// variables and its imports. GET /api/appconfig/<name> and the Env tab's
+// env_get (mcpenv.go) both serve it.
+func appEnvConfig(name string) (AppEnvConfig, error) {
+	cfg, err := loadTrustantConfig()
+	if err != nil {
+		return AppEnvConfig{}, err
 	}
 
 	appCfg := cfg.Apps[name]
@@ -3258,12 +3270,11 @@ func handleGetAppConfig(w http.ResponseWriter, r *http.Request, name, workspaceP
 		}
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(AppEnvConfig{
+	return AppEnvConfig{
 		Vars:     vars,
 		LocalEnv: nil,
 		ProdHost: prodHost,
-	})
+	}, nil
 }
 
 func handlePostAppConfig(w http.ResponseWriter, r *http.Request, name, workspacePath string) {
@@ -3274,11 +3285,26 @@ func handlePostAppConfig(w http.ResponseWriter, r *http.Request, name, workspace
 		http.Error(w, "Invalid JSON", http.StatusBadRequest)
 		return
 	}
+	if status, err := saveAppEnvVars(name, req.Vars); err != nil {
+		if status == http.StatusBadRequest {
+			writeJSONError(w, status, err.Error())
+		} else {
+			http.Error(w, err.Error(), status)
+		}
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"status": "saved"})
+}
 
+// saveAppEnvVars replaces an app's development and production variables with
+// vars and regenerates its .env files. POST /api/appconfig/<name> and the Env
+// tab's env_save (mcpenv.go) both end here. The status is the HTTP status of
+// the error: 400 is a refused row.
+func saveAppEnvVars(name string, vars []EnvVar) (int, error) {
 	wsCfg, err := loadWorkspaceConfig()
 	if err != nil {
-		http.Error(w, "Failed to load config: "+err.Error(), http.StatusInternalServerError)
-		return
+		return http.StatusInternalServerError, fmt.Errorf("Failed to load config: %w", err)
 	}
 
 	if wsCfg.Apps == nil {
@@ -3327,7 +3353,7 @@ func handlePostAppConfig(w http.ResponseWriter, r *http.Request, name, workspace
 
 	devVars := make(map[string]string)
 	prodVars := make(map[string]string)
-	for _, v := range req.Vars {
+	for _, v := range vars {
 		if r, ok := devResolved[v.Name]; ok && v.DevValue == r {
 			v.DevValue = oldDev[v.Name]
 		}
@@ -3349,9 +3375,8 @@ func handlePostAppConfig(w http.ResponseWriter, r *http.Request, name, workspace
 			if importNames[v.Name] {
 				continue
 			}
-			writeJSONError(w, http.StatusBadRequest,
-				fmt.Sprintf("%q has no value. Give it one, or declare it in the Import tab to take its value from a shared variable.", v.Name))
-			return
+			return http.StatusBadRequest,
+				fmt.Errorf("%q has no value. Give it one, or declare it in the Import tab to take its value from a shared variable.", v.Name)
 		}
 		if v.DevValue != "" {
 			devVars[v.Name] = v.DevValue
@@ -3365,8 +3390,7 @@ func handlePostAppConfig(w http.ResponseWriter, r *http.Request, name, workspace
 	wsCfg.Apps[name].Production = prodVars
 
 	if err := saveWorkspaceConfig(wsCfg); err != nil {
-		http.Error(w, "Failed to save: "+err.Error(), http.StatusInternalServerError)
-		return
+		return http.StatusInternalServerError, fmt.Errorf("Failed to save: %w", err)
 	}
 
 	// Regenerate .env files from config
@@ -3374,8 +3398,7 @@ func handlePostAppConfig(w http.ResponseWriter, r *http.Request, name, workspace
 		log.Printf("Warning: failed to regenerate .env for %s: %s", name, err)
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"status": "saved"})
+	return http.StatusOK, nil
 }
 
 // Predefined environment variables. These live on their own endpoint rather
