@@ -135,6 +135,17 @@ readiness wait, which times out after ~10min on the big package. Instead boot a
 bare VM fast, then copy the cached deb in (`limactl copy`) and `apt install` it
 over `limactl shell`, where the install is not time-bounded.
 
+## cloud-init progress
+
+`limactl start` only reports that it is waiting. While it runs (`start_vm`, a
+new VM and a restarted one alike) `start.sh` follows the guest's serial console
+log in the instance dir (`serial.log`, `serialv.log`) with `tail -F` and prints
+the lines that contain `cloud-init`, indented, without the console's carriage
+returns and colour codes (issue #361). A log left by an earlier boot is
+followed from its end, a new one from its first line. The follower is stopped
+when `limactl start` returns and when the boot is interrupted, and it never
+fails the start.
+
 ## Networking
 
 The VM gets two interfaces: lima0 (reachable from the macOS host; its address is

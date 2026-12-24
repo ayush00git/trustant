@@ -58,6 +58,9 @@ Stacked on #360.
   binds the port first, before `run.sh` starts the server.
 - Native Linux and Windows run no proxy: the server already listens on the
   host's own `:8910` (WSL forwards `localhost`).
+- **cloud-init progress**: while `limactl start` runs, the `cloud-init` lines
+  of the guest's serial console log (`serial.log`, `serialv.log` in the
+  instance dir) are printed, indented.
 - Texts: header comment, the summary printed at the end of provisioning.
 
 An existing VM keeps what the old steps installed (netplan file, SAN, the

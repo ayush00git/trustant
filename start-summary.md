@@ -52,7 +52,8 @@ Nothing is installed or reprovisioned on this path.
    hostagents it left behind.
    `-m` and `-v` reuse a running VM.
 2. Apply `size.vm` when the VM has another size (a stopped VM only).
-3. Start the VM when it is not running.
+3. Start the VM when it is not running, showing the cloud-init lines of its
+   console while it boots.
 4. Read the VM IP and write the support files (`current.ip`, `apihost`,
    `id_ed25519`) to `~/Library/Application Support/Trustant/`.
 5. Mirror the host user into the VM (same name and UID, passwordless sudo,
@@ -70,6 +71,7 @@ The first start, or the first one after `-k`.
    8 GiB, 4 CPUs), a 60 GiB disk and this folder mounted at the same path.
    Lima is told not to forward guest port 8910: on the host it belongs to
    `trumcp --proxy`.
+   The cloud-init lines of its console are shown while it boots.
 3. Copy the package into the VM and install it: k3s and the Trustant services.
    The default route is not touched. A package firewall rule that drops
    `:80/:443/:6443` is deleted when there is one (the pinned package has none).

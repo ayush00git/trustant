@@ -381,15 +381,41 @@ start_vm() {
   trap "start_vm_abort $on_abort" INT TERM
   restore_tty
   local rc=0
+  cloudinit_up
   limactl start "$@" || rc=$?
+  cloudinit_down
   trap 'restore_tty; stop_vm_end; exit 130' INT TERM
   restore_tty
   [[ $rc == 0 ]] && VM_UP=1
   return $rc
 }
 
+# cloud-init progress while the VM boots (issue #361). `limactl start` only says
+# it is waiting; what cloud-init does goes to the guest's serial console, which
+# Lima logs in the instance dir. Follow that log and show its cloud-init lines,
+# indented, without the console's CRs and colours. A log left by an earlier
+# boot is followed from its end; a new one from its first line. Killing `tail`
+# ends the filter. Never fatal.
+CLOUDINIT_PID=""
+cloudinit_up() {
+  local dir="$LIMA_HOME/$VM_NAME" from="+1" esc=$'\033'
+  if [[ -e "$dir/serial.log" || -e "$dir/serialv.log" ]]; then from=0; fi
+  tail -n "$from" -F "$dir/serial.log" "$dir/serialv.log" 2>/dev/null \
+    > >(LC_ALL=C tr -d '\r' | LC_ALL=C grep --line-buffered -a 'cloud-init' \
+        | LC_ALL=C sed -l -e "s/${esc}\[[0-9;]*[A-Za-z]//g" -e 's/^/  /') &
+  CLOUDINIT_PID=$!
+}
+
+cloudinit_down() {
+  [[ -n "$CLOUDINIT_PID" ]] || return 0
+  kill "$CLOUDINIT_PID" 2>/dev/null || true
+  wait "$CLOUDINIT_PID" 2>/dev/null || true
+  CLOUDINIT_PID=""
+}
+
 start_vm_abort() {
   trap - INT TERM
+  cloudinit_down
   restore_tty
   echo; warn "interrupted — shutting down VM '$VM_NAME'"
   limactl stop -f "$VM_NAME" >/dev/null 2>&1 || true

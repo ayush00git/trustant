@@ -153,3 +153,23 @@ func TestStartScriptProxyIsTrumcp(t *testing.T) {
 		t.Error("finish_native must not start the proxy")
 	}
 }
+
+// Issue #361: the cloud-init lines of the guest's serial console are shown
+// while `limactl start` waits, and the follower ends with it.
+func TestStartScriptShowsCloudInit(t *testing.T) {
+	data, err := os.ReadFile("../start.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(data)
+	for _, want := range []string{
+		"  cloudinit_up\n  limactl start \"$@\" || rc=$?\n  cloudinit_down\n",
+		"  trap - INT TERM\n  cloudinit_down\n",
+		`tail -n "$from" -F "$dir/serial.log" "$dir/serialv.log" 2>/dev/null`,
+		"grep --line-buffered -a 'cloud-init'",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("start.sh: missing %q", want)
+		}
+	}
+}
