@@ -17,9 +17,10 @@
 # get-k3s-kubeconfig.sh — copy the Trustant VM's k3s kubeconfig to ~/.ops/tmp/kubeconfig on
 # the macOS host, so host-side kubectl/ops reach the VM's cluster.
 #
-# k3s writes `server: https://127.0.0.1:6443` and that is kept (issue #361):
-# Lima forwards the guest port to 127.0.0.1 on the Mac, and the k3s API
-# certificate covers that address, so nothing is added to it.
+# k3s writes `server: https://127.0.0.1:6443`, which from the host is the Mac
+# itself, so the server is rewritten to the VM IP. The k3s API certificate does
+# not cover that IP and nothing is added to it (issue #361): `tls-server-name:
+# localhost` makes kubectl verify the certificate against a name it does cover.
 set -euo pipefail
 
 # Always run from the repo root, wherever this is invoked from.
@@ -34,8 +35,9 @@ trap 'rm -f "$OUT.tmp"' EXIT
 
 mkdir -p "$(dirname "$OUT")"
 ssh -i "$ID" "trustant@$IP" sudo cat /etc/rancher/k3s/k3s.yaml </dev/null \
-  > "$OUT.tmp"
-grep -q "https://127\.0\.0\.1:6443" "$OUT.tmp" || { rm -f "$OUT.tmp"; echo "get-k3s-kubeconfig.sh: no k3s server URL in the fetched kubeconfig" >&2; exit 1; }
+  | sed -E "s#^( *)server: https://127\.0\.0\.1:6443#\1server: https://$IP:6443\\
+\1tls-server-name: localhost#" > "$OUT.tmp"
+grep -q "https://$IP:6443" "$OUT.tmp" && grep -q "tls-server-name: localhost" "$OUT.tmp" || { rm -f "$OUT.tmp"; echo "get-k3s-kubeconfig.sh: no k3s server URL in the fetched kubeconfig" >&2; exit 1; }
 chmod 600 "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"
-echo "kubeconfig of the VM at $IP written to $OUT (server: https://127.0.0.1:6443, forwarded by Lima)"
+echo "kubeconfig for $IP written to $OUT"

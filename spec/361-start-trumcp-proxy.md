@@ -95,4 +95,6 @@ As planned, with these differences:
 
 Not verified on a VM: the Go and Node test suites pass and `limactl validate`
 accepts the new Lima config, but no VM was created or started with this branch.
-`util/get-k3s-kubeconfig.sh` relies on Lima forwarding guest port 6443 to the host.
+`util/prep.sh` is renamed `util/get-k3s-kubeconfig.sh`. It points the kubeconfig
+at `https://<VM IP>:6443` with `tls-server-name: localhost`, a name the
+certificate covers, instead of relying on Lima to forward port 6443.

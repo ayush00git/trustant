@@ -253,9 +253,9 @@ only pin the UID when it isn't already taken by another account.
 
 Nothing is added to the k3s API certificate (issue #361; `ensure_tls_san` is
 gone, on both hosts). Inside the VM everything uses `127.0.0.1` and the
-`miniops.me` names. On the host, `util/get-k3s-kubeconfig.sh` keeps the
-`https://127.0.0.1:6443` of the VM's kubeconfig: Lima forwards the port and the
-certificate already covers that address.
+`miniops.me` names. On the host, `util/get-k3s-kubeconfig.sh` rewrites the
+server of the VM's kubeconfig to `https://<VM IP>:6443` and adds
+`tls-server-name: localhost`, a name the certificate already covers.
 
 ## Write the support files
 
