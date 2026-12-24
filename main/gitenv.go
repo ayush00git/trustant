@@ -51,6 +51,10 @@ var (
 func captureGitEnv() {
 	value := func(name, placeholder string) string {
 		v := strings.TrimSpace(os.Getenv(name))
+		// loadEnv keeps the quotes of GIT_USER="Ada Lovelace".
+		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+			v = strings.TrimSpace(v[1 : len(v)-1])
+		}
 		if v == placeholder {
 			return ""
 		}

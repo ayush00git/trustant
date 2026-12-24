@@ -42,6 +42,11 @@ func TestGitEnvTokenLeavesTheServerEnvironment(t *testing.T) {
 	if gitEnv != (gitEnvSettings{User: "Ada", Email: "ada@example.com", Token: "ghp_secret"}) {
 		t.Errorf("captured %+v", gitEnv)
 	}
+	// Quotes around a value are not part of it.
+	setGitEnv(t, `"Ada Lovelace"`, `'ada@example.com'`, `"ghp_secret"`)
+	if gitEnv != (gitEnvSettings{User: "Ada Lovelace", Email: "ada@example.com", Token: "ghp_secret"}) {
+		t.Errorf("quoted values captured as %+v", gitEnv)
+	}
 	// The values .env.dist ships are placeholders, not settings.
 	setGitEnv(t, gitEnvUserPlaceholder, gitEnvEmailPlaceholder, gitEnvTokenPlaceholder)
 	if gitEnv != (gitEnvSettings{}) {

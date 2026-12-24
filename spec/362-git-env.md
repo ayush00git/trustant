@@ -46,5 +46,6 @@ without a token, and runs with one (fake `gh`).
 As planned, with one addition decided while implementing: `GIT_USER` and
 `GIT_EMAIL` also ignore their `.env.dist` placeholders, not only the token, so
 an untouched `.env` never replaces an identity chosen in the Configure page.
-`spec/2a-config.md` needed no change. The login was tested with a fake in
+Quotes around a value (`GIT_USER="Ada Lovelace"`) are removed: `loadEnv`
+keeps them. `spec/2a-config.md` needed no change. The login was tested with a fake in
 place of `gh`, not against GitHub.
