@@ -14,7 +14,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 
-# prep.sh — copy the Trustant VM's k3s kubeconfig to ~/.ops/tmp/kubeconfig on
+# get-k3s-kubeconfig.sh — copy the Trustant VM's k3s kubeconfig to ~/.ops/tmp/kubeconfig on
 # the macOS host, so host-side kubectl/ops reach the VM's cluster.
 #
 # k3s writes `server: https://127.0.0.1:6443` and that is kept (issue #361):
@@ -27,7 +27,7 @@ cd "$(dirname "$0")/.."
 
 DIR=~/Library/Application\ Support/Trustant
 ID="$DIR/id_ed25519"
-test -e "$ID" || { echo "prep.sh: $ID not found — run ./start.sh first (macOS host only)" >&2; exit 1; }
+test -e "$ID" || { echo "get-k3s-kubeconfig.sh: $ID not found — run ./start.sh first (macOS host only)" >&2; exit 1; }
 IP="$(cat "$DIR/current.ip")"
 OUT=~/.ops/tmp/kubeconfig
 trap 'rm -f "$OUT.tmp"' EXIT
@@ -35,7 +35,7 @@ trap 'rm -f "$OUT.tmp"' EXIT
 mkdir -p "$(dirname "$OUT")"
 ssh -i "$ID" "trustant@$IP" sudo cat /etc/rancher/k3s/k3s.yaml </dev/null \
   > "$OUT.tmp"
-grep -q "https://127\.0\.0\.1:6443" "$OUT.tmp" || { rm -f "$OUT.tmp"; echo "prep.sh: no k3s server URL in the fetched kubeconfig" >&2; exit 1; }
+grep -q "https://127\.0\.0\.1:6443" "$OUT.tmp" || { rm -f "$OUT.tmp"; echo "get-k3s-kubeconfig.sh: no k3s server URL in the fetched kubeconfig" >&2; exit 1; }
 chmod 600 "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"
 echo "kubeconfig of the VM at $IP written to $OUT (server: https://127.0.0.1:6443, forwarded by Lima)"

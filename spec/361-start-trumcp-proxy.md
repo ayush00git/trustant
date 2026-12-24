@@ -44,7 +44,7 @@ Stacked on #360.
   `:80/:443/:6443`, when there is one. The pinned package
   (`0.9.0+26l21w10`) installs none: checked in its `postinst` and file list.
 - **API certificate**: `ensure_tls_san` is removed, on both hosts. Nothing is
-  added to the k3s certificate. `util/prep.sh` keeps the
+  added to the k3s certificate. `util/get-k3s-kubeconfig.sh` keeps the
   `https://127.0.0.1:6443` of the VM's kubeconfig instead of rewriting it to
   the VM IP; the certificate covers it and Lima forwards the port to the host.
 - **Reverse proxy in k3s**: `apply_reverse_proxy` is removed, on both hosts.
@@ -95,4 +95,4 @@ As planned, with these differences:
 
 Not verified on a VM: the Go and Node test suites pass and `limactl validate`
 accepts the new Lima config, but no VM was created or started with this branch.
-`util/prep.sh` relies on Lima forwarding guest port 6443 to the host.
+`util/get-k3s-kubeconfig.sh` relies on Lima forwarding guest port 6443 to the host.
