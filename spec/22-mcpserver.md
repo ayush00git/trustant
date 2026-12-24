@@ -327,7 +327,7 @@ There is no other `ui://` resource but the apps view (§3a): `ui://trustant/app.
 | `publish_status` | model | the last job: `{app, kind, state: none\|running\|done\|failed, stage, total, message, result?, error?, production_url?}` |
 | `publish_state` | app | `{app, license: {present, valid, reason, sub, exp, hosts, license_host}, provisioning_token_set, production: {apihost, user, password_set, configured, url}, job}` |
 | `license_set {license}` | app | `POST /api/license`; an invalid license is the tool error (`Invalid license: …`) |
-| `publish_provision {token?}` | app | starts a job: `POST /api/publish/provision {name, token?}` (streamed) |
+| `publish_provision {token?, user?}` | app | starts a job: `POST /api/publish/provision {name, token?, user?}` (streamed); `user` is the name of the app on the host |
 | `publish_run {apihost?, user?, password?}` | app | starts a job: waits for init, then `POST /api/publish/remote` (streamed) |
 | `publish_progress` | app | the job with its last 60 output lines (polled every second by the view) |
 
@@ -336,7 +336,7 @@ There is no other `ui://` resource but the apps view (§3a): `ui://trustant/app.
 **The view** walks the gates of [6-publish.md](6-publish.md):
 
 1. **License.** Valid: shows subject, expiry and hosts. Missing or invalid: shows the reason and a field for `lic_…` → `license_set`.
-2. **Production target** (once the license is valid). Configured: shows apihost, user and URL, with **Change**, which opens the apihost / user / password fields and, with a `license_host`, also offers **Create App on <host>**. Not configured, with a `license_host`: **Create App on <host>** → `publish_provision`. With no stored token, or on `needs_token`, it shows the applist token text ("Please add your provisioning Token for <host>. …") and a field, then retries with the token; `token_invalid` adds "The token was rejected by <host>." `exists` shows "The user <user> already exists on <host>. Publishing will override the existing app." Always available: apihost / user / password fields (the `needs_config` form).
+2. **Production target** (once the license is valid). Configured: shows apihost, user and URL, with **Change**, which opens the apihost / user / password fields and, with a `license_host`, also offers **Create App on <host>**. Not configured, with a `license_host`: **Create App on <host>** → `publish_provision`. With no stored token, or on `needs_token`, it shows the applist token text ("Please add your provisioning Token for <host>. …") and a field, then retries with the token; `token_invalid` adds "The token was rejected by <host>." `exists` shows "The user <user> already exists on <host>. Publishing will override the existing app; to create another one click Change and create it under another name." Next to the button a field, **Name of the app on the host** (default: the stored user or the app name), is sent as `user`, so the app can be created under another name; a failed creation says so, and a failed publish reopens the target on Change (issue #357). Always available: apihost / user / password fields (the `needs_config` form).
 3. **Publish** → `publish_run` (with the typed fields, if any): progress bar, stage message, output, then the message and production URL, and `ui/message` to the agent ("I published <app> to <url>"). A license error goes back to step 1; `needs_config` opens the fields; `pending_imports` says to publish once from the Trustant UI, which has the import popup.
 
 ## 7b. Data browsers (`browse*.go`, `mcpview-{postgres,redis,milvus,bucket}.html`)

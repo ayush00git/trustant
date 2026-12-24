@@ -129,13 +129,13 @@ func TestMCPPublishProvisionFlow(t *testing.T) {
 	if r := waitJob(t)["result"].(map[string]any); r["token_invalid"] != true {
 		t.Fatalf("rejected token: %v", r)
 	}
-	callText(t, cs, "publish_provision", map[string]any{"token": "goodtoken"})
+	callText(t, cs, "publish_provision", map[string]any{"token": "goodtoken", "user": "other01"})
 	s := waitJob(t)
 	r := s["result"].(map[string]any)
 	if s["state"] != "done" || r["exists"] != true || r["password"] != nil {
 		t.Fatalf("provisioned: %v", s)
 	}
-	if got := f.bodies["/api/publish/provision"]; len(got) != 3 || got[0]["token"] != nil || got[2]["token"] != "goodtoken" || got[2]["name"] != app {
+	if got := f.bodies["/api/publish/provision"]; len(got) != 3 || got[0]["token"] != nil || got[2]["token"] != "goodtoken" || got[2]["name"] != app || got[0]["user"] != nil || got[2]["user"] != "other01" {
 		t.Fatalf("provision bodies: %v", got)
 	}
 	out, _ := callText(t, cs, "publish_status", nil)

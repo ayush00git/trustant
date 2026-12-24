@@ -166,7 +166,14 @@ license host through the Admin API user-provisioning endpoint
 [provision.go](../main/provision.go). Gated by `requireValidLicense`, then
 `requireLicensedHost(license_host)`.
 
-Request: `{"name": "<app>", "token": "<optional provisioning token>"}`.
+Request: `{"name": "<app>", "token": "<optional provisioning token>", "user":
+"<optional name of the app on the host>"}`.
+
+`user` is the OpenServerless user to create; it defaults to `lower(name)`. It
+lets the app be created under another name when that one is taken or its
+creation failed ([357-publish-retry.md](357-publish-retry.md)). It must be 5–61
+lowercase ASCII letters or digits (the Admin API rule), else 400 `Invalid user`.
+Below, `<user>` is that value.
 
 1. Validate `name`; read `license_host`, `license_email`, `provisioning_token`
    from the workspace config ([14-license.md](14-license.md#provisioning-settings)).
@@ -175,20 +182,19 @@ Request: `{"name": "<app>", "token": "<optional provisioning token>"}`.
    stored, answer `{"needs_token": true, "host": "<license_host>"}` and stop.
 3. No `license_email` → error ("set it in Configuration").
 4. `POST <license_host>/system/api/v1/users`, `Authorization: Bearer <token>`,
-   body `{"user": lower(name), "password": apps.<name>.password, "email":
-   license_email, "services": "all"}` — the same user and password as the
-   local app. 202 → created; **409 → the user already exists** (`exists: true`,
+   body `{"user": <user>, "password": apps.<name>.password, "email":
+   license_email, "services": "all"}` — the same password as the local app. 202 → created; **409 → the user already exists** (`exists: true`,
    continue); 401 → the stored token is **removed** and the answer is
    `{"needs_token": true, "token_invalid": true, "host"}`, so the modal asks for
    it again with a "token was rejected" note; 503 is retried with backoff
    (honouring `Retry-After`, up to 5 attempts) except the "route setup failed"
    partial failure; anything else is an error with the server message.
-5. Poll `<scheme>://<lower(name)>.<license host>` (the literal app name
+5. Poll `<scheme>://<user>.<license host>` (the user
    prefixed to the license host, scheme and port kept) every 3 s until it
    answers **200**, for at most **2 minutes**; progress message "Waiting for
    app to be provisioned...". Timeout → error, nothing saved.
 6. Save `apps.<name>.production` `OPS_APIHOST` = license host, `OPS_USER` =
-   lower(name), `OPS_PASSWORD` = local password, and return
+   `<user>`, `OPS_PASSWORD` = local password, and return
    `{"message", "apihost", "user", "password", "exists", "url"}`.
 
 Streams progress like the other publish endpoints (3 stages); the token and the
@@ -207,8 +213,17 @@ password are registered with `redactSecrets`.
   later on Configuration". Confirming calls the endpoint with the token.
 - During the call the modal shows the progress view. On success the form comes
   back with API Host, User and Password filled and Publish enabled.
+- Create App sends the **User** field as `user` (empty: the app name); a hint
+  under the field says so while the button is shown.
 - When `exists` is true a warning stays above the buttons: "The user <user>
-  already exists on <host>. Publishing will override the existing app."
+  already exists on <host>. Publishing will override the existing app; to
+  create another one change User and click Create App again."
+- A failed publish or creation shows **Change settings** next to Continue. It
+  reopens the form with the stored API Host and User (`/api/repo`); Create App
+  is there again. While host and user are the stored ones the password may stay
+  empty (placeholder "unchanged"): the server keeps the stored one. So after a
+  failure the user can publish again on the same app, with its right password
+  when the stored one was refused, or change User and create another app.
 
 ## From MCP
 

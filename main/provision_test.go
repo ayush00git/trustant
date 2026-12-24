@@ -182,6 +182,27 @@ func TestProvisionExistingUserWarns(t *testing.T) {
 	}
 }
 
+// The app can be created under another name than the local one (issue #357).
+func TestProvisionWithAnotherUser(t *testing.T) {
+	f := &fakeAdminAPI{createStatus: http.StatusAccepted, readyAfter: 1}
+	startFakeAdminAPI(t, f)
+	setupProvisionWorkspace(t, "provtok")
+	code, out, raw := provision(t, `{"name":"MyApp01","user":"other01"}`)
+	if code != http.StatusOK || out["user"] != "other01" || out["url"] != "http://other01.cluster.test" || f.gotBody["user"] != "other01" {
+		t.Fatalf("code %d: %s (sent %v)", code, raw, f.gotBody)
+	}
+	if cfg, _ := loadWorkspaceConfig(); cfg.Apps["MyApp01"].Production["OPS_USER"] != "other01" {
+		t.Errorf("prod = %v", cfg.Apps["MyApp01"].Production)
+	}
+	for _, bad := range []string{"abc", "Other01", "my-app", "my.app01"} {
+		f.gotBody = nil
+		code, out, _ := provision(t, `{"name":"MyApp01","user":"`+bad+`"}`)
+		if msg, _ := out["error"].(string); code != http.StatusBadRequest || !strings.Contains(msg, "Invalid user") || f.gotBody != nil {
+			t.Errorf("user %q: code %d out %v", bad, code, out)
+		}
+	}
+}
+
 func TestProvisionInvalidToken(t *testing.T) {
 	startFakeAdminAPI(t, &fakeAdminAPI{createStatus: http.StatusUnauthorized, readyAfter: 1})
 	setupProvisionWorkspace(t, "provtok")

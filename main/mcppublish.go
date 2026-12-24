@@ -193,6 +193,7 @@ type mcpLicenseArgs struct {
 
 type mcpProvisionArgs struct {
 	Token string `json:"token,omitempty" jsonschema:"the provisioning token of the license host, when none is stored or it was rejected"`
+	User  string `json:"user,omitempty" jsonschema:"the name of the app on the host, when not the app name"`
 }
 
 type mcpPublishRunArgs struct {
@@ -271,6 +272,9 @@ func registerMCPPublishTools(s *mcp.Server) {
 			body := map[string]any{"name": app}
 			if t := strings.TrimSpace(a.Token); t != "" {
 				body["token"] = t
+			}
+			if u := strings.TrimSpace(a.User); u != "" {
+				body["user"] = u
 			}
 			err := mcpPublish.start(app, "provision", func(ctx context.Context, hooks *apiHooks) (*mcpAPIResult, error) {
 				return callAPIHooked(ctx, nil, http.MethodPost, "/api/publish/provision", body, true, hooks)

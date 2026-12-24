@@ -25,6 +25,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -51,6 +52,9 @@ var (
 // errInvalidProvisioningToken is a 401 from the Admin API. The stored token is
 // then removed so the publish modal asks for it again.
 var errInvalidProvisioningToken = errors.New("invalid provisioning token")
+
+// provisionUserPattern is the Admin API rule for user names.
+var provisionUserPattern = regexp.MustCompile(`^[a-z0-9]{5,61}$`)
 
 // provisionedAppURL is the literal "<user>.<host>" for the license host,
 // keeping its scheme and port.
@@ -160,7 +164,7 @@ func waitForProvisionedApp(ctx context.Context, appURL string) error {
 	}
 }
 
-// handlePublishProvision handles POST /api/publish/provision {name, token?}.
+// handlePublishProvision handles POST /api/publish/provision {name, token?, user?}.
 // A token in the body is stored as the provisioning token first; with none
 // stored the answer is {needs_token, host} and nothing is called.
 func handlePublishProvision(w http.ResponseWriter, r *http.Request) {
@@ -171,6 +175,7 @@ func handlePublishProvision(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name  string `json:"name"`
 		Token string `json:"token"`
+		User  string `json:"user"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writePublishJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
@@ -221,8 +226,16 @@ func handlePublishProvision(w http.ResponseWriter, r *http.Request) {
 		writePublishJSON(w, http.StatusBadRequest, map[string]string{"error": "Application " + req.Name + " has no local password"})
 		return
 	}
-	// The Admin API only accepts lowercase user names.
-	user := strings.ToLower(req.Name)
+	// The name of the app on the host: the app name unless the user chose
+	// another one (the first was taken, or its creation failed).
+	user := strings.TrimSpace(req.User)
+	if user == "" {
+		user = strings.ToLower(req.Name)
+	}
+	if !provisionUserPattern.MatchString(user) {
+		writePublishJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid user " + user + ": use 5 to 61 lowercase letters or digits"})
+		return
+	}
 	password := appCfg.Password
 	redactSecrets(w, token, password)
 	appURL, err := provisionedAppURL(host, user)
@@ -287,7 +300,7 @@ func handlePublishProvision(w http.ResponseWriter, r *http.Request) {
 
 	message := "App " + user + " created on " + host
 	if exists {
-		message = "User " + user + " already exists on " + host + ". Publishing will override the existing app."
+		message = "User " + user + " already exists on " + host + ". Publishing will override the existing app; to create another one change the user."
 	}
 	writePublishJSON(w, http.StatusOK, map[string]interface{}{
 		"message":  message,
