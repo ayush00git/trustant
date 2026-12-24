@@ -2,6 +2,12 @@
 
 This specification owns `github.go` and the `/api/github/*` backend surface.
 
+## Login from `.env`
+
+A `GITHUB_TOKEN` in `main/.env` logs this account in at server start when none
+is connected, with the token login of the MCP apps view; see
+[362-git-env.md](362-git-env.md).
+
 ## Boundary
 
 Trustant supports one `github.com` account per single-user installation. The

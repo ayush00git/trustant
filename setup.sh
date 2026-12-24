@@ -134,7 +134,7 @@ else
   while IFS='=' read -r key _; do
     [[ -z "$key" || "$key" =~ ^# ]] && continue
     key=$(echo "$key" | xargs)
-    [[ "$key" == GITHUB_TOKEN ]] && continue  # optional: only ghlogin.sh uses it
+    [[ "$key" == GITHUB_TOKEN ]] && continue  # optional: the server logs in to GitHub with it (issue #362)
     val=$(grep "^${key}=" main/.env | cut -d'=' -f2- || true)
     if [[ -z "$val" || "$val" == "<"*">" ]]; then
       fail "Variable $key is not set in .env (still has placeholder or is empty)"
