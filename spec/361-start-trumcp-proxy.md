@@ -44,9 +44,9 @@ Stacked on #360.
   `:80/:443/:6443`, when there is one. The pinned package
   (`0.9.0+26l21w10`) installs none: checked in its `postinst` and file list.
 - **API certificate**: `ensure_tls_san` is removed, on both hosts. Nothing is
-  added to the k3s certificate. `util/get-k3s-kubeconfig.sh` keeps the
-  `https://127.0.0.1:6443` of the VM's kubeconfig instead of rewriting it to
-  the VM IP; the certificate covers it and Lima forwards the port to the host.
+  added to the k3s certificate. `util/get-k3s-kubeconfig.sh` (was
+  `util/prep.sh`) still points the kubeconfig at `https://<VM IP>:6443`, and
+  adds `tls-server-name: localhost`, a name the certificate covers.
 - **Reverse proxy in k3s**: `apply_reverse_proxy` is removed, on both hosts.
   The `apihost` support file becomes `http://miniops.me`.
 - **`util/proxy.sh`**: `ensure_openserverless_proxy` is removed, on both
