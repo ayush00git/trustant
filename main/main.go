@@ -182,6 +182,10 @@ func main() {
 		http.Handle("/", noStoreHTML(http.FileServer(http.FS(webFS))))
 	}
 
+	// Accounts of the workbench apps and the current app, in the background
+	// (spec/363-startup-apps.md).
+	go ensureStartupApps()
+
 	log.Println("Starting server on :8910")
 	// Wrap with hostname verification middleware (implements spec points 7 & 8)
 	handler := hostnameMiddleware(auth.middleware(http.DefaultServeMux))

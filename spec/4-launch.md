@@ -269,6 +269,11 @@ sync before logging in:
   adopt the live password: persist it to the workspace config
   (`apps.<name>.password`) and regenerate the `.env` files.
 
+The same check runs once when the server starts, in the background, for every
+app that has a checkout in the workbench and still exists in the workspace, so
+an account lost with a rebuilt cluster is back before the app is launched
+([363-startup-apps.md](363-startup-apps.md)).
+
 ## login
 
 Change to `<workbenchdir>/<app>` folder, **delete `~/.ops/config.json`**
