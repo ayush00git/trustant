@@ -420,7 +420,9 @@ fi
 
 # Own the roots themselves so empty directories and hidden Trustant state are
 # handled without an unmatched `*` warning on the first clean run.
-sudo chown -Rf "$(id -u):$(id -g)" "$WORKSPACE_DIR" "$WORKBENCH_DIR"
+# A relative path in .env is relative to main/, where the server runs.
+in_main() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s\n' "$PWD/main/$1" ;; esac; }
+sudo chown -Rf "$(id -u):$(id -g)" "$(in_main "$WORKSPACE_DIR")" "$(in_main "$WORKBENCH_DIR")"
 
 # 3. launch air in background (hot-reloads the Go binary on :8910)
 # air builds main/ (its .air.toml and tmp/ live there); pushd keeps the job in

@@ -102,7 +102,7 @@ As planned, with these differences:
   `:8080` proxy) is removed; the upgrade is now tested in `TestProxy` of trumcp.
 
 - Added on request: before probing `http://miniops.me`, `start.sh` waits until
-  every pod in namespace `openserverless` is ready or completed (up to 10
+  every pod in namespace `openserverless` is running and ready, jobs skipped (up to 10
   minutes, then a warning and the probes decide). A start on a fresh workspace
   had registered no MCP server because the new account's services were not
   ready yet. The wait (pods, then OpenWhisk) also runs when an existing VM is

@@ -415,8 +415,11 @@ against a cluster that is merely booting. The check runs from where the cluster
 is (inside the VM on macOS, on this host on Linux), in three stages so a failure
 names the one that lost:
 
-0. every pod in namespace `openserverless` is `Completed`, or `Running` with
-   all its containers ready (`k3s kubectl get pods`, at least one pod).
+0. every pod in namespace `openserverless` is `Running` with all its
+   containers ready (`k3s kubectl get pods`, at least one pod). The pods of
+   jobs (owner kind `Job`: init and cron jobs) are skipped: they complete or
+   fail on their own, and a failed cron job would hold every start for the
+   whole timeout.
    The count of pods not ready is printed when it changes. Without this the two
    probes below can pass while the cluster is still settling, and a new account
    then finds its services (S3, Postgres, Redis, Milvus) missing. A timeout here

@@ -811,7 +811,7 @@ GUEST
 # A ready k3s API and a present openserverless namespace do not mean OpenWhisk serves
 # requests yet — the controller comes up minutes later. Block here until the
 # apihost is actually usable, in three stages, so the failure says which one lost:
-#   0. every pod in namespace openserverless is Running or Completed
+#   0. every pod in namespace openserverless is running and ready (jobs skipped)
 #   1. http://miniops.me answers at all (traefik + ingress are wired)
 #   2. http://miniops.me/api/info reports description "OpenWhisk" (the controller
 #      itself is serving, not just some other backend behind the same ingress)
@@ -860,25 +860,27 @@ prune_stale_hostports() {
 
 # Stage 0 (issue #361): the probes below can pass while the cluster is still
 # settling (a new account then finds its services missing), so first wait until
-# every pod of the namespace is Completed or Running with all its containers
-# ready. A timeout is not fatal:
-# the pods still pending are listed and the probes decide.
+# every pod of the namespace is Running with all its containers ready. The pods
+# of jobs (init and cron jobs) are skipped: they complete or fail on their own,
+# and a failed cron job would hold every start for the whole timeout. A timeout
+# is not fatal: the pods still pending are listed and the probes decide.
 pods_settled=0
 last=""
 for _ in $(seq 1 $TRIES); do
   phases="$(sudo -n k3s kubectl get pods -n openserverless --no-headers \
-    -o 'custom-columns=NAME:.metadata.name,PHASE:.status.phase,READY:.status.containerStatuses[*].ready' 2>/dev/null || true)"
-  # Completed, or Running with every container ready ("true,true", never "false").
-  pending="$(printf '%s\n' "$phases" | awk 'NF && $2 != "Succeeded" && !($2 == "Running" && $3 ~ /^true(,true)*$/)')"
+    -o 'custom-columns=NAME:.metadata.name,OWNER:.metadata.ownerReferences[0].kind,PHASE:.status.phase,READY:.status.containerStatuses[*].ready' 2>/dev/null \
+    | awk '$2 != "Job"' || true)"
+  # Running with every container ready ("true,true", never "false").
+  pending="$(printf '%s\n' "$phases" | awk 'NF && !($3 == "Running" && $4 ~ /^true(,true)*$/)')"
   if [ -n "$phases" ] && [ -z "$pending" ]; then pods_settled=1; break; fi
   now="$(printf '%s\n' "$pending" | awk 'NF' | wc -l | tr -d ' ') of $(printf '%s\n' "$phases" | awk 'NF' | wc -l | tr -d ' ') pods not ready"
   if [ "$now" != "$last" ]; then echo "  $now"; last="$now"; fi
   sleep $DELAY
 done
 if [ "$pods_settled" = 1 ]; then
-  echo "all pods in namespace openserverless are ready or completed"
+  echo "all pods in namespace openserverless are running"
 else
-  echo "WARNING: pods in namespace openserverless still not ready or completed:" >&2
+  echo "WARNING: pods in namespace openserverless still not running:" >&2
   printf '%s\n' "${pending:-(no pods found)}" >&2
 fi
 

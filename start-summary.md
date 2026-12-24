@@ -60,8 +60,8 @@ Nothing is installed or reprovisioned on this path.
    authorized keys) and rewrite the `trudev` block in `~/.ssh/config`.
 6. Wait for ssh: three attempts of 30 seconds, then a restart of
    `systemd-logind` and three more, then a diagnostic and a failure.
-7. Wait until all the pods in namespace `openserverless` are running or
-   completed, then for OpenWhisk on `http://miniops.me` (as step 7 of 2b).
+7. Wait until all the pods in namespace `openserverless` are running
+   (jobs skipped), then for OpenWhisk on `http://miniops.me` (as step 7 of 2b).
 8. Build `trumcp` and take the final step (section 3).
 
 ### 2b. The VM does not exist
@@ -80,8 +80,8 @@ The first start, or the first one after `-k`.
 4. Steps 4 and 5 of path 2a (support files, mirrored user, ssh config).
 5. Install ollama (about 1.5 GB, cached in `dist/`), kubefwd, gh and jq.
 6. Remove the obsolete `OPS_BRANCH`/`OPS_REPO` block from the shell rc files.
-7. Wait until all the pods in namespace `openserverless` are running or
-   completed (up to 10 minutes, then only a warning), then for OpenWhisk on
+7. Wait until all the pods in namespace `openserverless` are running
+   (jobs skipped; up to 10 minutes, then only a warning), then for OpenWhisk on
    `http://miniops.me`, up to 10 minutes for the ingress and 10 more for the
    controller.
 8. Run `setup.sh` in the VM: the toolchain (ops, go, air, uv, node, TruACP/Pi,
