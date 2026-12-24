@@ -51,6 +51,7 @@
     <h2>2. Production target <span class="badge" id="targetBadge">…</span></h2>
     <div id="targetInfo" class="muted"></div>
     <div class="actions" id="targetActions">
+      <label class="hidden" id="provUserLabel">Name of the app on the host <input type="text" id="provUser" autocomplete="off"></label>
       <button class="primary hidden" id="provisionBtn"></button>
       <button id="manualBtn">Enter API host, user and password</button>
     </div>
@@ -128,6 +129,9 @@
     }
     $("provisionBtn").textContent = "Create App on " + hostOf(host || "");
     show($("provisionBtn"), !!host && (!prod.configured || manual)); // also offered on Change
+    // The name to create: the app's, or another when that one is taken (issue #357).
+    show($("provUserLabel"), !!host && (!prod.configured || manual));
+    if (!$("provUser").value) $("provUser").value = prod.user || String(state.app || "").toLowerCase();
     $("manualBtn").textContent = manual ? "Cancel" : (prod.configured ? "Change" : "Enter API host, user and password");
     show($("manualForm"), manual);
     if (manual && !$("apihost").value) { $("apihost").value = prod.apihost || ""; $("user").value = prod.user || ""; }
@@ -164,10 +168,13 @@
         openToken(r.token_invalid);
         return;
       }
-      if (job.state === "failed") { res.className = "msg err"; res.textContent = job.error; return; }
+      if (job.state === "failed") {
+        res.className = "msg err"; res.textContent = job.error + "\nTry again, or change the name of the app on the host.";
+        return;
+      }
       res.className = "msg ok"; res.textContent = r.message || "The app was created on the license host.";
       if (r.exists) {
-        $("existsWarn").textContent = "The user " + r.user + " already exists on " + hostOf(r.apihost) + ". Publishing will override the existing app.";
+        $("existsWarn").textContent = "The user " + r.user + " already exists on " + hostOf(r.apihost) + ". Publishing will override the existing app; to create another one click Change and create it under another name.";
         show($("existsWarn"), true);
       }
       if (first) { manual = false; refresh(); }
@@ -178,7 +185,11 @@
       if (isLicenseError(job.error)) {
         show($("licenseForm"), true); badge($("licenseBadge"), "not accepted", "err");
       }
-      if (first) TV.say("Publishing " + job.app + " failed: " + job.error);
+      if (first) {
+        TV.say("Publishing " + job.app + " failed: " + job.error);
+        // Back to the target: publish on the same app or create another (issue #357).
+        if (!isLicenseError(job.error)) { manual = true; render(); }
+      }
       return;
     }
     if (r.needs_config) {
@@ -238,13 +249,13 @@
   };
   $("provisionBtn").onclick = function () {
     if (!state.provisioning_token_set) return openToken(false);
-    startJob("publish_provision", {});
+    startJob("publish_provision", { user: $("provUser").value.trim() });
   };
   $("tokenBtn").onclick = function () {
     var t = $("token").value.trim();
     if (!t) return;
     closeToken();
-    startJob("publish_provision", { token: t });
+    startJob("publish_provision", { token: t, user: $("provUser").value.trim() });
   };
   $("tokenCancel").onclick = closeToken;
   $("manualBtn").onclick = function () { manual = !manual; render(); };

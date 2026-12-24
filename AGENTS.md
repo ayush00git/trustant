@@ -21,14 +21,14 @@ When asked to implement, before touching any code:
 
 Only then start implementing.
 
-Implement only the plan written in the issue. If the plan changes after that, update both the spec file and the issue body so they stay the same, current plan. Stay in the current issue and in current branch unless the uses asks to open another issue.
+Implement only the plan written in the issue. If the plan changes after that, update both the spec file and the issue body so they stay the same, current plan. Stay in the current issue and in current branch unless the uses asks to open another issue. When the user asks for a complex change while other issues are still open (not merged), open a new issue and create its branch on top of the branch of the latest open issue, not on `main`, so the changes stack.
 
 Once implemented, update the issue with what was actually done (deviations from the plan included), commit all the subodules to the branch issue-<issuenr>
 and create a pull request to main to the top level to link everything to the main.
 
 When creating a PR always add a comment listing all the open PR related to the implemented issue, and add to the comment `close #<issue>` so that mergint the prs closes also the issue.
 
-When I ask to merge, merge all the submodules and the main module to the main branch, ensure it is pushed on remote and  and remove the local branch.
+When I ask to merge, merge all the submodules and the main module to the main branch, ensure it is pushed on remote, close all the related issues (every issue stacked in the merged branches, checking each is really closed) and delete all their local branches.
 
 ## Naming: Trustant
 

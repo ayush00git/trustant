@@ -617,6 +617,7 @@
                         <label class="block text-sm font-medium text-[color:var(--nu-ink)] mb-1">User</label>
                         <input type="text" id="publishUser" oninput="updatePublishButton()"
                             class="nu-input w-full px-3 py-2">
+                        <p id="publishUserHint" class="hidden text-xs text-[color:var(--nu-muted)] mt-1">Create App creates this user: change it to create the app under another name.</p>
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-[color:var(--nu-ink)] mb-1">Password</label>
@@ -640,10 +641,17 @@
             </div>
             <div id="publishResult" class="hidden">
                 <div id="publishResultText" class="mb-4 nu-feedback max-h-48 overflow-y-auto text-left text-sm nu-code p-3 whitespace-pre-wrap"></div>
-                <button onclick="hidePublishModal()"
-                    class="nu-btn nu-btn-secondary">
-                    Continue
-                </button>
+                <div class="flex gap-3 justify-center">
+                    <!-- After a failure: back to the form, to publish on the same app or create another (issue #357). -->
+                    <button id="publishChangeBtn" onclick="changePublishSettings()"
+                        class="nu-btn nu-btn-secondary hidden">
+                        Change settings
+                    </button>
+                    <button onclick="hidePublishModal()"
+                        class="nu-btn nu-btn-secondary">
+                        Continue
+                    </button>
+                </div>
             </div>
         </div>
     </div>
@@ -2123,16 +2131,53 @@
             document.getElementById('publishApiHost').value = '';
             document.getElementById('publishUser').value = '';
             document.getElementById('publishPassword').value = '';
+            document.getElementById('publishPassword').placeholder = '';
             document.getElementById('publishExistsWarning').classList.add('hidden');
             hideProvisionTokenPanel();
             publishApp = null;
+            publishPasswordStored = false;
+        }
+
+        // True while the form was reopened on stored settings: the password
+        // may then stay empty, the server keeps the stored one.
+        let publishPasswordStored = false;
+        let publishStored = { apihost: '', user: '' };
+
+        // The stored password goes with the stored host and user only.
+        function publishPasswordOptional() {
+            return publishPasswordStored &&
+                document.getElementById('publishApiHost').value.trim() === publishStored.apihost &&
+                document.getElementById('publishUser').value.trim() === publishStored.user;
         }
 
         // Publish stays disabled until every field is filled.
         function updatePublishButton() {
-            const filled = ['publishApiHost', 'publishUser', 'publishPassword']
-                .every(id => document.getElementById(id).value.trim() !== '');
+            const optional = publishPasswordOptional();
+            const ids = optional ? ['publishApiHost', 'publishUser']
+                : ['publishApiHost', 'publishUser', 'publishPassword'];
+            const filled = ids.every(id => document.getElementById(id).value.trim() !== '');
             document.getElementById('publishConfirmBtn').disabled = !filled;
+            document.getElementById('publishPassword').placeholder = optional ? 'unchanged' : '';
+        }
+
+        // "Change settings" after a failed publish or creation: the form comes
+        // back with the stored API Host and User, so the user can publish again
+        // on the same app or change User and create another one (issue #357).
+        async function changePublishSettings() {
+            const name = publishApp;
+            if (!name) return;
+            let app = null;
+            try {
+                const apps = await (await fetch('/api/repo')).json();
+                app = (apps || []).find(a => a.name === name) || null;
+            } catch (e) { /* the form opens empty */ }
+            const host = document.getElementById('publishApiHost');
+            const user = document.getElementById('publishUser');
+            if (!host.value.trim()) host.value = (app && app.apihost) || '';
+            if (!user.value.trim()) user.value = (app && app.opsuser) || '';
+            publishStored = { apihost: (app && app.apihost) || '', user: (app && app.opsuser) || '' };
+            publishPasswordStored = hasProduction(app || {});
+            showPublishModal();
         }
 
         // ---- Create App on <license host> (spec/6-publish.md) ----
@@ -2142,6 +2187,7 @@
         async function loadProvisionLicense() {
             const box = document.getElementById('publishCreateApp');
             box.classList.add('hidden');
+            document.getElementById('publishUserHint').classList.add('hidden');
             provisionLicense = null;
             try {
                 const resp = await fetch('/api/license');
@@ -2151,6 +2197,7 @@
                 provisionLicense = st;
                 document.getElementById('publishCreateAppBtn').textContent = 'Create App on ' + st.license_host;
                 box.classList.remove('hidden');
+                document.getElementById('publishUserHint').classList.remove('hidden');
             } catch (e) {
                 console.error('Failed to load license:', e);
             }
@@ -2199,7 +2246,7 @@
             document.getElementById('publishSpinner').classList.remove('hidden');
             try {
                 const response = await fetchPublishResponse('/api/publish/provision',
-                    { name: publishApp, token }, 'publish');
+                    { name: publishApp, token, user: document.getElementById('publishUser').value.trim() }, 'publish');
                 const data = await response.json();
                 document.getElementById('publishSpinner').classList.add('hidden');
                 if (data.needs_token) {
@@ -2216,10 +2263,11 @@
                 document.getElementById('publishApiHost').value = data.apihost || '';
                 document.getElementById('publishUser').value = data.user || '';
                 document.getElementById('publishPassword').value = data.password || '';
+                publishPasswordStored = false;
                 if (data.exists) {
                     const warning = document.getElementById('publishExistsWarning');
                     warning.textContent = 'The user ' + data.user + ' already exists on ' + data.apihost +
-                        '. Publishing will override the existing app.';
+                        '. Publishing will override the existing app; to create another one change User and click Create App again.';
                     warning.classList.remove('hidden');
                 }
                 document.getElementById('publishForm').classList.remove('hidden');
@@ -2240,6 +2288,7 @@
             const textEl = document.getElementById('publishResultText');
             textEl.innerHTML = message;
             textEl.className = feedbackClass(type);
+            document.getElementById('publishChangeBtn').classList.toggle('hidden', type !== 'error' || !publishApp);
             document.getElementById('publishResult').classList.remove('hidden');
         }
 
@@ -2249,7 +2298,7 @@
             const user = document.getElementById('publishUser').value.trim();
             const password = document.getElementById('publishPassword').value.trim();
 
-            if (!apihost || !user || !password) return;
+            if (!apihost || !user || (!password && !publishPasswordOptional())) return;
 
             document.getElementById('publishForm').classList.add('hidden');
             resetPublishProgress('publish', 'Publishing to production...');
