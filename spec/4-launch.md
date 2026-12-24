@@ -268,6 +268,8 @@ sync before logging in:
 - If the user **does** exist but the live password differs from the stored one,
   adopt the live password: persist it to the workspace config
   (`apps.<name>.password`) and regenerate the `.env` files.
+- If the stored password is right but `OPS_PASSWORD` in the workbench `.env`
+  differs from the live one, regenerate the `.env` files (issue #363).
 
 The same check runs once when the server starts, in the background, for every
 app that has a checkout in the workbench and still exists in the workspace, so

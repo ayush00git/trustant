@@ -69,3 +69,23 @@ func TestEnsureWorkbenchAccountsGoesOnAfterAFailure(t *testing.T) {
 		t.Errorf("checked %v, want %v", seen, want)
 	}
 }
+
+func TestEnvPasswordStale(t *testing.T) {
+	dir := t.TempDir()
+	if envPasswordStale(dir, "secret") {
+		t.Error("no .env: nothing to update")
+	}
+	env := filepath.Join(dir, ".env")
+	for content, want := range map[string]bool{
+		"OPS_USER=a\nOPS_PASSWORD=secret\n": false,
+		"OPS_USER=a\nOPS_PASSWORD=other\n":  true,
+		"OPS_USER=a\n":                      true,
+	} {
+		if err := os.WriteFile(env, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := envPasswordStale(dir, "secret"); got != want {
+			t.Errorf("envPasswordStale(%q) = %v, want %v", content, got, want)
+		}
+	}
+}

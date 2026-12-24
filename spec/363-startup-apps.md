@@ -44,6 +44,9 @@ next one.
 
 ## Done
 
-As planned. `go test .` in `main/` passes. Not run against a cluster: the
+As planned, plus, on request: when the account exists and `OPS_PASSWORD` in the
+workbench `.env` differs from the account's password, the `.env` files are
+regenerated (in `ensureAppAccount`, so at launch and MCP init too, not only at
+start). The account's password wins; it is never changed to match `.env`. `go test .` in `main/` passes. Not run against a cluster: the
 account recreation and the start-time init are covered by the existing code
 paths they call (`ensureAppAccount`, `mcpInit.start`), not by a live start.

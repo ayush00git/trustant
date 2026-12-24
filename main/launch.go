@@ -2026,10 +2026,27 @@ func ensureAppAccount(app, workbenchPath string, cfg *trustantConfig) error {
 					log.Printf("Warning: failed to regenerate .env after password update: %s", err)
 				}
 			}
+		} else if remotePassword != "" && envPasswordStale(workbenchPath, remotePassword) {
+			// The config is right but the workbench .env is not (edited by
+			// hand, restored from a copy): rewrite it (issue #363).
+			log.Printf("Password in .env of %s differs from the account, regenerating .env", app)
+			if err := generateAppEnvFiles(app); err != nil {
+				log.Printf("Warning: failed to regenerate .env of %s: %s", app, err)
+			}
 		}
 	}
 
 	return nil
+}
+
+// envPasswordStale reports whether the workbench .env exists and its
+// OPS_PASSWORD is not password.
+func envPasswordStale(workbenchPath, password string) bool {
+	envPath := filepath.Join(workbenchPath, ".env")
+	if _, err := os.Stat(envPath); err != nil {
+		return false
+	}
+	return parseEnvFile(envPath)["OPS_PASSWORD"] != password
 }
 
 // opsIDELogin runs ops ide login in the workbench and regenerates the env
