@@ -28,7 +28,7 @@ and create a pull request to main to the top level to link everything to the mai
 
 When creating a PR always add a comment listing all the open PR related to the implemented issue, and add to the comment `close #<issue>` so that mergint the prs closes also the issue.
 
-When I ask to merge, merge all the submodules and the main module to the main branch, ensure it is pushed on remote, close all the related issues (every issue stacked in the merged branches, checking each is really closed) and delete all their local branches.
+When I ask to merge and the branch protection blocks the merge, use `gh pr merge --admin` without asking, when it is available. When I ask to merge, merge all the submodules and the main module to the main branch, ensure it is pushed on remote, close all the related issues (every issue stacked in the merged branches, checking each is really closed) and delete all their local branches.
 
 ## Naming: Trustant
 
