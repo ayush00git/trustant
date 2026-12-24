@@ -58,7 +58,34 @@ func hostLabel(host string) string {
 
 // proxyHandler forwards every request to the VM with the Host rewritten to
 // <label>.miniops.me. WebSocket upgrades pass through and nothing is buffered.
+// bareRedirect is where a request to a bare name (localhost) or an IP address
+// is sent: the same address with the trustant label on nip.io, as the server
+// does for itself. Without a label the pages cannot name their sibling hosts
+// (truacp, vite). It is "" for a host that already has a label.
+func bareRedirect(r *http.Request) string {
+	name, port := r.Host, ""
+	if h, p, err := net.SplitHostPort(r.Host); err == nil {
+		name, port = h, ":"+p
+	}
+	name = strings.Trim(name, "[]")
+	if strings.Contains(name, ".") && net.ParseIP(name) == nil {
+		return ""
+	}
+	return "http://" + defaultLabel + ".127.0.0.1.nip.io" + port + r.URL.RequestURI()
+}
+
 func (v *vm) proxyHandler() http.Handler {
+	proxy := v.reverseProxy()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if to := bareRedirect(r); to != "" {
+			http.Redirect(w, r, to, http.StatusTemporaryRedirect)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	})
+}
+
+func (v *vm) reverseProxy() http.Handler {
 	return &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetXForwarded() // X-Forwarded-Host: the name the browser used

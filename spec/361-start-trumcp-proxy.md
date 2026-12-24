@@ -107,6 +107,10 @@ As planned, with these differences:
   had registered no MCP server because the new account's services were not
   ready yet. The wait (pods, then OpenWhisk) also runs when an existing VM is
   started, a path that used to go straight to `run.sh`.
+- The proxy redirects a bare `localhost` or IP to
+  `http://trustant.127.0.0.1.nip.io:8910` instead of serving it as `trustant`:
+  the server's own redirect never saw those requests, since the proxy always
+  sent it a `miniops.me` name.
 
 Not verified on a VM: the Go and Node test suites pass and `limactl validate`
 accepts the new Lima config, but no VM was created or started with this branch.

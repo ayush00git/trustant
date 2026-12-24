@@ -925,12 +925,16 @@ func TestProxy(t *testing.T) {
 		"vite.127.0.0.1.nip.io:" + lport:     "vite",
 		"MyApp.example.com":                  "myapp",
 		"truacp.miniops.me:" + lport:         "truacp",
-		"localhost:" + lport:                 "trustant",
-		"127.0.0.1:" + lport:                 "trustant",
-		"[::1]:" + lport:                     "trustant",
 	} {
 		if _, body := get(host, "/host"); body != label+suffix+"|"+host+"|http" {
 			t.Errorf("%s: upstream saw %q", host, body)
+		}
+	}
+	// A bare name or an IP has no label: redirected to the trustant one.
+	for _, host := range []string{"localhost:" + lport, "127.0.0.1:" + lport, "[::1]:" + lport} {
+		resp, _ := get(host, "/host?a=1")
+		if want := "http://trustant.127.0.0.1.nip.io:" + lport + "/host?a=1"; resp.StatusCode != http.StatusTemporaryRedirect || resp.Header.Get("Location") != want {
+			t.Errorf("%s: %d Location %q, want 307 %q", host, resp.StatusCode, resp.Header.Get("Location"), want)
 		}
 	}
 
