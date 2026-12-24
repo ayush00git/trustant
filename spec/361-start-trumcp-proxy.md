@@ -101,6 +101,12 @@ As planned, with these differences:
 - `TestStartProxyPreservesTruACPWebSocketUpgrades` (the nginx fragment of the
   `:8080` proxy) is removed; the upgrade is now tested in `TestProxy` of trumcp.
 
+- Added on request: before probing `http://miniops.me`, `start.sh` waits until
+  every pod in namespace `openserverless` is running or completed (up to 10
+  minutes, then a warning and the probes decide). A start on a fresh workspace
+  had registered no MCP server because the new account's services were not
+  ready yet.
+
 Not verified on a VM: the Go and Node test suites pass and `limactl validate`
 accepts the new Lima config, but no VM was created or started with this branch.
 `util/prep.sh` is renamed `util/get-k3s-kubeconfig.sh`. It points the kubeconfig

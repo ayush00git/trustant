@@ -412,16 +412,23 @@ requests — the controller comes up minutes after the cluster does. So **before
 running `setup.sh`, on both hosts, `start.sh` blocks until the apihost is
 actually usable: `setup.sh` step 7 curls the apihost and would otherwise fail
 against a cluster that is merely booting. The check runs from where the cluster
-is (inside the VM on macOS, on this host on Linux), in two stages so a failure
+is (inside the VM on macOS, on this host on Linux), in three stages so a failure
 names the one that lost:
 
+0. every pod in namespace `openserverless` is `Running` or `Completed`
+   (`k3s kubectl get pods`, phase `Running` or `Succeeded`, at least one pod).
+   The count of pods not ready is printed when it changes. Without this the two
+   probes below can pass while the cluster is still settling, and a new account
+   then finds its services (S3, Postgres, Redis, Milvus) missing. A timeout here
+   is only a warning listing the pods still pending: the probes decide;
 1. `curl http://miniops.me` answers at all — traefik and the ingress are wired;
 2. `curl http://miniops.me/api/info | jq -r .description` returns `OpenWhisk` —
    the controller itself is serving, not merely some other backend reachable
    behind the same ingress.
 
-Each stage retries every 4s for up to 10 minutes and then aborts the run with the
-stage that timed out (the second one also reporting the last description seen).
+Each stage retries every 4s for up to 10 minutes. Stages 1 and 2 then abort the
+run with the stage that timed out (the second one also reporting the last
+description seen).
 
 **Stale host-port rules on a fresh install (issue #294).** The truserverless
 package ships a preloaded k3s state built on a machine with another node IP

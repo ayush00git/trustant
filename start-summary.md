@@ -78,8 +78,10 @@ The first start, or the first one after `-k`.
 4. Steps 4 and 5 of path 2a (support files, mirrored user, ssh config).
 5. Install ollama (about 1.5 GB, cached in `dist/`), kubefwd, gh and jq.
 6. Remove the obsolete `OPS_BRANCH`/`OPS_REPO` block from the shell rc files.
-7. Wait for OpenWhisk on `http://miniops.me`, up to 10 minutes for the ingress
-   and 10 more for the controller.
+7. Wait until all the pods in namespace `openserverless` are running or
+   completed (up to 10 minutes, then only a warning), then for OpenWhisk on
+   `http://miniops.me`, up to 10 minutes for the ingress and 10 more for the
+   controller.
 8. Run `setup.sh` in the VM: the toolchain (ops, go, air, uv, node, TruACP/Pi,
    the MCP servers), the in-VM `.env` and the kubeconfig.
 9. Check that gh has the pinned version.

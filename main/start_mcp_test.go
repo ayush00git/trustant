@@ -207,3 +207,23 @@ func TestStartScriptAlwaysBuildsTrumcp(t *testing.T) {
 		t.Errorf("ensure_mcp must build trumcp before the -v and no-agent returns (build=%d skip=%d none=%d)", build, skip, none)
 	}
 }
+
+// The OpenWhisk probes can pass while the cluster is still settling, so the
+// pods of the namespace are awaited first (issue #361).
+func TestStartScriptWaitsForOpenServerlessPods(t *testing.T) {
+	raw, err := os.ReadFile("../start.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(raw)
+	pods := strings.Index(script, "kubectl get pods -n openserverless")
+	probe := strings.Index(script, "curl -fsS -m 5 -o /dev/null http://miniops.me")
+	if pods < 0 || probe < 0 || pods > probe {
+		t.Fatalf("start.sh must wait for the openserverless pods before probing miniops.me (pods %d, probe %d)", pods, probe)
+	}
+	for _, want := range []string{`$2 != "Running" && $2 != "Succeeded"`, "all pods in namespace openserverless are running or completed"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("start.sh lost %q", want)
+		}
+	}
+}
