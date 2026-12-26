@@ -817,6 +817,25 @@
       }
     },
     {
+      "name": "action_add_tika",
+      "description": "Add an Apache Tika text-extraction client to an endpoint's context. Provides ctx.TIKA with extract(data, content_type=None) -> str, metadata(data, content_type=None) -> dict and version() -> str. data is the raw document bytes (PDF, Office, HTML, email, ...), for example the Body of an S3 get_object.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "description": "The action endpoint. Use 'name' or 'package/name'. Each segment must start with a letter and contain only letters, numbers, and hyphens; underscores and spaces are invalid (example: 'v1/employees-photo').",
+            "pattern": "^(?:[a-zA-Z][a-zA-Z0-9-]*)(?:\\/[a-zA-Z][a-zA-Z0-9-]*)?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "type": "object"
+      }
+    },
+    {
       "name": "secret_status",
       "description": "Report whether a secret exists and is bound to selected endpoints without reading or returning its value.",
       "inputSchema": {
