@@ -85,7 +85,8 @@ type FileEntry struct {
 //
 // GET returns the workbench file tree or, with ?path=<relpath>, one file. With
 // ?path=, POST creates an empty file, PUT overwrites an existing one and DELETE
-// deletes a file or a folder. The files Trustant manages are refused.
+// deletes a file or, with &dir=true, a folder. The files Trustant manages are
+// refused.
 func handleFiles(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
@@ -119,7 +120,7 @@ func handleFiles(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPut:
 		saveFile(w, r, workbenchPath, rel)
 	case r.Method == http.MethodDelete:
-		deletePath(w, workbenchPath, rel)
+		deletePath(w, workbenchPath, rel, r.URL.Query().Get("dir") == "true")
 	case rel != "":
 		serveFileContent(w, workbenchPath, rel)
 	default:
@@ -433,7 +434,10 @@ func saveFile(w http.ResponseWriter, r *http.Request, workbenchPath, rel string)
 // deletePath deletes a file, or a folder with everything in it. The last path
 // element is not resolved and links inside a folder are not followed, so a
 // symlink is removed itself and its target is left alone.
-func deletePath(w http.ResponseWriter, workbenchPath, rel string) {
+//
+// A folder is deleted only when folder is set: the caller may have listed a file
+// that a folder replaced since, and must not lose what it never saw (issue #375).
+func deletePath(w http.ResponseWriter, workbenchPath, rel string, folder bool) {
 	if rel == "" {
 		writeJSONError(w, http.StatusBadRequest, errInvalidPath.Error())
 		return
@@ -463,14 +467,26 @@ func deletePath(w http.ResponseWriter, workbenchPath, rel string) {
 		return
 	}
 
-	if _, err := os.Lstat(target); os.IsNotExist(err) {
+	info, err := os.Lstat(target)
+	if os.IsNotExist(err) {
 		writeJSONError(w, http.StatusNotFound, "It no longer exists")
 		return
-	} else if err != nil {
+	}
+	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if err := os.RemoveAll(target); err != nil {
+	// Remove, unlike RemoveAll, fails on a folder that is not empty: one that
+	// takes the place of the file from here on keeps its content too.
+	remove := os.Remove
+	if info.IsDir() {
+		if !folder {
+			writeJSONError(w, http.StatusConflict, "It is now a folder")
+			return
+		}
+		remove = os.RemoveAll
+	}
+	if err := remove(target); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

@@ -258,6 +258,24 @@ test('deleting a folder drops the open file it holds, not one beside it', async 
     }
 });
 
+test('a file replaced by a folder is not deleted, and the new list is shown', async () => {
+    const { $, pending, context, answers } = panel();
+    answers.push(true);
+    context.deleteEntry({ path: 'scratch' }); // as listed, before the folder took its place
+    const del = pending.shift();
+    assert.match(del.url, /path=scratch$/);
+    del.reply({ error: 'It is now a folder' }, 409);
+    await tick();
+    pending.shift().reply({ files: [{ path: 'scratch', dir: true, deletable: true }] });
+    await tick();
+    assert.equal($('filesError').textContent, 'Could not delete scratch: It is now a folder');
+    assert.equal($('filesError').classList.contains('hidden'), false);
+
+    answers.push(true);
+    context.deleteEntry({ path: 'scratch', dir: true });
+    assert.match(pending.shift().url, /path=scratch&dir=true$/);
+});
+
 test('New file creates it, unfolds its folder and opens it', async () => {
     const { $, pending, context } = panel();
     vm.runInContext("filesCollapsed.add('src')", context);

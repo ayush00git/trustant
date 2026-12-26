@@ -379,6 +379,15 @@ func sendFile(t *testing.T, method, name, rel, body string) *httptest.ResponseRe
 	return rec
 }
 
+// deleteFolder is the request sent after the user agreed to delete a folder.
+func deleteFolder(t *testing.T, name, rel string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodDelete, "/api/files/"+name+"?path="+url.QueryEscape(rel)+"&dir=true", nil)
+	rec := httptest.NewRecorder()
+	handleFiles(rec, req)
+	return rec
+}
+
 func saveFileReq(t *testing.T, name, rel, content, hash string) *httptest.ResponseRecorder {
 	t.Helper()
 	body, err := json.Marshal(map[string]string{"content": content, "hash": hash})
@@ -623,7 +632,7 @@ func TestFilesDeleteFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if rec := sendFile(t, http.MethodDelete, name, "src", ""); rec.Code != http.StatusOK {
+	if rec := deleteFolder(t, name, "src"); rec.Code != http.StatusOK {
 		t.Fatalf("DELETE src status = %d (%s)", rec.Code, rec.Body.String())
 	}
 	if _, err := os.Lstat(filepath.Join(workbench, "src")); !os.IsNotExist(err) {
@@ -635,18 +644,45 @@ func TestFilesDeleteFolder(t *testing.T) {
 	for _, dir := range []string{".git", ".trustant", "node_modules", ".agents", ".acp-data"} {
 		writeFile(t, filepath.Join(workbench, dir, "x"), "keep")
 		for _, rel := range []string{dir, "./" + dir + "/", "self/" + dir} {
-			if rec := sendFile(t, http.MethodDelete, name, rel, ""); rec.Code != http.StatusForbidden {
+			if rec := deleteFolder(t, name, rel); rec.Code != http.StatusForbidden {
 				t.Errorf("DELETE %s status = %d, want 403", rel, rec.Code)
 			}
 		}
 		wantFile(t, filepath.Join(workbench, dir, "x"), "keep")
 	}
 	for _, rel := range []string{"./", "lib/..", "../" + name} {
-		if rec := sendFile(t, http.MethodDelete, name, rel, ""); rec.Code != http.StatusBadRequest {
+		if rec := deleteFolder(t, name, rel); rec.Code != http.StatusBadRequest {
 			t.Errorf("DELETE %q status = %d, want 400", rel, rec.Code)
 		}
 	}
 	wantFile(t, filepath.Join(workbench, "lib", "b.ts"), "b")
+}
+
+// A file can be replaced by a folder after the viewer listed it: deleting it must
+// not take the folder, which the user was never asked about (issue #375).
+func TestFilesDeleteKeepsFolderThatReplacedFile(t *testing.T) {
+	name, workbench := newFilesWorkbench(t)
+	writeFile(t, filepath.Join(workbench, "scratch", "new.txt"), "new")
+	if err := os.Mkdir(filepath.Join(workbench, "empty"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, rel := range []string{"scratch", "empty"} {
+		if rec := sendFile(t, http.MethodDelete, name, rel, ""); rec.Code != http.StatusConflict {
+			t.Errorf("DELETE %s status = %d, want 409 (%s)", rel, rec.Code, rec.Body.String())
+		}
+		if _, err := os.Stat(filepath.Join(workbench, rel)); err != nil {
+			t.Errorf("%s was deleted: %s", rel, err)
+		}
+	}
+	wantFile(t, filepath.Join(workbench, "scratch", "new.txt"), "new")
+
+	if rec := deleteFolder(t, name, "scratch"); rec.Code != http.StatusOK {
+		t.Errorf("DELETE scratch with dir=true status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Lstat(filepath.Join(workbench, "scratch")); !os.IsNotExist(err) {
+		t.Error("scratch was not deleted with dir=true")
+	}
 }
 
 func TestFilesCreate(t *testing.T) {

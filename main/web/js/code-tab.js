@@ -236,7 +236,9 @@ async function deleteEntry(entry) {
     const errorEl = document.getElementById('filesError');
     let failure = '';
     try {
-        const resp = await fetch(fileURL(path), { method: 'DELETE' });
+        // Without dir=true the server refuses a folder: the file may have become
+        // one since it was listed, and that is not what the user agreed to.
+        const resp = await fetch(fileURL(path) + (entry.dir ? '&dir=true' : ''), { method: 'DELETE' });
         if (!resp.ok) failure = await fileError(resp);
     } catch (error) {
         failure = error.message;

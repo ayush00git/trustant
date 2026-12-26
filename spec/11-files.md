@@ -105,13 +105,15 @@ and returns `{"content", "hash"}` as written. The file keeps its mode.
 A function changed under `packages/` is redeployed by the running
 `ops ide devel` watcher, as for any other edit; this endpoint deploys nothing.
 
-## `DELETE /api/files/<name>?path=<relpath>`
+## `DELETE /api/files/<name>?path=<relpath>[&dir=true]`
 
-Deletes one file, or a folder with everything in it. A missing path returns 404;
-a managed one, `AGENTS.md`, `.gitignore`, `.agents` (`.claude` links to it) or
-`.acp-data` 403; the workbench root 400. A symlink is removed itself, also inside
-a deleted folder; its target stays. Everything managed is at the root of the app,
-so no deletable folder contains any of it.
+Deletes one file or, with `dir=true`, a folder with everything in it. Without
+`dir=true` a folder is a 409 and nothing is deleted: the caller listed a file, and
+a folder took its place since. A missing path returns 404; a managed one,
+`AGENTS.md`, `.gitignore`, `.agents` (`.claude` links to it) or `.acp-data` 403;
+the workbench root 400. A symlink is removed itself, also inside a deleted folder;
+its target stays. Everything managed is at the root of the app, so no deletable
+folder contains any of it.
 
 ### Managed files
 
@@ -172,7 +174,8 @@ On hover or keyboard focus, what is deletable shows a **trash** icon, and a
 deletable folder also a **+** icon, which opens the New file window with the path
 of the folder already typed. The trash asks for confirmation, deletes the file or
 the folder, and reloads the tree; when the open file is gone with it, the editor
-is emptied.
+is emptied. `dir=true` is sent only when the question was about a folder, so a file
+that became a folder meanwhile is kept, and an error under the new tree says so.
 
 **New file** opens a window (`#newFileModal`) with a field for the name and
 extension, or a path (`src/utils.ts`). Create (or Enter) makes the empty file,
