@@ -376,3 +376,31 @@ func TestEmbeddedMCPToolsAreCurrent(t *testing.T) {
 		}
 	}
 }
+
+// The user edits the app's variables in the ENV tab: a save reaches the .env
+// the functions are deployed with, redeploys them and keeps the password.
+func TestHostedEnvSave(t *testing.T) {
+	cs := hostedTestEnv(t)
+	if err := storeHostedPassword(); err != nil {
+		t.Fatal(err)
+	}
+	fn := filepath.Join(WorkbenchDir, hosted.App, "packages", "hello", "hi.py")
+	if err := os.MkdirAll(filepath.Dir(fn), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fn, []byte("def main(args):\n  return {}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	opsLog := fakeDeploy(t, goodDeploy)
+	out, bad := callText(t, cs, "env_save", map[string]any{"vars": []map[string]any{{"name": "GREETING", "dev_value": "ciao"}}})
+	if bad || !strings.Contains(out, "1 functions redeployed") {
+		t.Fatalf("env_save: %s", out)
+	}
+	if log := strings.Join(opsLog(), "\n"); !strings.Contains(log, "ide deploy --packages") {
+		t.Errorf("no redeploy: %s", log)
+	}
+	env := parseEnvFile(filepath.Join(WorkbenchDir, hosted.App, ".env"))
+	if env["GREETING"] != "ciao" || env["OPS_PASSWORD"] != hosted.Password {
+		t.Errorf(".env after the save: GREETING=%q, password kept: %v", env["GREETING"], env["OPS_PASSWORD"] == hosted.Password)
+	}
+}

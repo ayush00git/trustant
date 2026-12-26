@@ -366,7 +366,7 @@ With `TRUSTANT_HOSTED=1` the server is the pod of one user behind the public gat
 | `OPS_APIHOST` | the cluster |
 
 - The tools of §3a, §3b and the publish view (§7a) are not registered, and the instructions do not name them.
-- The workbench view (§6a) has no PUBLISH tab: the server lists it in `window.TRUSTANT_HIDDEN_TABS` of the shell page, and `view_page {id: "publish"}` is refused. The other tabs are unchanged.
+- The workbench view (§6a) has no PUBLISH tab: the server lists it in `window.TRUSTANT_HIDDEN_TABS` of the shell page, and `view_page {id: "publish"}` is refused. The other tabs are unchanged, ENV included: a save redeploys the functions. `app_publish` deploys with the development values; the production ones are not used.
 - `app_publish` takes no arguments and opens no view: it runs `ops ide deploy` as the app's user and returns `{app, state, url}`. After 200 s it answers `state: "running"` and `publish_status` gives the result. A failed frontend build (`build process exited with code N`) is a failed publish.
 
 ## 8. Instructions and resources

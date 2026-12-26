@@ -138,7 +138,7 @@ created over HTTP (below), so it needs neither the `ops` CLI nor an admin kubeco
   workbench is wiped at restart, which would lose unsaved work when a pod sleeps.
 - Tools left out: `apps_list` and the other app tools, Git push, and the publish **view**
   with its tools (`license_set`, `publish_provision`, `publish_run`, ...). Kept:
-  `app_show`, `app_api`, `app_code`, `app_status`, `app_save`, `app_publish` (below),
+  `app_show`, `app_env`, `app_api`, `app_code`, `app_status`, `app_save`, `app_publish` (below),
   `publish_status`, files, actions, data browsers, proxied servers.
 - The app is shown in the tabbed workbench view (`ui://trustant/workbench.html`, #322),
   **without its PUBLISH tab**: `view_page` refuses that page and the MCP instructions do not
@@ -371,6 +371,8 @@ Deviations and findings, all included in the text above:
 - OAuth client ids are signed and stateless: registrations use no storage.
 - Rebased on the tabbed workbench view (#322), which came after this plan: hosted mode hides
   its PUBLISH tab. Not yet checked on the cluster.
+- The ENV tab (#353), which also came later, is kept in hosted mode: a save redeploys the
+  functions. `app_publish` deploys with the development values; the production ones are not used.
 - `app_version`, which an open app view polls, neither wakes a pod nor keeps it awake.
 - User pods get the DNS search domain `openserverless.svc.cluster.local` (the Redis URL has the
   bare service name).
