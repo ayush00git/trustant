@@ -685,6 +685,17 @@ func TestFilesDeleteKeepsFolderThatReplacedFile(t *testing.T) {
 	}
 }
 
+// The other way round: the user agreed to delete a folder, and a file took its place.
+func TestFilesDeleteKeepsFileThatReplacedFolder(t *testing.T) {
+	name, workbench := newFilesWorkbench(t)
+	writeFile(t, filepath.Join(workbench, "scratch"), "new")
+
+	if rec := deleteFolder(t, name, "scratch"); rec.Code != http.StatusConflict {
+		t.Errorf("DELETE scratch with dir=true status = %d, want 409 (%s)", rec.Code, rec.Body.String())
+	}
+	wantFile(t, filepath.Join(workbench, "scratch"), "new")
+}
+
 func TestFilesCreate(t *testing.T) {
 	name, workbench := newFilesWorkbench(t)
 	outside := t.TempDir()

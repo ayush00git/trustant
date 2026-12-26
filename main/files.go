@@ -435,8 +435,9 @@ func saveFile(w http.ResponseWriter, r *http.Request, workbenchPath, rel string)
 // element is not resolved and links inside a folder are not followed, so a
 // symlink is removed itself and its target is left alone.
 //
-// A folder is deleted only when folder is set: the caller may have listed a file
-// that a folder replaced since, and must not lose what it never saw (issue #375).
+// folder says what the caller listed. When a folder took the place of a file since,
+// or a file that of a folder, nothing is deleted: the user never agreed to lose
+// what is there now (issue #375).
 func deletePath(w http.ResponseWriter, workbenchPath, rel string, folder bool) {
 	if rel == "" {
 		writeJSONError(w, http.StatusBadRequest, errInvalidPath.Error())
@@ -476,14 +477,18 @@ func deletePath(w http.ResponseWriter, workbenchPath, rel string, folder bool) {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if info.IsDir() != folder {
+		message := "It is now a folder"
+		if folder {
+			message = "It is no longer a folder"
+		}
+		writeJSONError(w, http.StatusConflict, message)
+		return
+	}
 	// Remove, unlike RemoveAll, fails on a folder that is not empty: one that
 	// takes the place of the file from here on keeps its content too.
 	remove := os.Remove
-	if info.IsDir() {
-		if !folder {
-			writeJSONError(w, http.StatusConflict, "It is now a folder")
-			return
-		}
+	if folder {
 		remove = os.RemoveAll
 	}
 	if err := remove(target); err != nil {
