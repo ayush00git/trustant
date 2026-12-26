@@ -202,9 +202,14 @@ func TestStartScriptAlwaysBuildsTrumcp(t *testing.T) {
 	}
 	s := string(data)
 	body := s[strings.Index(s, "ensure_mcp() {"):]
-	build, skip, none := strings.Index(body, "trumcp-build.sh"), strings.Index(body, `"$SKIP_MCP" == 1`), strings.Index(body, "no agent config found")
+	build, skip, none := strings.Index(body, "if ! install_trumcp;"), strings.Index(body, `"$SKIP_MCP" == 1`), strings.Index(body, "no agent config found")
 	if build < 0 || skip < build || none < build {
 		t.Errorf("ensure_mcp must build trumcp before the -v and no-agent returns (build=%d skip=%d none=%d)", build, skip, none)
+	}
+	_, install, _ := strings.Cut(s, "\ninstall_trumcp() {")
+	install, _, _ = strings.Cut(install, "\n}\n")
+	if !strings.Contains(install, "trumcp-build.sh") || !strings.Contains(install, `mv -f "$bin.tmp" "$bin"`) {
+		t.Error("install_trumcp must build trumcp and install it")
 	}
 }
 
@@ -233,7 +238,7 @@ func TestStartScriptWaitsForOpenServerlessPods(t *testing.T) {
 	}
 }
 
-// ./start.sh -i installs the cluster and nothing else (issue #311).
+// ./start.sh -i installs the cluster, jq and trumcp, nothing else (issue #311).
 func TestStartScriptInstallOnly(t *testing.T) {
 	data, err := os.ReadFile("../start.sh")
 	if err != nil {
@@ -250,7 +255,7 @@ func TestStartScriptInstallOnly(t *testing.T) {
 			steps = append(steps, f[0])
 		}
 	}
-	want := "preflight_native check_truserverless_version install_truserverless_native ensure_jq wait_for_openwhisk exit"
+	want := "preflight_native check_truserverless_version install_truserverless_native ensure_jq ensure_go_native install_trumcp exit"
 	if got := strings.Join(steps, " "); got != want {
 		t.Errorf("-i runs %q, want %q", got, want)
 	}

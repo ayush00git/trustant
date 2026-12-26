@@ -49,7 +49,7 @@ Example: ./util/setup-gateway.sh try.trustant.ai xxxx noreply@trustant.ai
   --skip-build      use the images of the last build
 
 Before it, on this server:
-  ./start.sh -i           installs Trustant Serverless (k3s and OpenServerless) only
+  ./start.sh -i           installs Trustant Serverless (k3s and OpenServerless), jq, Go and trumcp
   ./util/setup-ssl.sh     creates the DNS records and the certificate
 
 The token and the sender are saved in /etc/trustant/gateway.env and asked for

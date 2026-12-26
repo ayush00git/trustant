@@ -52,8 +52,8 @@
 #              registers the MCP server in the agents found (kept until -c).
 #   ./start.sh -m
 #
-# Serverless:  installs only the truserverless package on this host, waits for
-#              the cluster and stops: no .env, toolchain, trumcp or run.sh.
+# Serverless:  installs only the truserverless package, jq and trumcp (with the
+#              Go that builds it, not registered) on this host, and ends.
 #              For the gateway server (util/setup-gateway.sh). Linux only.
 #   ./start.sh -i
 #
@@ -123,9 +123,9 @@ Usage: ./start.sh [-h | -i | -m | -M | -v | -s | -k | -c<mem>[:<cpu>]]
   -v      provision and open VS Code on the VM over Remote-SSH instead of
           ./run.sh, without registering the MCP server (macOS; on Linux it only
           provisions)
-  -i      install only the Trustant Serverless package on this host and wait for
-          its cluster, then stop: nothing else is set up (Linux only; use it
-          before ./util/setup-gateway.sh)
+  -i      install only the Trustant Serverless package, jq and
+          ~/.local/bin/trumcp (and Go, to build it) on this host, then end; trumcp is not registered
+          (Linux only; use it before ./util/setup-gateway.sh)
   -s      stop the VM, keeping it; ./start.sh restarts it (macOS only)
   -k      stop and DELETE the VM (macOS only)
   -c<mem>[:<cpu>]
@@ -1215,6 +1215,7 @@ finish_native() {
   ensure_source_submodules
 
   install_truserverless_native
+  wait_for_local_k3s
 
   refresh_support_files_native
   local IP APIHOST
@@ -1275,7 +1276,7 @@ finish_native() {
   fi
 }
 
-# Install the cluster only when it is absent; otherwise just confirm it runs.
+# Install the cluster package only when it is absent.
 # A mismatched version was already purged by check_truserverless_version.
 install_truserverless_native() {
   local installed
@@ -1286,7 +1287,6 @@ install_truserverless_native() {
     ensure_deb   # sets DEB_FILE
     install_package_native
   fi
-  wait_for_local_k3s
 }
 
 # Resolve + cache the .deb for the host arch into dist/, downloading if absent.
@@ -1812,19 +1812,40 @@ BROWSER_UP_PID=""
 PROXY_BIN=""
 PROXY_PID=""
 MCP_FROM_START=0
-ensure_mcp() {
-  [[ "${TRUSTANT_SKIP_MCP:-}" == 1 ]] && return 0
 
-  # trumcp is ALWAYS built and installed (issue #361), whatever the option and
-  # whether or not an agent is found: a plain macOS start needs it as the
-  # proxy, and a stale ~/.local/bin/trumcp is worse than none.
+# The Go of main/go.mod, installed with g the way setup.sh step 4 does: ./start.sh
+# -i runs no setup.sh, and trumcp-build.sh needs it (it loads ~/.g/env itself).
+ensure_go_native() {
+  local version
+  version="$(awk '/^go /{print $2; exit}' main/go.mod)"
+  if [[ -s "$HOME/.g/env" ]]; then
+    set +u
+    # shellcheck disable=SC1091
+    source "$HOME/.g/env"
+    set -u
+  fi
+  export PATH="$HOME/.g/go/bin:$HOME/.g/bin:$PATH"
+  if ! go version 2>/dev/null | grep -qF "go$version "; then
+    echo "--- Installing Go $version ---"
+    command -v g >/dev/null 2>&1 \
+      || curl -fsSL https://raw.githubusercontent.com/voidint/g/master/install.sh | bash \
+      || fail "g install failed"
+    { g install "$version" && g use "$version"; } || fail "Go $version could not be installed"
+    hash -r
+  fi
+  go version 2>/dev/null | grep -qF "go$version " || fail "Go $version is not active"
+  ok "Go $version is available"
+}
+
+# Builds trumcp and installs it in ~/.local/bin, registering nothing.
+install_trumcp() {
   local goos=linux goarch out bin="$HOME/.local/bin/trumcp" built=1
   $NATIVE_LINUX || goos=darwin
   case "$(uname -m)" in
     arm64|aarch64) goarch=arm64 ;;
     *) goarch=amd64 ;;
   esac
-  echo "--- Building trumcp ($goos/$goarch) in the VM ---"
+  echo "--- Building trumcp ($goos/$goarch) ---"
   if $NATIVE_LINUX; then
     out="$(bash ./util/trumcp-build.sh "$goos" "$goarch")" || built=0
   else
@@ -1836,11 +1857,21 @@ ensure_mcp() {
     mkdir -p "$(dirname "$bin")"
     cp "$out" "$bin.tmp" && chmod +x "$bin.tmp" && mv -f "$bin.tmp" "$bin" || built=0
   fi
-  if [[ "$built" != 1 ]]; then
+  [[ "$built" == 1 ]] || return 1
+  ok "trumcp installed: $bin"
+}
+
+ensure_mcp() {
+  [[ "${TRUSTANT_SKIP_MCP:-}" == 1 ]] && return 0
+
+  # trumcp is ALWAYS built and installed (issue #361), whatever the option and
+  # whether or not an agent is found: a plain macOS start needs it as the
+  # proxy, and a stale ~/.local/bin/trumcp is worse than none.
+  local bin="$HOME/.local/bin/trumcp"
+  if ! install_trumcp; then
     warn "trumcp build or install failed: no proxy, MCP server not registered"
     return 0
   fi
-  ok "trumcp installed: $bin"
   if ! $NATIVE_LINUX && [[ "$RUN_APP" == 1 ]]; then PROXY_BIN="$bin"; fi
 
   if [[ "$SKIP_MCP" == 1 ]]; then
@@ -2078,14 +2109,15 @@ fi
 # privileged runs inside the VM).
 if $NATIVE_LINUX; then require_sudo; fi
 
-# --- only the cluster: ./start.sh -i (native Linux, checked above) -----------
+# --- only truserverless, jq and trumcp: ./start.sh -i (native Linux) --------------
 if [[ "${1:-}" == "-i" ]]; then
   preflight_native
   check_truserverless_version
   install_truserverless_native
-  ensure_jq   # wait_for_openwhisk reads /api/info with it
-  wait_for_openwhisk
-  ok "Trustant Serverless is ready — nothing else was installed"
+  ensure_jq   # util/setup-gateway.sh needs it
+  ensure_go_native
+  install_trumcp || fail "Trustant Serverless is installed, but trumcp could not be built or installed"
+  ok "Trustant Serverless and trumcp are installed; the cluster needs a few minutes to be ready"
   exit 0
 fi
 
