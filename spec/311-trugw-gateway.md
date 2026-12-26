@@ -267,7 +267,7 @@ runs need only the domain; giving them again replaces them. When they are neithe
 saved, the script asks for them, without showing the token; without a terminal it stops.
 
 The cluster comes first, with `./start.sh -i`: it installs only the `truserverless` package,
-`jq` and `trumcp`, with the Go that builds it, and ends (see [start.md](start.md)). The help of `setup-gateway.sh` recommends it, and
+`jq` and `trumcp`, with the Go that builds it, waits for the cluster and ends (see [start.md](start.md)). The help of `setup-gateway.sh` recommends it, and
 so do its errors when k3s or OpenServerless is missing.
 
 1. **Check**: k3s and OpenServerless are running; `/etc/letsencrypt/live/<domain>/` exists (otherwise it

@@ -795,14 +795,16 @@ directly (not through `limactl shell`), and verify the pinned `gh` runtime versi
 
 ## Flags
 
-- `-i` installs only the Trustant Serverless package, `jq` and `trumcp`, and ends: sudo check,
-  preflight, version check (with its purge prompt), package; `jq`, which `util/setup-gateway.sh` needs; then the Go of `main/go.mod` when
+- `-i` installs only the Trustant Serverless package, `jq` and `trumcp`, waits for the
+  cluster, and ends without starting Trustant: sudo check,
+  preflight, version check (with its purge prompt), package, the wait for k3s; `jq`, which the next wait and
+  `util/setup-gateway.sh` need; the wait for OpenWhisk, which also drops the stale host-port rules
+  (issue #294); then the Go of `main/go.mod` when
   missing, with `g` as in `setup.sh` (`ensure_go_native`; `build.sh --k3s` needs it too), and
   `trumcp`, built and copied to `~/.local/bin` (`install_trumcp`, shared with `ensure_mcp`) but
-  registered in no agent. Nothing else: no wait for the cluster, `.env`, submodules, `gh`,
+  registered in no agent. Nothing else: no `.env`, submodules, `gh`,
   ollama, `kubefwd`, support files, `setup.sh` or `run.sh`. It is the first step on a gateway
-  server, before `util/setup-gateway.sh`. It does not drop the stale host-port rules (issue #294),
-  which the OpenWhisk wait of a full start does. On macOS `-i` is refused, because the package
+  server, before `util/setup-gateway.sh`. On macOS `-i` is refused, because the package
   lives in the VM there.
 - `-s` and `-k` are VM lifecycle operations with no native equivalent. They must
   exit non-zero with an explanatory message and must never be reinterpreted as

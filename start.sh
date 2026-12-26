@@ -53,7 +53,8 @@
 #   ./start.sh -m
 #
 # Serverless:  installs only the truserverless package, jq and trumcp (with the
-#              Go that builds it, not registered) on this host, and ends.
+#              Go that builds it, not registered) on this host, waits for the
+#              cluster and ends without starting Trustant.
 #              For the gateway server (util/setup-gateway.sh). Linux only.
 #   ./start.sh -i
 #
@@ -124,8 +125,8 @@ Usage: ./start.sh [-h | -i | -m | -M | -v | -s | -k | -c<mem>[:<cpu>]]
           ./run.sh, without registering the MCP server (macOS; on Linux it only
           provisions)
   -i      install only the Trustant Serverless package, jq and
-          ~/.local/bin/trumcp (and Go, to build it) on this host, then end; trumcp is not registered
-          (Linux only; use it before ./util/setup-gateway.sh)
+          ~/.local/bin/trumcp (and Go, to build it) on this host, wait for the cluster and end
+          without starting Trustant; trumcp is not registered (Linux only; use it before ./util/setup-gateway.sh)
   -s      stop the VM, keeping it; ./start.sh restarts it (macOS only)
   -k      stop and DELETE the VM (macOS only)
   -c<mem>[:<cpu>]
@@ -2114,10 +2115,12 @@ if [[ "${1:-}" == "-i" ]]; then
   preflight_native
   check_truserverless_version
   install_truserverless_native
-  ensure_jq   # util/setup-gateway.sh needs it
+  wait_for_local_k3s
+  ensure_jq   # for wait_for_openwhisk and util/setup-gateway.sh
+  wait_for_openwhisk
   ensure_go_native
-  install_trumcp || fail "Trustant Serverless is installed, but trumcp could not be built or installed"
-  ok "Trustant Serverless and trumcp are installed; the cluster needs a few minutes to be ready"
+  install_trumcp || fail "Trustant Serverless is ready, but trumcp could not be built or installed"
+  ok "Trustant Serverless is ready and trumcp is installed; Trustant was not started"
   exit 0
 fi
 

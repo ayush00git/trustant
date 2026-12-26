@@ -238,7 +238,8 @@ func TestStartScriptWaitsForOpenServerlessPods(t *testing.T) {
 	}
 }
 
-// ./start.sh -i installs the cluster, jq and trumcp, nothing else (issue #311).
+// ./start.sh -i installs the cluster, jq and trumcp, waits for the cluster
+// and starts nothing (issue #311).
 func TestStartScriptInstallOnly(t *testing.T) {
 	data, err := os.ReadFile("../start.sh")
 	if err != nil {
@@ -255,7 +256,7 @@ func TestStartScriptInstallOnly(t *testing.T) {
 			steps = append(steps, f[0])
 		}
 	}
-	want := "preflight_native check_truserverless_version install_truserverless_native ensure_jq ensure_go_native install_trumcp exit"
+	want := "preflight_native check_truserverless_version install_truserverless_native wait_for_local_k3s ensure_jq wait_for_openwhisk ensure_go_native install_trumcp exit"
 	if got := strings.Join(steps, " "); got != want {
 		t.Errorf("-i runs %q, want %q", got, want)
 	}
