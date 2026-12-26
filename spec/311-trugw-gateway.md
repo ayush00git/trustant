@@ -128,6 +128,33 @@ created over HTTP (below), so it needs neither the `ops` CLI nor an admin kubeco
     registration goes on.
   - The token is a secret: never logged, never in a user pod.
 
+### 1a. A removed user's name can be used again (planned)
+
+Asked by the user on 2026-12-20: only the names of existing accounts are refused. Today a name stays taken for ever,
+in `used_names` of `state.json` and in OpenServerless, whose provisioning API (`namespace_guard.py`) answers 409 while
+CouchDB has the deleted subject or any function or activation under `<name>/`. Checked on the server: deleting the
+`WhiskUser` leaves those behind (one removed user still had 5 functions and 50 activations), so removal does not delete
+everything as promised, and a new user with the same name would inherit them.
+
+1. **Refused names**: existing accounts, existing OpenServerless users, and exactly `openserverless`, `trustant`,
+   `vite`, `truacp`, `www`, `s3` (chosen by the user) and `stream` (`stream.<domain>` is the OpenServerless streamer). The
+   rest of `reservedNames` goes, and so does the rule on names that contain `trustant` or `trustable`. The provisioning
+   API still refuses a few of its own (`system`, `controller`, `invoker`, ...). `used_names` is dropped.
+2. **Removal deletes everything**, in this order: pod; the user's functions, packages, triggers and rules through the
+   OpenWhisk API with the user's own key (so the controller's cache forgets them too); the `WhiskUser`; then, in
+   CouchDB, the activations and functions left under `<name>/` and the deleted subject (`_purge`). The account goes, and
+   the name is free, only when all of it worked; otherwise it stays in `removing` and the cleanup job tries again.
+3. **CouchDB access stays out of the public gateway**: a small internal service (`trugw cleaner`, same image, its own
+   deployment in `openserverless`) holds the CouchDB credentials. It has one operation, clean `<name>`, and refuses when
+   the `WhiskUser` still exists or the name is not a valid user name. A NetworkPolicy lets only the gateway call it.
+4. **Names used before this change**: at its first start the gateway cleans each name in `used_names` the same way,
+   then frees it.
+5. **A name OpenServerless still refuses** (409 for a user the gateway does not know) is reported as taken; nothing is
+   deleted.
+6. **Tests**: sign up, remove, sign up again with the same name; a failed cleanup keeps the account and the name; the
+   cleaner refuses an existing user and never touches `<name>2/` when cleaning `<name>`; migration of `used_names`. On
+   the cluster: a test user with a function, removed and created again, finds no function, activation or data.
+
 ### 2. Hosted mode in the Trustant server (`main/`, `TRUSTANT_HOSTED=1`)
 
 - Only `/mcp` and `/api/v1/init` are served: no UI, no terminal, no other `/api`.
