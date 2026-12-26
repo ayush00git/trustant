@@ -20,8 +20,8 @@
 #   2. install certbot and its Cloudflare plugin
 #   3. create the A records <host> and *.<host> when missing
 #   4. get one certificate for both with the DNS-01 challenge
-#   5. renew it from root's crontab
-# Safe to run again. It does not install the certificate in any web server.
+# Safe to run again. It does not install the certificate in any web server, nor
+# renew it: util/setup-gateway.sh does both.
 
 set -euo pipefail
 
@@ -66,7 +66,7 @@ HOST="${HOST,,}"
   [[ "${ID:-}" == ubuntu && "${VERSION_ID%%.*}" -ge 22 ]]
 ) || fail "setup-ssl.sh requires Ubuntu 22.04 or later"
 
-PACKAGES=(certbot python3-certbot-dns-cloudflare curl jq cron)
+PACKAGES=(certbot python3-certbot-dns-cloudflare curl jq)
 if ! dpkg -s "${PACKAGES[@]}" &>/dev/null; then
   echo "Installing ${PACKAGES[*]}"
   sudo apt-get update -q || fail "apt-get update failed"
@@ -134,24 +134,10 @@ sudo certbot certonly --dns-cloudflare \
   -m "$EMAIL" --agree-tos --non-interactive --keep-until-expiring \
   || fail "certbot could not get the certificate"
 
-# Replace our own line for this host, keep every other one. "No crontab" is the
-# only failure of `crontab -l` that may be read as empty: anything else would
-# wipe root's crontab.
-MARK="# trustant-ssl $HOST"
-if ! current="$(sudo env LC_ALL=C crontab -l 2>&1)"; then
-  [[ "$current" == *"no crontab for"* ]] || fail "cannot read root's crontab: $current"
-  current=""
-fi
-{
-  [[ -z "$current" ]] || awk -v mark="$MARK" \
-    'length($0) < length(mark) || substr($0, length($0) - length(mark) + 1) != mark' <<<"$current"
-  echo "17 3 * * * /usr/bin/certbot renew --quiet --cert-name $HOST $MARK"
-} | sudo crontab - || fail "cannot update root's crontab"
-
 cat <<DONE
 
 Certificate for $HOST and *.$HOST:
   /etc/letsencrypt/live/$HOST/fullchain.pem
   /etc/letsencrypt/live/$HOST/privkey.pem
-Renewal: checked every day at 03:17 from root's crontab (sudo crontab -l)
+Next: ./util/setup-gateway.sh $HOST, which installs it and keeps it renewed
 DONE

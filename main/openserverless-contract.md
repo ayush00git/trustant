@@ -103,6 +103,21 @@ Invalid examples:
 - `v1/employees_photo`
 - `packages/v1/auth/register`
 
+## Backend And Data
+
+- An app that keeps data must have a backend: never build it as a frontend
+  alone. Create its API functions first (public `v1` actions), then the
+  frontend that calls them with `fetch("/api/my/v1/<name>")`.
+- Use PostgreSQL, never the browser's internal database (IndexedDB, WebSQL),
+  for everything the user creates or edits. Create the tables in a `setup`
+  action.
+- Use Redis through an action, never `localStorage` or `sessionStorage`, for
+  preferences, drafts, cached values and sessions. The browser keeps only the
+  opaque login token (and, with a login, a display copy of the user).
+- Data that belongs to one user needs a login: without it all visitors share
+  the same rows and keys.
+- Skip the backend only when the user explicitly asks for an app without one.
+
 ## Database Rules
 
 - Application `.env` and `.env.production` are immutable agent boundaries.

@@ -57,7 +57,7 @@ server.registerTool("react_validate_auth_flow", {
 }, async () => text({ findings: validateReactAuthFlow(root) }))
 
 server.registerTool("react_validate", {
-  description: "Run the bounded TypeScript, React route, and authentication validation suite for the current Trustant workbench. This is read-only and returns structured findings.",
+  description: "Run the bounded TypeScript, React route, authentication and browser-storage validation suite for the current Trustant workbench. This is read-only and returns structured findings.",
   inputSchema: {},
 }, async () => text(validateReactProject(root)))
 

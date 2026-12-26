@@ -29,6 +29,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -95,6 +96,13 @@ func mcpToolCachePath() (string, error) {
 	}
 	return filepath.Join(home, ".config", "trustant", "runtime", "mcp-tools.json"), nil
 }
+
+// embeddedMCPTools is the tool catalog of the app's MCP servers, in the format
+// of mcpToolCachePath. A new hosted pod has no cache, and Codex keeps the tool
+// list it reads when it connects, before those servers are up.
+//
+//go:embed mcptools.json
+var embeddedMCPTools []byte
 
 const mcpStubStatus = "stub (app not ready)"
 
@@ -311,7 +319,14 @@ func (m *mcpProxyManager) registerStubTool(server string, t cachedMCPTool) {
 		schema = map[string]any{"type": "object"}
 	}
 	m.addTool(&mcp.Tool{Name: name, Title: t.Title, Description: "[" + server + "] " + t.Description, InputSchema: schema, Annotations: t.Annotations},
-		func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			if hosted.Enabled {
+				session, err := m.waitLive(ctx, server)
+				if err != nil {
+					return mcpError("%s: %s", name, err), nil
+				}
+				return forwardMCPCall(ctx, session, name, t.Name, req), nil
+			}
 			m.mu.Lock()
 			app, status := m.app, m.status[server]
 			m.mu.Unlock()
@@ -325,6 +340,41 @@ func (m *mcpProxyManager) registerStubTool(server string, t cachedMCPTool) {
 		})
 }
 
+// waitLive waits for init and for a server of the current app to be up, at
+// most hostedToolWait in all. A server that failed is an error at once.
+func (m *mcpProxyManager) waitLive(ctx context.Context, server string) (*mcp.ClientSession, error) {
+	deadline := time.After(hostedToolWait)
+	if err := mcpInit.ready(ctx); err != nil {
+		return nil, err
+	}
+	m.maybeSync()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		m.mu.Lock()
+		p, status := m.servers[server], m.status[server]
+		_, failed := m.failed[server]
+		_, configured := m.entries[server]
+		missing := m.entries != nil && !configured
+		m.mu.Unlock()
+		switch {
+		case p != nil:
+			return p.session, nil
+		case failed:
+			return nil, fmt.Errorf("the %s MCP server is not available (%s); see app_status", server, status)
+		case missing:
+			return nil, fmt.Errorf("the app has no %s MCP server", server)
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-deadline:
+			return nil, fmt.Errorf("the %s MCP server is still starting: try again in a minute", server)
+		}
+	}
+}
+
 func (m *mcpProxyManager) cacheFile() (string, error) {
 	if m.cachePath != nil {
 		return m.cachePath()
@@ -332,7 +382,25 @@ func (m *mcpProxyManager) cacheFile() (string, error) {
 	return mcpToolCachePath()
 }
 
+// loadCache returns the cached tools by server; in hosted mode, the embedded
+// catalog for the servers never seen live.
 func (m *mcpProxyManager) loadCache() map[string][]cachedMCPTool {
+	cache := m.readCache()
+	if !hosted.Enabled {
+		return cache
+	}
+	var all map[string][]cachedMCPTool
+	if err := json.Unmarshal(embeddedMCPTools, &all); err != nil {
+		log.Printf("[mcp proxy] invalid embedded tool catalog: %s", err)
+		return cache
+	}
+	for server, tools := range cache {
+		all[server] = tools
+	}
+	return all
+}
+
+func (m *mcpProxyManager) readCache() map[string][]cachedMCPTool {
 	path, err := m.cacheFile()
 	if err != nil {
 		return nil
@@ -610,17 +678,22 @@ func (m *mcpProxyManager) registerProxyTool(server string, session *mcp.ClientSe
 	original := tool.Name
 	m.addTool(&mcp.Tool{Name: name, Title: tool.Title, Description: desc, InputSchema: schema, Annotations: tool.Annotations},
 		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			var args any
-			if req.Params != nil && len(req.Params.Arguments) > 0 {
-				args = req.Params.Arguments
-			}
-			res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: original, Arguments: args})
-			if err != nil {
-				return mcpError("%s: %s", name, err), nil
-			}
-			return res, nil
+			return forwardMCPCall(ctx, session, name, original, req), nil
 		})
 	return name
+}
+
+// forwardMCPCall calls the tool original of a proxied server, listed as name.
+func forwardMCPCall(ctx context.Context, session *mcp.ClientSession, name, original string, req *mcp.CallToolRequest) *mcp.CallToolResult {
+	var args any
+	if req.Params != nil && len(req.Params.Arguments) > 0 {
+		args = req.Params.Arguments
+	}
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: original, Arguments: args})
+	if err != nil {
+		return mcpError("%s: %s", name, err)
+	}
+	return res
 }
 
 // proxyStderr forwards a proxied server's stderr to the Trustant log, line

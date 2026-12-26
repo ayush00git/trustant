@@ -52,6 +52,12 @@
 #              registers the MCP server in the agents found (kept until -c).
 #   ./start.sh -m
 #
+# Serverless:  gets a server ready for util/setup-gateway.sh: installs the
+#              truserverless package, trumcp (not registered) and the tools the
+#              gateway needs (jq, Go, Docker, Node...), waits for the cluster and
+#              ends without starting Trustant. Linux only.
+#   ./start.sh -i
+#
 # Stop:        stops the VM without deleting it, so a later ./start.sh restarts
 #              it (no reinstall). macOS only.
 #   ./start.sh -s
@@ -104,7 +110,7 @@ SIZE_DEFAULT="8:4"
 
 usage() {
   cat <<USAGE
-Usage: ./start.sh [-h | -m | -M | -v | -s | -k | -c<mem>[:<cpu>]]
+Usage: ./start.sh [-h | -i | -m | -M | -v | -s | -k | -c<mem>[:<cpu>]]
 
   (none)  provision (or start) the dev environment, run ./run.sh, then check the
           MCP server and register it in Claude Code and Claude Desktop; Ctrl-C
@@ -118,6 +124,10 @@ Usage: ./start.sh [-h | -m | -M | -v | -s | -k | -c<mem>[:<cpu>]]
   -v      provision and open VS Code on the VM over Remote-SSH instead of
           ./run.sh, without registering the MCP server (macOS; on Linux it only
           provisions)
+  -i      get this server ready for ./util/setup-gateway.sh: install the
+          Trustant Serverless package, trumcp (not registered) and the missing
+          tools (jq, Go, Docker, Node...), wait for the cluster and end without
+          starting Trustant (Linux only)
   -s      stop the VM, keeping it; ./start.sh restarts it (macOS only)
   -k      stop and DELETE the VM (macOS only)
   -c<mem>[:<cpu>]
@@ -150,6 +160,7 @@ read_vm_size() {
 
 case "${1:-}" in
   ''|-m|-v|-s|-k) ;;
+  -i) $NATIVE_LINUX || fail "-i installs Trustant Serverless on this host and needs Linux; here use ./start.sh" ;;
   -h|--help)
     usage
     read_vm_size
@@ -210,7 +221,7 @@ esac
 # A provisioning run (not -s/-k, which would wipe the log you want to read) is
 # copied to ./start.log, truncated at each start. tee ignores INT/TERM so the
 # cleanup after a Ctrl-C can still write.
-case "${1:-}" in ''|-m|-v) exec > >(trap '' INT TERM; tee start.log) 2>&1 ;; esac
+case "${1:-}" in ''|-i|-m|-v) exec > >(trap '' INT TERM; tee start.log) 2>&1 ;; esac
 
 VM_NAME="trudev"
 # The VM lives in this checkout, under data/lima, not in ~/.lima: LIMA_HOME
@@ -1205,16 +1216,7 @@ finish_native() {
   # provisioning script should call them once, where the ordering is visible.
   ensure_source_submodules
 
-  # Install the cluster only when it is absent; otherwise just confirm it runs.
-  # A mismatched version was already purged by check_truserverless_version.
-  local installed
-  installed="$(installed_truserverless_version)"
-  if [[ -n "$installed" ]]; then
-    ok "Trustant Serverless package $installed already installed"
-  else
-    ensure_deb   # sets DEB_FILE
-    install_package_native
-  fi
+  install_truserverless_native
   wait_for_local_k3s
 
   refresh_support_files_native
@@ -1273,6 +1275,61 @@ finish_native() {
     return "$rc"
   else
     echo "  next:         ./run.sh"
+  fi
+}
+
+# nginx holds port 80, which the cluster needs: the package refuses to install,
+# and after a reboot nginx could take the port first. Its files are left alone.
+stop_nginx_native() {
+  systemctl is-active --quiet nginx 2>/dev/null || return 0
+  warn "nginx is running and holds the ports Trustant Serverless needs: stopping and disabling it"
+  sudo -n systemctl disable --now nginx || fail "nginx could not be stopped: sudo systemctl disable --now nginx"
+  ok "nginx stopped and disabled (to undo: sudo systemctl enable --now nginx)"
+}
+
+# What util/setup-gateway.sh needs on this server: its own tools, plus Docker (or
+# nerdctl) and Node to build the images. Sets DOCKER_RELOGIN=1 when this shell
+# cannot use Docker yet. Go comes from ensure_go_native.
+DOCKER_RELOGIN=0
+ensure_gateway_tools() {
+  echo "--- Ensuring what util/setup-gateway.sh needs ---"
+  run_privileged <<'GUEST'
+export DEBIAN_FRONTEND=noninteractive
+want=()
+for p in git:git curl:curl jq:jq openssl:openssl iptables:iptables crontab:cron; do
+  command -v "${p%%:*}" >/dev/null 2>&1 || want+=("${p##*:}")
+done
+if ! command -v docker >/dev/null 2>&1 && ! command -v nerdctl >/dev/null 2>&1; then
+  want+=(docker.io docker-buildx)
+fi
+if [ ${#want[@]} -gt 0 ]; then
+  apt-get update -qq
+  apt-get install -y -qq "${want[@]}"
+fi
+if ! command -v npm >/dev/null 2>&1; then
+  curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
+  apt-get install -y -qq nodejs
+fi
+GUEST
+  if command -v docker >/dev/null 2>&1 && ! docker info >/dev/null 2>&1; then
+    sudo -n systemctl enable --now docker || fail "Docker does not start"
+    sudo -n usermod -aG docker "$(id -un)" || fail "could not add $(id -un) to the docker group"
+    docker info >/dev/null 2>&1 || DOCKER_RELOGIN=1
+  fi
+  ok "the tools of util/setup-gateway.sh are installed"
+}
+
+# Install the cluster package only when it is absent.
+# A mismatched version was already purged by check_truserverless_version.
+install_truserverless_native() {
+  local installed
+  stop_nginx_native
+  installed="$(installed_truserverless_version)"
+  if [[ -n "$installed" ]]; then
+    ok "Trustant Serverless package $installed already installed"
+  else
+    ensure_deb   # sets DEB_FILE
+    install_package_native
   fi
 }
 
@@ -1799,19 +1856,40 @@ BROWSER_UP_PID=""
 PROXY_BIN=""
 PROXY_PID=""
 MCP_FROM_START=0
-ensure_mcp() {
-  [[ "${TRUSTANT_SKIP_MCP:-}" == 1 ]] && return 0
 
-  # trumcp is ALWAYS built and installed (issue #361), whatever the option and
-  # whether or not an agent is found: a plain macOS start needs it as the
-  # proxy, and a stale ~/.local/bin/trumcp is worse than none.
+# The Go of main/go.mod, installed with g the way setup.sh step 4 does: ./start.sh
+# -i runs no setup.sh, and trumcp-build.sh needs it (it loads ~/.g/env itself).
+ensure_go_native() {
+  local version
+  version="$(awk '/^go /{print $2; exit}' main/go.mod)"
+  if [[ -s "$HOME/.g/env" ]]; then
+    set +u
+    # shellcheck disable=SC1091
+    source "$HOME/.g/env"
+    set -u
+  fi
+  export PATH="$HOME/.g/go/bin:$HOME/.g/bin:$PATH"
+  if ! go version 2>/dev/null | grep -qF "go$version "; then
+    echo "--- Installing Go $version ---"
+    command -v g >/dev/null 2>&1 \
+      || curl -fsSL https://raw.githubusercontent.com/voidint/g/master/install.sh | bash \
+      || fail "g install failed"
+    { g install "$version" && g use "$version"; } || fail "Go $version could not be installed"
+    hash -r
+  fi
+  go version 2>/dev/null | grep -qF "go$version " || fail "Go $version is not active"
+  ok "Go $version is available"
+}
+
+# Builds trumcp and installs it in ~/.local/bin, registering nothing.
+install_trumcp() {
   local goos=linux goarch out bin="$HOME/.local/bin/trumcp" built=1
   $NATIVE_LINUX || goos=darwin
   case "$(uname -m)" in
     arm64|aarch64) goarch=arm64 ;;
     *) goarch=amd64 ;;
   esac
-  echo "--- Building trumcp ($goos/$goarch) in the VM ---"
+  echo "--- Building trumcp ($goos/$goarch) ---"
   if $NATIVE_LINUX; then
     out="$(bash ./util/trumcp-build.sh "$goos" "$goarch")" || built=0
   else
@@ -1823,11 +1901,21 @@ ensure_mcp() {
     mkdir -p "$(dirname "$bin")"
     cp "$out" "$bin.tmp" && chmod +x "$bin.tmp" && mv -f "$bin.tmp" "$bin" || built=0
   fi
-  if [[ "$built" != 1 ]]; then
+  [[ "$built" == 1 ]] || return 1
+  ok "trumcp installed: $bin"
+}
+
+ensure_mcp() {
+  [[ "${TRUSTANT_SKIP_MCP:-}" == 1 ]] && return 0
+
+  # trumcp is ALWAYS built and installed (issue #361), whatever the option and
+  # whether or not an agent is found: a plain macOS start needs it as the
+  # proxy, and a stale ~/.local/bin/trumcp is worse than none.
+  local bin="$HOME/.local/bin/trumcp"
+  if ! install_trumcp; then
     warn "trumcp build or install failed: no proxy, MCP server not registered"
     return 0
   fi
-  ok "trumcp installed: $bin"
   if ! $NATIVE_LINUX && [[ "$RUN_APP" == 1 ]]; then PROXY_BIN="$bin"; fi
 
   if [[ "$SKIP_MCP" == 1 ]]; then
@@ -2064,6 +2152,23 @@ fi
 # host the sudo check comes first of all; macOS needs no host sudo (everything
 # privileged runs inside the VM).
 if $NATIVE_LINUX; then require_sudo; fi
+
+# --- ready for setup-gateway.sh: ./start.sh -i (native Linux) --------------
+if [[ "${1:-}" == "-i" ]]; then
+  preflight_native
+  check_truserverless_version
+  install_truserverless_native
+  wait_for_local_k3s
+  ensure_gateway_tools   # jq included, which wait_for_openwhisk uses
+  wait_for_openwhisk
+  ensure_go_native
+  install_trumcp || fail "Trustant Serverless is ready, but trumcp could not be built or installed"
+  ok "Trustant Serverless is ready and trumcp is installed; Trustant was not started"
+  [[ "$DOCKER_RELOGIN" == 0 ]] || warn "log out and in again before building: $(id -un) was just added to the docker group"
+  echo "  next, for the public gateway: ./util/setup-ssl.sh, then ./util/setup-gateway.sh"
+  exit 0
+fi
+
 ensure_env_file
 # On a native Linux host (the path WSL takes) the host IS the target, so `gh`
 # is installed here, up front. preflight_native comes first because

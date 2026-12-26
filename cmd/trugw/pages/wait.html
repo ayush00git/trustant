@@ -1,0 +1,44 @@
+<!--
+  ~ Copyright 2025-2026 Nuvolaris Inc
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU Affero General Public License as published
+  ~ by the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU Affero General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU Affero General Public License
+  ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+
+{{template "head" .}}
+<main>
+{{template "brand"}}
+<div class="card">
+<h1>Check your email</h1>
+<div id="waiting">
+<p id="state" role="status">We are creating your application {{.Name}}. The email arrives in about half a minute.</p>
+{{if .Message}}<p class="note">{{.Message}}</p>{{end}}
+<p>Open the link we send to <b>{{.Email}}</b> and activate your account. Keep this page open: it continues by itself.</p>
+<form method="post" action="/oauth/resend" id="resend" hidden>{{template "auth" .Auth}}<p><button class="plain">Resend the email</button></p></form>
+<p class="note">Applications on this server are for testing only. Yours will be removed on {{.Removal}}.</p>
+</div>
+<p class="error" role="alert" id="failed" hidden></p>
+<form method="post" action="/oauth/continue" id="continue" hidden>{{template "auth" .Auth}}<p>Your account is active.</p><button>Continue</button></form>
+</div>
+</main>
+<script nonce="{{.Nonce}}">
+const $=s=>document.querySelector(s),who={{.Name}};
+async function poll(){
+ let s={};try{const r=await fetch('/oauth/status?name='+encodeURIComponent(who));if(r.ok)s=await r.json()}catch{}
+ if(s.state==='active'){$('#waiting').hidden=true;$('#continue').hidden=false;$('#continue').submit();return}
+ if(s.state==='failed'){$('#waiting').hidden=true;$('#failed').textContent=s.message;$('#failed').hidden=false;return}
+ if(s.state==='pending'){$('#state').textContent='Your application '+who+' is ready, and the email is on its way.';$('#resend').hidden=false}
+ setTimeout(poll,2500)}
+poll();
+</script>
+{{template "foot"}}

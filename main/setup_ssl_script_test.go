@@ -48,11 +48,7 @@ func newSSLBox(t *testing.T) *sslBox {
 		"certbot": `exit 0`,
 		"sudo": `args=(); for a in "$@"; do args+=("${a//\/etc\/letsencrypt/$BOX/le}"); done
 exec "${args[@]}"`,
-		"crontab": `if [ "$1" = -l ]; then
-  [ -z "$CRON_BROKEN" ] || { echo "permission denied" >&2; exit 1; }
-  [ -f "$BOX/cron" ] || { echo "no crontab for root" >&2; exit 1; }
-  cat "$BOX/cron"
-else cat >"$BOX/cron.new"; mv "$BOX/cron.new" "$BOX/cron"; fi`,
+		"crontab": `exit 0`,
 		"curl": `cat >>"$BOX/curl.stdin"
 case "$*" in
   *"-X POST"*) echo '{"success":true,"result":{}}' ;;
@@ -66,7 +62,7 @@ esac`,
 		b.write("bin/"+name, "#!/bin/bash\necho \""+name+" $*\" >>\"$BOX/calls\"\n"+body+"\n")
 	}
 	b.env = append(os.Environ(), "BOX="+b.dir, "PATH="+b.dir+"/bin:"+os.Getenv("PATH"),
-		"OS_RELEASE="+b.dir+"/os-release", "CF_ZONE=trustant.ai", "RECORDS=", "CF_ERROR=", "CRON_BROKEN=")
+		"OS_RELEASE="+b.dir+"/os-release", "CF_ZONE=trustant.ai", "RECORDS=", "CF_ERROR=")
 	return b
 }
 
@@ -130,7 +126,6 @@ func TestSetupSSLRequiresUbuntu(t *testing.T) {
 
 func TestSetupSSLCreatesRecordsAndCertificate(t *testing.T) {
 	b := newSSLBox(t)
-	b.write("cron", "0 1 * * * backup\n5 5 * * * other # trustant-ssl retry.try.trustant.ai\n")
 	for i := 0; i < 2; i++ {
 		out, ok := b.run(sslArgs...)
 		if !ok {
@@ -161,10 +156,8 @@ func TestSetupSSLCreatesRecordsAndCertificate(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("credentials must exist with mode 0600: %v %v", info, err)
 	}
-	want := "0 1 * * * backup\n5 5 * * * other # trustant-ssl retry.try.trustant.ai\n" +
-		"17 3 * * * /usr/bin/certbot renew --quiet --cert-name try.trustant.ai # trustant-ssl try.trustant.ai\n"
-	if got := b.read("cron"); got != want {
-		t.Errorf("crontab:\n%s\nwant:\n%s", got, want)
+	if strings.Contains(calls, "crontab") {
+		t.Error("the renewal belongs to setup-gateway.sh: root's crontab must not be touched")
 	}
 }
 
@@ -191,12 +184,5 @@ func TestSetupSSLStopsOnErrors(t *testing.T) {
 		if ok || !strings.Contains(out, want) || strings.Contains(b.read("calls"), "certbot certonly") {
 			t.Errorf("%s: ok=%v output:\n%s", env, ok, out)
 		}
-	}
-	// An unreadable crontab must not be replaced by an empty one.
-	b := newSSLBox(t)
-	b.write("cron", "0 1 * * * backup\n")
-	b.env = append(b.env, "CRON_BROKEN=1")
-	if out, ok := b.run(sslArgs...); ok || b.read("cron") != "0 1 * * * backup\n" {
-		t.Errorf("crontab lost: %s", out)
 	}
 }

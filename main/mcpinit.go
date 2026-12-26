@@ -36,7 +36,7 @@ import (
 
 const (
 	mcpInitTimeout      = 30 * time.Minute
-	mcpInitWaitDuration = 10 * time.Minute
+	mcpInitWaitDuration = 10 * time.Minute // hosted: hostedToolWait
 )
 
 // mcpAppRoot is the workbench checkout of the current app. With no current app
@@ -184,7 +184,11 @@ func (m *mcpInitializer) ready(ctx context.Context) error {
 	if !running {
 		m.start()
 	}
-	deadline := time.After(mcpInitWaitDuration)
+	wait := mcpInitWaitDuration
+	if hosted.Enabled {
+		wait = hostedToolWait
+	}
+	deadline := time.After(wait)
 	for {
 		m.mu.Lock()
 		s, changed, running := m.state, m.changed, m.running
@@ -213,7 +217,7 @@ func mcpAppLabel() string {
 	if app := mcpApp(); app != "" {
 		return app
 	}
-	return mcpDefaultApp
+	return defaultMCPApp()
 }
 
 // initMCPAppSteps runs the shared launch steps for the current app, holding
@@ -224,6 +228,11 @@ func initMCPAppSteps(ctx context.Context, app string, progress func(string)) err
 	defer unlock()
 	defer restoreUILogin()
 
+	if hosted.Enabled {
+		if err := storeHostedPassword(); err != nil {
+			return err
+		}
+	}
 	progress("checking out and preparing the environment")
 	root, _, err := prepareWorkbench(app, func(int, string) {})
 	if err != nil {

@@ -1,0 +1,56 @@
+#!/bin/bash
+# Copyright 2025-2026 Nuvolaris Inc
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+# Installed by util/setup-gateway.sh as /usr/local/sbin/trustant-firewall and run
+# before every start of k3s. It closes the cluster's own ports to the outside, on
+# IPv4 and IPv6: 80 (the plain HTTP front door), 6443 (Kubernetes), 10250
+# (kubelet), 30000-32767 (node ports: CouchDB, Redis, the registry...) and UDP
+# 8472 (VXLAN, which would let anybody inject packets into the pod network).
+# 443 stays open, and every port sshd uses is let through first.
+#
+# The raw table comes before the k3s rules. Only new connections (--syn) are
+# dropped: the answers to the pods' own connections may use any port.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+CHAIN=TRUSTANT-GW
+
+ssh_ports() {
+  {
+    sshd -T 2>/dev/null | awk '$1 == "port" {print $2}' || true
+    # Ubuntu may start sshd from a socket, with its own ports.
+    systemctl show ssh.socket -p Listen 2>/dev/null | grep -oE '[0-9]+ \(Stream\)' | cut -d' ' -f1 || true
+    ss -Hltnp 2>/dev/null | awk '/"sshd"/ {n = split($4, a, ":"); print a[n]}' || true
+    echo 22
+    for port in "$@"; do echo "$port"; done
+  } | grep -E '^[0-9]+$' | sort -un
+}
+
+SSH_PORTS="$(ssh_ports "$@")"
+for ipt in iptables ip6tables; do
+  if [ "$ipt" = ip6tables ] && [ ! -e "${IF_INET6:-/proc/net/if_inet6}" ]; then continue; fi
+  r() { "$ipt" -w 10 -t raw "$@"; }
+  r -N "$CHAIN" 2>/dev/null || true
+  r -F "$CHAIN"
+  for interface in lo cni0 flannel.1 docker0 br-+; do
+    r -A "$CHAIN" -i "$interface" -j RETURN
+  done
+  for port in $SSH_PORTS; do
+    r -A "$CHAIN" -p tcp --dport "$port" -j RETURN
+  done
+  r -A "$CHAIN" -p tcp --syn -m multiport --dports 80,6443,10250,30000:32767 -j DROP
+  r -A "$CHAIN" -p udp --dport 8472 -j DROP
+  r -C PREROUTING -j "$CHAIN" 2>/dev/null || r -I PREROUTING -j "$CHAIN"
+done

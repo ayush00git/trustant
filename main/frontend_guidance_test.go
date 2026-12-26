@@ -50,7 +50,7 @@ func TestFrontendQualityGuidance(t *testing.T) {
 	if !strings.Contains(appAgentsMd, "Frontend Design And Quality") {
 		t.Error("app-agents.md must point at the frontend design section")
 	}
-	if !strings.Contains(mcpInstructions, "Frontend quality is a primary goal") {
+	if !strings.Contains(mcpInstructions(), "Frontend quality is a primary goal") {
 		t.Error("MCP instructions must make frontend quality a goal")
 	}
 }

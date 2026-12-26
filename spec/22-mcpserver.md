@@ -250,6 +250,8 @@ The shim is a classic script and does nothing outside an iframe.
   - It answers host requests with `{}`.
   - It sends `ui/notifications/size-changed` when the size changes, checking every 200 ms.
   - Inside the workbench view (not in flat mode) it sends the notification `trustant/shown` once, as soon as an element of `<body>` takes room: the page drew something.
+- **Storage.** The sandbox forbids `localStorage` and `sessionStorage`: touching them throws. When they are blocked the shim replaces each with an in-memory one (same functions), lost when the tab reloads; where they work it leaves them alone. It is for libraries and the login token: app data belongs on the backend.
+- **Errors at start.** An app that throws leaves an empty page (React unmounts it all). When an uncaught error or rejection happened and the page is empty (`#root` without children, or nothing in `<body>` takes room), the shim writes the error in the page, so the loading indicator goes (`trustant/shown`). It removes the message if the app draws after all. It works after a live reload and in flat mode too.
 - **URL base.** The sandbox gives the page a `null` origin and the address `about:srcdoc`, and React Router throws on that base. So `URL`, `URL.canParse` and `URL.parse` resolve against `http://app.invalid/` instead. Hash routers work.
 - **The frame never navigates.** A `srcdoc` page resolves relative URLs against its parent's address, the host's sandbox page. So `HashRouter`'s `pushState("#/todo")` names another origin and throws, React Router falls back to `location.assign`, and the host removes the frame ("navigate its frame to an origin it did not declare"). The shim keeps navigation inside the page: `pushState` and `replaceState` get `about:srcdoc#<fragment>`. A click on a link the app does not handle goes to `#fragment` in the page, or to `ui/open-link` for an `http(s):`/`mailto:` link. A form submit the app does not handle is cancelled.
 - **`fetch`.** A relative or same-origin URL becomes `tools/call app_fetch` with the method, path and query, the headers, and the body as base64.
@@ -285,6 +287,7 @@ The servers listed in the private launch config (`~/.config/trustant/runtime/<ap
 - **Stub tools.** Tool metadata is cached in `~/.config/trustant/runtime/mcp-tools.json`.
   - Until init is `ready`, or while a server is down, its tools stay listed as stubs that return an error.
   - So the tool list never shrinks, which matters for Codex because it ignores `list_changed`.
+  - **Hosted mode** (issue #311): a new pod has no cache, so the stubs start from the catalog embedded in the binary, `main/mcptools.json`. A stub that is called waits (200 s at most) for init and for its server, then forwards the call. Refresh the catalog when an app's MCP server changes its tools, by copying the `mcp-tools.json` of a running hosted pod; a test fails when a tool of `main/mcp/spec.md` is missing.
 
 ## 6a. The workbench view (`mcpview.go`, `mcpview-workbench.html`, `mcpview-code.html`)
 
@@ -315,6 +318,10 @@ There is no other `ui://` resource but the apps view (§3a): `ui://trustant/app.
 - **Flat mode (hosts that block nested iframes).** At start the shell loads a hidden `srcdoc` probe (`sandbox="allow-scripts"`) that posts `{trustantProbe:1}` to it; no tab loads before the answer. Without it within 2 s the view goes **flat**: each tab's page (`view_page`) is written over the shell's own document (`document.open/write/close`) with a sticky tab bar inserted on top; a click writes the next page. The page reuses the shell's handshake (`window.TV_PRESET = {init}`, the host's `ui/initialize` result minus `toolInfo`, with the current theme): the bridge and the APP shim skip their own `ui/initialize` and talk to the host directly. Before each write the shell stops the APP shim (`__trustant.stop()`: no live-reload poll writing the app over another tab) and re-attaches its own bridge (`TV.attach()`), whose listener the previous write erased; the shim's live reload calls `window.TV_AFTER_WRITE` to put the bar back. No state is kept across tabs and there is no docking. A second check covers a probe that passes while real pages fail: a nested tab that sends no `ui/initialize` within 8 s of its page sends the view flat too.
 - **Diagnostics.** The chosen mode, the reason and the host's `hostCapabilities.sandbox.csp` go to `console.info`, to `window.TRUSTANT_VIEW_MODE` and to the tooltip of the tab strip (or of the flat bar).
 - **Bridge.** `mcpview-bridge.js` gained `TV.rpc(method, params)` (raw result, `Error` with the host's `code`), `TV.on(notification, fn)`, `TV.attach()` (re-listen after `document.open`), `TV_PRESET` (reuse a handshake) and request ids unique per bridge (two bridges may share a window in flat mode).
+
+## 6b. Apps must have a backend
+
+The MCP instructions (`mcpBody`), `openserverless-instructions.md`, `openserverless-contract.md` and `app-agents.md` all require it: API functions first, PostgreSQL instead of the browser's database, Redis instead of `localStorage`, only the login token in the browser, unless the user explicitly asks for an app without a backend. Writes to `localStorage`/`sessionStorage` that do not name the login (token, session, auth, a cached `user`/`profile`) and browser databases (`indexedDB.open`, `idb`, `dexie`, `localforage`) are reported as errors by `check_trustant_frontend.sh` and `react_validate` (rule `browser-storage`), and in the `warnings` of `app_show`, for agents with no shell. The three use the same patterns: change them together.
 
 ## 7. Lifecycle tools
 
@@ -350,16 +357,34 @@ There is no other `ui://` resource but the apps view (§3a): `ui://trustant/app.
 
 Issue #286. Five model-visible view tools — `db_postgres`, `db_redis`, `db_milvus`, `bucket_web`, `bucket_data` — open the matching tab of the workbench view (§6a), browsers of the current app's services. Their data tools (`pg_*`, `redis_*`, `milvus_*`, `s3_*`) are app-only. The views reuse `mcpview-bridge.js` unchanged, and the same HTML is also a tab of the workbench Chat panel, where `app.html` is the MCP Apps host. Credentials come from the app's service snapshot, never from the model. See [23-browsers.md](23-browsers.md).
 
+## 7c. Hosted mode (`hosted.go`, issue #311)
+
+With `TRUSTANT_HOSTED=1` the server is the pod of one user behind the public gateway, [311-trugw-gateway.md](311-trugw-gateway.md). It serves only `/mcp`, `/api/v1/init` and `/healthz`, and has no kubeconfig.
+
+| Variable | Meaning |
+|---|---|
+| `TRUSTANT_HOSTED_APP` | the one app, also the OpenServerless user; created from `trureact` by init |
+| `TRUSTANT_HOSTED_PASSWORD` | password of that user |
+| `TRUSTANT_HOSTED_TOKEN` | bearer token of `/mcp`, known to the gateway only |
+| `TRUSTANT_PUBLIC_URL` | address of the published app, used in every link shown |
+| `TRUSTANT_REMOVAL` | when the app is removed (RFC 3339), told to the agent |
+| `OPS_APIHOST` | the cluster |
+
+- The tools of §3a, §3b and the publish view (§7a) are not registered, and the instructions do not name them.
+- The workbench view (§6a) has no PUBLISH tab: the server lists it in `window.TRUSTANT_HIDDEN_TABS` of the shell page, and `view_page {id: "publish"}` is refused. The other tabs are unchanged, ENV included: a save redeploys the functions. `app_publish` deploys with the development values; the production ones are not used.
+- `app_publish` takes no arguments and opens no view: it runs `ops ide deploy` as the app's user and returns `{app, state, url}`. After 200 s it answers `state: "running"` and `publish_status` gives the result. A failed frontend build (`build process exited with code N`) is a failed publish.
+
 ## 8. Instructions and resources
 
 - **Instructions.** The `initialize` result carries short instructions:
   - there is one current app: `apps_list` when there is none or the user wants another;
-  - `app_publish` opens the publish view; never ask for a license, token or password in the conversation;
+  - `app_publish` opens the PUBLISH tab (hosted mode: publishes and returns the URL, §7c); never ask for a license, token or password in the conversation;
   - `packages/` holds the functions and `src/` the frontend;
   - writing a function deploys it, at its URL;
   - call `app_show` after frontend changes;
   - `app_fetch` is the browser path and `action_invoke` the test path;
-  - `db_postgres`, `db_redis`, `db_milvus`, `bucket_web`, `bucket_data` show the app's data to the user.
+  - `db_postgres`, `db_redis`, `db_milvus`, `bucket_web`, `bucket_data` show the app's data to the user;
+  - the walkthrough (both modes): when the user asks what Trustant can do (Claude proposes "I have the Trustant plugin. Please walk me through what it can do." once the connector is added), call `app_show` first so the live preview of the current app is on screen, explain the capabilities in a few lines, and end with "Describe the app you want, and I will build it here, step by step."
 - **Resources:**
   - `trustant://instructions/openserverless`;
   - `trustant://instructions/contract`;
