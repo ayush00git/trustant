@@ -38,7 +38,8 @@ var legacyNames = []string{"trumcp", "trustant-desktop"}
 
 // cloudNames is the cloud gateway of issue #311. It has the same tools as
 // this server, so registering removes it (issue #341): with both, an agent
-// cannot tell which Trustant to build on. Deregistering leaves it alone.
+// cannot tell which Trustant to build on. Deregistering removes it too, unless
+// --local is given (issue #371).
 var cloudNames = []string{"trustant-cloud"}
 
 const (
@@ -51,6 +52,7 @@ type options struct {
 	claude, desktop, code bool // -c -d -x: register (code: Codex)
 	unClaude, unDesktop   bool // -C -D: deregister
 	unCode                bool // -X
+	local                 bool // --local: deregistering keeps the cloud entries
 	list                  bool // -l: show the registrations
 	all, clean            bool // --all = -c -d -x; --clean = -C -D -X
 	up                    bool // --up: check, register, closing lines
@@ -62,18 +64,20 @@ func (o options) registering() bool {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintf(w, `Usage: trumcp [--port N] [-c] [-d] [-x] [-C] [-D] [-X] [-l] [--all] [--clean] [--up] [--proxy]
+	fmt.Fprintf(w, `Usage: trumcp [--port N] [-c] [-d] [-x] [-C] [-D] [-X] [--local] [-l] [--all] [--clean] [--up] [--proxy]
 
 Without flags it is the Trustant MCP server on stdin/stdout, launched by an
 agent. It registers as "trustant", replacing an entry of that name (also the
-cloud one), and removes any "trumcp", "trustant-desktop" or (when registering)
-"trustant-cloud" entry. Deregistering keeps a cloud "trustant".
+cloud one, with a warning; "Trustant" in any capitals), and removes any "trumcp",
+"trustant-desktop" or "trustant-cloud" entry. Deregistering removes the cloud
+ones too.
 Registering needs the agent's config file to exist already.
 
   -c, --claude-code     register in Claude Code (user scope, ~/.claude.json)
   -d, --claude-desktop  register in Claude Desktop (claude_desktop_config.json)
   -x, --codex           register in Codex (~/.codex/config.toml)
   -C, -D, -X            deregister from Claude Code, Claude Desktop, Codex
+      --local           with -C, -D, -X: keep the cloud version
   -l, --list            show where it is registered
       --all             register in all of them (-c -d -x)
       --clean           deregister from all of them (-C -D -X)
@@ -108,6 +112,7 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	}
 	fs.BoolVar(&o.all, "all", false, "")
 	fs.BoolVar(&o.clean, "clean", false, "")
+	fs.BoolVar(&o.local, "local", false, "")
 	fs.BoolVar(&o.up, "up", false, "")
 	fs.BoolVar(&o.proxy, "proxy", false, "")
 	fs.IntVar(&o.port, "port", defaultPort, "")
@@ -135,6 +140,8 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	switch {
 	case (o.claude && o.unClaude) || (o.desktop && o.unDesktop) || (o.code && o.unCode):
 		bad = "cannot register and deregister the same agent"
+	case o.local && !(o.unClaude || o.unDesktop || o.unCode):
+		bad = "--local only goes with -C, -D, -X or --clean"
 	case o.up && (o.unClaude || o.unDesktop || o.unCode || o.list):
 		bad = "--up only takes -c, -d, -x"
 	case o.proxy && (o.up || o.list || o.claude || o.desktop || o.code || o.unClaude || o.unDesktop || o.unCode):

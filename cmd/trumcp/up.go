@@ -23,6 +23,7 @@ import (
 	"io"
 	"net/http"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -68,8 +69,10 @@ func (o options) agents() []upAgent {
 	return a
 }
 
-func restartCommand() string {
-	if runtime.GOOS == "windows" {
+func restartCommand() string { return startCommand(runtime.GOOS) }
+
+func startCommand(goos string) string {
+	if goos == "windows" {
 		return `.\start.ps1`
 	}
 	return "./start.sh"
@@ -125,6 +128,9 @@ func up(ctx context.Context, o options, v *vm, out io.Writer, reg func(options) 
 			continue
 		}
 		names = append(names, a.name)
+	}
+	if slices.Contains(names, "Claude Code") || slices.Contains(names, "Claude Desktop") {
+		say("%s", accountNote)
 	}
 	urlLines(true)
 	if len(names) == 0 {

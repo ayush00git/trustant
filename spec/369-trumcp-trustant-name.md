@@ -1,5 +1,7 @@
 # trumcp: register as trustant, replacing any existing entry
 
+> **Changed by #371**: deregistering now removes the cloud version too; only `--local` (the Ctrl-C of a start) keeps it.
+
 ## Problem
 
 `trumcp` registers as `trustant-desktop`. The server must be named **`trustant`**, always. A cloud Trustant

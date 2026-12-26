@@ -1,5 +1,7 @@
 # trumcp: registering trustant-desktop removes trustant-cloud
 
+> **Changed by #371**: deregistering now removes the cloud version too; only `--local` (the Ctrl-C of a start) keeps it.
+
 ## Problem
 
 `trustant-desktop` (local, `trumcp`) and `trustant-cloud` (the #311 gateway) expose the same tools. With both

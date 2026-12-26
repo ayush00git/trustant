@@ -2041,7 +2041,7 @@ mcp_down() {
   MCP_UP_PID=""
   kill "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || rc=$?
-  "$MCP_BIN" "${MCP_UNFLAGS[@]}" >/dev/null 2>&1 || true
+  "$MCP_BIN" "${MCP_UNFLAGS[@]}" --local >/dev/null 2>&1 || true
   if [[ "$rc" == 0 ]]; then ok "MCP server removed from $MCP_NAMES"; fi
 }
 
