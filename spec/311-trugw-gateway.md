@@ -266,8 +266,8 @@ The token and the sender are saved in `/etc/trustant/gateway.env` (root, mode 06
 runs need only the domain; giving them again replaces them. When they are neither given nor
 saved, the script asks for them, without showing the token; without a terminal it stops.
 
-The cluster comes first, with `./start.sh -i`: it installs only the `truserverless` package,
-`jq` and `trumcp`, with the Go that builds it, waits for the cluster and ends (see [start.md](start.md)). The help of `setup-gateway.sh` recommends it, and
+The cluster comes first, with `./start.sh -i`: it installs the `truserverless` package,
+`trumcp` and the tools this script needs (jq, Go, Docker, Node), waits for the cluster and ends (see [start.md](start.md)). The help of `setup-gateway.sh` recommends it, and
 so do its errors when k3s or OpenServerless is missing.
 
 1. **Check**: k3s and OpenServerless are running; `/etc/letsencrypt/live/<domain>/` exists (otherwise it

@@ -238,8 +238,7 @@ func TestStartScriptWaitsForOpenServerlessPods(t *testing.T) {
 	}
 }
 
-// ./start.sh -i installs the cluster, jq and trumcp, waits for the cluster
-// and starts nothing (issue #311).
+// ./start.sh -i gets a server ready for setup-gateway.sh and starts nothing (issue #311).
 func TestStartScriptInstallOnly(t *testing.T) {
 	data, err := os.ReadFile("../start.sh")
 	if err != nil {
@@ -256,9 +255,13 @@ func TestStartScriptInstallOnly(t *testing.T) {
 			steps = append(steps, f[0])
 		}
 	}
-	want := "preflight_native check_truserverless_version install_truserverless_native wait_for_local_k3s ensure_jq wait_for_openwhisk ensure_go_native install_trumcp exit"
+	want := "preflight_native check_truserverless_version install_truserverless_native wait_for_local_k3s ensure_gateway_tools wait_for_openwhisk ensure_go_native install_trumcp [[ echo exit"
 	if got := strings.Join(steps, " "); got != want {
 		t.Errorf("-i runs %q, want %q", got, want)
+	}
+	_, install, _ := strings.Cut(string(data), "\ninstall_truserverless_native() {")
+	if nginx := strings.Index(install, "stop_nginx_native"); nginx < 0 || nginx > strings.Index(install, "install_package_native") {
+		t.Error("nginx must be stopped before the package is installed")
 	}
 	if !strings.Contains(rest, "\nensure_env_file\n") {
 		t.Error("-i must stop before the .env seeding")

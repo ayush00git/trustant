@@ -52,10 +52,10 @@
 #              registers the MCP server in the agents found (kept until -c).
 #   ./start.sh -m
 #
-# Serverless:  installs only the truserverless package, jq and trumcp (with the
-#              Go that builds it, not registered) on this host, waits for the
-#              cluster and ends without starting Trustant.
-#              For the gateway server (util/setup-gateway.sh). Linux only.
+# Serverless:  gets a server ready for util/setup-gateway.sh: installs the
+#              truserverless package, trumcp (not registered) and the tools the
+#              gateway needs (jq, Go, Docker, Node...), waits for the cluster and
+#              ends without starting Trustant. Linux only.
 #   ./start.sh -i
 #
 # Stop:        stops the VM without deleting it, so a later ./start.sh restarts
@@ -124,9 +124,10 @@ Usage: ./start.sh [-h | -i | -m | -M | -v | -s | -k | -c<mem>[:<cpu>]]
   -v      provision and open VS Code on the VM over Remote-SSH instead of
           ./run.sh, without registering the MCP server (macOS; on Linux it only
           provisions)
-  -i      install only the Trustant Serverless package, jq and
-          ~/.local/bin/trumcp (and Go, to build it) on this host, wait for the cluster and end
-          without starting Trustant; trumcp is not registered (Linux only; use it before ./util/setup-gateway.sh)
+  -i      get this server ready for ./util/setup-gateway.sh: install the
+          Trustant Serverless package, trumcp (not registered) and the missing
+          tools (jq, Go, Docker, Node...), wait for the cluster and end without
+          starting Trustant (Linux only)
   -s      stop the VM, keeping it; ./start.sh restarts it (macOS only)
   -k      stop and DELETE the VM (macOS only)
   -c<mem>[:<cpu>]
@@ -1277,10 +1278,52 @@ finish_native() {
   fi
 }
 
+# nginx holds port 80, which the cluster needs: the package refuses to install,
+# and after a reboot nginx could take the port first. Its files are left alone.
+stop_nginx_native() {
+  systemctl is-active --quiet nginx 2>/dev/null || return 0
+  warn "nginx is running and holds the ports Trustant Serverless needs: stopping and disabling it"
+  sudo -n systemctl disable --now nginx || fail "nginx could not be stopped: sudo systemctl disable --now nginx"
+  ok "nginx stopped and disabled (to undo: sudo systemctl enable --now nginx)"
+}
+
+# What util/setup-gateway.sh needs on this server: its own tools, plus Docker (or
+# nerdctl) and Node to build the images. Sets DOCKER_RELOGIN=1 when this shell
+# cannot use Docker yet. Go comes from ensure_go_native.
+DOCKER_RELOGIN=0
+ensure_gateway_tools() {
+  echo "--- Ensuring what util/setup-gateway.sh needs ---"
+  run_privileged <<'GUEST'
+export DEBIAN_FRONTEND=noninteractive
+want=()
+for p in git:git curl:curl jq:jq openssl:openssl iptables:iptables crontab:cron; do
+  command -v "${p%%:*}" >/dev/null 2>&1 || want+=("${p##*:}")
+done
+if ! command -v docker >/dev/null 2>&1 && ! command -v nerdctl >/dev/null 2>&1; then
+  want+=(docker.io docker-buildx)
+fi
+if [ ${#want[@]} -gt 0 ]; then
+  apt-get update -qq
+  apt-get install -y -qq "${want[@]}"
+fi
+if ! command -v npm >/dev/null 2>&1; then
+  curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
+  apt-get install -y -qq nodejs
+fi
+GUEST
+  if command -v docker >/dev/null 2>&1 && ! docker info >/dev/null 2>&1; then
+    sudo -n systemctl enable --now docker || fail "Docker does not start"
+    sudo -n usermod -aG docker "$(id -un)" || fail "could not add $(id -un) to the docker group"
+    docker info >/dev/null 2>&1 || DOCKER_RELOGIN=1
+  fi
+  ok "the tools of util/setup-gateway.sh are installed"
+}
+
 # Install the cluster package only when it is absent.
 # A mismatched version was already purged by check_truserverless_version.
 install_truserverless_native() {
   local installed
+  stop_nginx_native
   installed="$(installed_truserverless_version)"
   if [[ -n "$installed" ]]; then
     ok "Trustant Serverless package $installed already installed"
@@ -2110,17 +2153,19 @@ fi
 # privileged runs inside the VM).
 if $NATIVE_LINUX; then require_sudo; fi
 
-# --- only truserverless, jq and trumcp: ./start.sh -i (native Linux) --------------
+# --- ready for setup-gateway.sh: ./start.sh -i (native Linux) --------------
 if [[ "${1:-}" == "-i" ]]; then
   preflight_native
   check_truserverless_version
   install_truserverless_native
   wait_for_local_k3s
-  ensure_jq   # for wait_for_openwhisk and util/setup-gateway.sh
+  ensure_gateway_tools   # jq included, which wait_for_openwhisk uses
   wait_for_openwhisk
   ensure_go_native
   install_trumcp || fail "Trustant Serverless is ready, but trumcp could not be built or installed"
   ok "Trustant Serverless is ready and trumcp is installed; Trustant was not started"
+  [[ "$DOCKER_RELOGIN" == 0 ]] || warn "log out and in again before building: $(id -un) was just added to the docker group"
+  echo "  next, for the public gateway: ./util/setup-ssl.sh, then ./util/setup-gateway.sh"
   exit 0
 fi
 

@@ -104,7 +104,8 @@ cd trustant
 There is no VM: `./start.sh` prepares this host, runs `./setup.sh` to install the toolchain, registers the MCP server (see [MCP server](#mcp-server)) and starts the dev loop with `./run.sh`, which prints the URL to open. Press **^C** to stop it.
 
 - `./start.sh -m` prepares the host and registers the MCP server (until `-M`) without starting the dev loop
-- `./start.sh -i` installs only the Trustant Serverless package, `jq` and `trumcp` (not registered in any agent), waits for the cluster and ends without starting Trustant (first step on a gateway server, before `util/setup-gateway.sh`)
+- `./start.sh -i` gets a server ready for `util/setup-gateway.sh`: installs the Trustant Serverless package, `trumcp` (not registered) and the missing tools (jq, Go, Docker, Node), waits for the cluster and ends without starting Trustant
+- a running nginx is stopped and disabled, because it holds port 80
 - `./start.sh -M` removes the MCP server from Claude Code and Claude Desktop
 - `./start.sh -h` lists all the options
 - `./run.sh` restarts just the dev loop
