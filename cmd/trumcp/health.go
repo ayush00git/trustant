@@ -87,9 +87,21 @@ func (v *vm) browserURL() string {
 type unavailable struct {
 	msg     string
 	reached bool
+	action  string // how to start the VM, when that is what is missing
 }
 
-func (e *unavailable) Error() string { return e.msg }
+func (e *unavailable) Error() string {
+	if e.action != "" {
+		return e.msg + ". " + e.action
+	}
+	return e.msg
+}
+
+// startVM is the advice for a VM that is not active (issue #371).
+func (v *vm) startVM() string {
+	return "Tell the user that the Trustant VM is not active and recommend to start it: run " +
+		startCommand(v.goos) + " in the Trustant folder, then try again (no need to restart this agent)"
+}
 
 func (v *vm) ip() (string, error) {
 	path := filepath.Join(v.dir, "current.ip")
@@ -102,14 +114,14 @@ func (v *vm) ip() (string, error) {
 			// tries both ::1 and 127.0.0.1 for "localhost" (also mirrored networking).
 			return "localhost", nil
 		}
-		return "", &unavailable{msg: fmt.Sprintf("Trustant is not installed or its VM was never started (%s is missing): start Trustant first", path)}
+		return "", &unavailable{msg: fmt.Sprintf("Trustant is not installed or its VM was never started (%s is missing)", path), action: v.startVM()}
 	}
 	if err != nil {
 		return "", &unavailable{msg: fmt.Sprintf("cannot read %s: %v", path, err)}
 	}
 	ip := strings.TrimSpace(string(data))
 	if net.ParseIP(ip) == nil {
-		return "", &unavailable{msg: fmt.Sprintf("%s does not hold an IP address (%q): restart Trustant", path, ip)}
+		return "", &unavailable{msg: fmt.Sprintf("%s does not hold an IP address (%q)", path, ip), action: v.startVM()}
 	}
 	return ip, nil
 }
@@ -129,9 +141,9 @@ func (v *vm) dial(ctx context.Context, network, _ string) (net.Conn, error) {
 		if v.port != 80 {
 			other = "no --port (production, 80)"
 		}
-		return nil, &unavailable{msg: fmt.Sprintf("the VM at %s is up but nothing listens on port %d: Trustant is not running there, or trumcp needs %s", ip, v.port, other)}
+		return nil, &unavailable{msg: fmt.Sprintf("the VM at %s is up but nothing listens on port %d: Trustant is not running there, or trumcp needs %s", ip, v.port, other), action: v.startVM()}
 	}
-	return nil, &unavailable{msg: fmt.Sprintf("the Trustant VM at %s:%d is not reachable (%v): start the VM", ip, v.port, err)}
+	return nil, &unavailable{msg: fmt.Sprintf("the Trustant VM at %s:%d is not reachable (%v)", ip, v.port, err), action: v.startVM()}
 }
 
 func isRefused(err error) bool {

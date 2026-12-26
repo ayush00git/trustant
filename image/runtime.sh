@@ -97,3 +97,13 @@ detect_runtime() {
     echo "No container runtime found: install docker or nerdctl." >&2
     exit 1
 }
+
+# load_k3s <image>: put an image just built in the local k3s and pin it. It is in
+# no registry, so the kubelet must not remove it to free disk space.
+load_k3s() {
+    if [ "$RUNTIME_LOADS_K3S" != "1" ]; then
+        echo "Importing $1 into local k3s"
+        "${RUNTIME_CMD[@]}" save "$1" | sudo -n k3s ctr images import - || return 1
+    fi
+    sudo -n k3s ctr images label "$1" io.cri-containerd.pinned=pinned >/dev/null
+}

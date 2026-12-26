@@ -104,6 +104,8 @@ cd trustant
 There is no VM: `./start.sh` prepares this host, runs `./setup.sh` to install the toolchain, registers the MCP server (see [MCP server](#mcp-server)) and starts the dev loop with `./run.sh`, which prints the URL to open. Press **^C** to stop it.
 
 - `./start.sh -m` prepares the host and registers the MCP server (until `-M`) without starting the dev loop
+- `./start.sh -i` gets a server ready for `util/setup-gateway.sh`: installs the Trustant Serverless package, `trumcp` (not registered) and the missing tools (jq, Go, Docker, Node), waits for the cluster and ends without starting Trustant
+- a running nginx is stopped and disabled, because it holds port 80
 - `./start.sh -M` removes the MCP server from Claude Code and Claude Desktop
 - `./start.sh -h` lists all the options
 - `./run.sh` restarts just the dev loop
@@ -114,7 +116,7 @@ There is no VM: `./start.sh` prepares this host, runs `./setup.sh` to install th
 
 Every start builds the `trumcp` MCP server for Claude Code, Claude Desktop and Codex, if they are installed. Once the dev server is up, start checks that the MCP server works on a ready app (the last one used, or `mcpapp`), registers it in those agents, and removes it again when you stop with **^C**. With `-m` it is registered at once and kept; with `-v` it is not registered. `trumcp` is compiled inside the VM (WSL on Windows), so your machine does not need Go. It is installed as `~/.local/bin/trumcp` (`%USERPROFILE%\.local\bin\trumcp.exe` on Windows) and talks to the dev server on port 8910.
 
-Start prints which agents got it: **restart them** to see the `trustant-desktop` MCP server (your local Trustant; the cloud one is `trustant-cloud`), then ask to `list trustant apps`. `./start.sh -M` (`.\start.ps1 -c`) removes it from all of them and deletes `trumcp`; `-m` registers it again until then, a plain start only while it runs.
+Start prints which agents got it: **restart them** to see the `trustant` MCP server (your local Trustant; it replaces a cloud Trustant found in the same config files, with a warning; one added in your claude.ai account you must remove there), then ask to `list trustant apps`. `./start.sh -M` (`.\start.ps1 -c`) removes it from all of them, a cloud Trustant in those files included, and deletes `trumcp`; `-m` registers it again until then, a plain start only while it runs.
 
 ## Update sources
 

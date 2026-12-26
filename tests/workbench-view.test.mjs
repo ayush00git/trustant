@@ -58,7 +58,7 @@ class El {
   get clientHeight() { return 600; }
 }
 
-async function load({ toolInfo, theme = 'dark', nested = true } = {}) {
+async function load({ toolInfo, theme = 'dark', nested = true, hidden } = {}) {
   const ids = {};
   const byId = (id) => (ids[id] ||= new El(id));
   const created = [];
@@ -74,6 +74,7 @@ async function load({ toolInfo, theme = 'dark', nested = true } = {}) {
   };
   const winListeners = {};
   const window = { addEventListener: (n, f) => ((winListeners[n] ||= []).push(f)) };
+  if (hidden) window.TRUSTANT_HIDDEN_TABS = hidden;
   let attached = 0;
   const listeners = {}; const calls = []; const rpcs = [];
   let rpcAnswer = async () => ({ ok: true });
@@ -224,6 +225,20 @@ test('a host without nested iframes gets the flat mode: one tab written over the
   await v.settle();
   assert.deepEqual(plain(v.calls.at(-1)), ['view_page', { id: 'code', offset: 0 }]);
   assert.equal(v.written.at(-1), '<p>code</p>');
+});
+
+test('a hidden tab (PUBLISH in hosted mode) is in neither the strip nor the flat bar', async () => {
+  const v = await load({ toolInfo: { tool: { name: 'app_show' } }, hidden: ['publish'] });
+  assert.equal(v.button('publish'), undefined);
+  assert.ok(v.button('code'));
+  assert.equal(v.ids.strip.children.at(-1).className, 'reload');
+
+  const f = await load({ toolInfo: { tool: { name: 'app_show' } }, hidden: ['publish'], nested: false });
+  f.timers[0]();
+  await f.settle();
+  const bar = f.document.body.children[0];
+  assert.equal(bar.children.length, 10, 'nine tabs and Reload');
+  assert.ok(!bar.children.some((b) => b.dataset.tab === 'publish'));
 });
 
 test('a late probe answer changes nothing once the view went flat', async () => {

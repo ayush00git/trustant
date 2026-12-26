@@ -18,13 +18,22 @@ accident:
 | *(no args)* | help, plus the current tag and a `git push --tags` hint | same, keyed on the `-<n>` tag shape |
 | `--build [--no-deploy]` | full image, ship, `ops truinst trustant redeploy` | thin layer, ship, StatefulSet patch + rollout |
 | `--buildx` | both arches, multiarch build, push to the registry (CI) | same, thin layer |
+| `--k3s` | host arch, loaded and pinned in the local k3s for the [gateway](311-trugw-gateway.md); no tag, commit, `opsroot.json` or deploy | — |
 | `--tag` | tag + `opsroot.json` + commit; builds nothing | tag only; builds nothing |
 
 `--no-deploy` is an optional **second** argument to `--build`: build the image
 and stop, shipping nothing and deploying nothing. It is rejected with a usage
-error on `--tag` (which builds nothing) and `--buildx` (which never deploys)
+error on `--tag` (which builds nothing), `--buildx` and `--k3s` (which never deploy)
 rather than silently ignored. `TRUSTANT_BUILD_SKIP_DEPLOY=1` remains honoured
 for compatibility but is no longer the documented form.
+
+`build.sh --k3s` runs on the k3s server only. It tags the image
+`k3s_<version>_<time>`, builds it for the host architecture, imports it
+(`load_k3s` in `image/runtime.sh`) and labels it
+`io.cri-containerd.pinned=pinned`: it is in no registry, so the kubelet must not
+remove it to free disk space. The image name goes in `dist/k3s-trustant.txt`,
+which `util/setup-gateway.sh` reads; that script also removes older `k3s_` images
+no deployment uses.
 
 `build.sh --build`, on every host:
 

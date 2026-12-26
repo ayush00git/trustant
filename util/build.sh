@@ -114,6 +114,18 @@ write_build_txt() {
         "$VERSION" "$tag" "$branch" "$stream" >main/_build.txt
 }
 
+# The binary for $TAG and the files image/Dockerfile copies. Host arch only: a
+# single-arch local image never uses the other binary.
+build_host_binary() {
+    local arch
+    arch="$(host_arch)"
+    write_build_txt "$TAG"
+    mkdir -p image/bin
+    (cd main && env GOOS=linux GOARCH="$arch" go build -o "../image/bin/trustant-$arch")
+    cp -v main/trustant.json image/trustant.json
+    cp -v LICENSE NOTICE main/DEPS image/
+}
+
 usage() {
     local tag
     tag="$(git tag -l | head -1)"
@@ -129,6 +141,10 @@ existing image in a minute or two.
                           --no-deploy stops after the image is built.
   --buildx                build both arches from the current tag and push the
                           multiarch manifest to the registry (used by CI).
+  --k3s                   build the host arch and load it, pinned, into the local
+                          k3s for util/setup-gateway.sh. No deploy, git tag,
+                          commit or opsroot.json; the image goes in
+                          dist/k3s-trustant.txt.
   --tag                   generate the tag and update opsroot.json only;
                           build nothing.
 USAGE
@@ -157,8 +173,8 @@ if [ "${TRUSTANT_BUILD_SKIP_DEPLOY:-}" = "1" ]; then
 fi
 
 case "$MODE" in
---tag | --buildx)
-    # --tag builds nothing and --buildx never deploys, so --no-deploy is
+--tag | --buildx | --k3s)
+    # --tag builds nothing, --buildx and --k3s never deploy, so --no-deploy is
     # meaningless there. Reject it rather than ignoring it silently.
     if [ "$SECOND" = "--no-deploy" ]; then
         echo "--no-deploy is only valid with --build" >&2
@@ -202,6 +218,25 @@ case "$MODE" in
     exit 0
     ;;
 
+--k3s)
+    sudo -n k3s kubectl get nodes >/dev/null || {
+        echo "--k3s must run on the k3s server, with passwordless sudo" >&2
+        exit 1
+    }
+    # shellcheck source=image/runtime.sh
+    . ./image/runtime.sh
+    detect_runtime
+    TAG="k3s_${VERSION}_$(date +%y.%j.%H%M%S)"
+    echo "Building $IMAGE:$TAG with $RUNTIME"
+    build_host_binary
+    image/image.sh "$TAG"
+    load_k3s "$IMAGE:$TAG"
+    mkdir -p dist
+    echo "$IMAGE:$TAG" >dist/k3s-trustant.txt
+    echo "Loaded $IMAGE:$TAG"
+    exit 0
+    ;;
+
 --build) ;;
 
 *)
@@ -221,12 +256,7 @@ echo "Using container runtime: $RUNTIME"
 
 make_tag
 
-ARCH="$(host_arch)"
-mkdir -p image/bin
-# Host arch only: a single-arch local image never uses the other binary.
-(cd main && env GOOS=linux GOARCH="$ARCH" go build -o "../image/bin/trustant-$ARCH")
-cp -v main/trustant.json image/trustant.json
-cp -v LICENSE NOTICE main/DEPS image/
+build_host_binary
 
 image/image.sh "$TAG"
 

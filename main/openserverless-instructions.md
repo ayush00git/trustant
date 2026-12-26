@@ -103,6 +103,18 @@ dependency state.
 
 ## Non-Negotiable Rules
 
+- An app that keeps data must have a backend: never build it as a frontend
+  alone. Create its API functions first (public `v1` actions), then the
+  frontend that calls them with `fetch("/api/my/v1/<name>")`.
+- Use PostgreSQL, never the browser's internal database (IndexedDB, WebSQL),
+  for everything the user creates or edits. Create the tables in a `setup`
+  action.
+- Use Redis through an action, never `localStorage` or `sessionStorage`, for
+  preferences, drafts, cached values and sessions. The browser keeps only the
+  opaque login token (and, with a login, a display copy of the user).
+- Data that belongs to one user needs a login: without it all visitors share
+  the same rows and keys.
+- Skip the backend only when the user explicitly asks for an app without one.
 - Never create a backend server. Create public or private actions instead.
 - Never create or edit generated `__main__.py` files.
 - Do not edit `packages/**/__main__.py`, `packages/**/*.zip`, or use raw shell
@@ -305,8 +317,10 @@ Choose the backend shape this way:
 ## OpenServerless Action Tools
 
 Use the Trustant/OpenServerless MCP action tools instead of manually creating
-platform scaffolding. Tool names may appear with hyphens or underscores,
-depending on the client. Use the matching exposed tool:
+platform scaffolding. Tool names may appear with hyphens or underscores, and
+with the prefix `openserverless__` (`openserverless__action_new`,
+`openserverless__action_add_postgresql`), depending on the client. Use the
+matching exposed tool:
 
 - `action-new` / `action_new`: create public or private actions and generated
   wrappers. Repeated creation of a compatible existing action is a successful

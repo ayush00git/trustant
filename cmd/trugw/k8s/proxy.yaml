@@ -1,0 +1,161 @@
+# Copyright 2025-2026 Nuvolaris Inc
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+# Publishes the cluster as <domain>, modelled on trulicense-proxy
+# (sciabarracom/easylife, trulicense/proxy.go). TLS ends at Traefik:
+#   <domain>                          -> the gateway
+#   s3.<domain>                       -> SeaweedFS, Host unchanged (S3 signs it)
+#   trustant. truacp. vite. <domain>  -> 404, never forwarded
+#   <user>.<domain>                   -> Traefik, as <user>.miniops.me
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trugw-proxy
+  namespace: trustant-gateway
+data:
+  # Included where Host is set: a location with its own proxy_set_header
+  # inherits none.
+  headers.inc: |
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  default.conf: |
+    server_names_hash_bucket_size 128;
+    client_max_body_size 1g;
+    server_tokens off;
+
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ''      close;
+    }
+
+    proxy_http_version 1.1;
+    proxy_request_buffering off;
+    proxy_buffering off;
+    proxy_read_timeout 600s;
+    proxy_send_timeout 600s;
+
+    server {
+        listen 80 default_server;
+        return 404;
+    }
+
+    server {
+        listen 80;
+        server_name __DOMAIN__;
+        location / {
+            proxy_pass http://trugw.trustant-gateway.svc.cluster.local:8080;
+            include /etc/nginx/conf.d/headers.inc;
+            proxy_set_header Host $host;
+        }
+    }
+
+    server {
+        listen 80;
+        server_name s3.__DOMAIN__;
+        location / {
+            proxy_pass http://seaweedfs.openserverless.svc.cluster.local:9000;
+            include /etc/nginx/conf.d/headers.inc;
+            proxy_set_header Host $host;
+        }
+    }
+
+    # An exact name wins over the pattern below.
+    server {
+        listen 80;
+        server_name trustant.__DOMAIN__ truacp.__DOMAIN__ vite.__DOMAIN__;
+        return 404;
+    }
+
+    server {
+        listen 80;
+        server_name "~^(?<app>[a-z0-9-]+)\.__DOMAIN_RE__$";
+        location / {
+            proxy_pass http://traefik.kube-system.svc.cluster.local:80;
+            include /etc/nginx/conf.d/headers.inc;
+            proxy_set_header Host $app.miniops.me;
+        }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trugw-proxy
+  namespace: trustant-gateway
+spec:
+  selector: {app: trugw-proxy}
+  ports: [{port: 80}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: trugw-proxy
+  namespace: trustant-gateway
+spec:
+  podSelector: {matchLabels: {app: trugw-proxy}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+      ports: [{port: 80}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trugw-proxy
+  namespace: trustant-gateway
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector: {matchLabels: {app: trugw-proxy}}
+  template:
+    metadata:
+      labels: {app: trugw-proxy}
+      annotations: {trustant.ai/settings: "__PROXY_SUM__"}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: nginx
+          image: docker.io/library/nginx:stable-alpine
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 80}]
+          readinessProbe: {tcpSocket: {port: 80}, periodSeconds: 2}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 128Mi}
+          volumeMounts: [{name: conf, mountPath: /etc/nginx/conf.d}]
+      volumes: [{name: conf, configMap: {name: trugw-proxy}}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: trugw-proxy
+  namespace: trustant-gateway
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: ["__DOMAIN__", "*.__DOMAIN__"]
+      secretName: trugw-tls
+  rules:
+    - host: "__DOMAIN__"
+      http: &proxy
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: trugw-proxy, port: {number: 80}}}
+    - host: "*.__DOMAIN__"
+      http: *proxy

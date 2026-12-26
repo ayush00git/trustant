@@ -454,3 +454,19 @@ func TestProxyToolName(t *testing.T) {
 		t.Fatalf("name too long: %d", len(got))
 	}
 }
+
+// The walkthrough Claude proposes once the connector is added shows the app
+// preview first and ends by inviting the user to build theirs (spec/22 §8).
+func TestMCPInstructionsWalkthrough(t *testing.T) {
+	for _, h := range []bool{false, true} {
+		old := hosted.Enabled
+		hosted.Enabled = h
+		text := mcpInstructions()
+		hosted.Enabled = old
+		for _, want := range []string{"walked through it: first call app_show", "Describe the app you want, and I will build it"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("hosted=%v: instructions lack %q", h, want)
+			}
+		}
+	}
+}

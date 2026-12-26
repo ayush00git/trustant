@@ -27,7 +27,7 @@ func TestStartScriptsOwnMCPRegistrationLifetime(t *testing.T) {
 	for file, wants := range map[string][]string{
 		"../start.sh": {
 			`"$MCP_BIN" --up "${MCP_FLAGS[@]}" --port 8910 &`,
-			`"$MCP_BIN" "${MCP_UNFLAGS[@]}"`,
+			`"$MCP_BIN" "${MCP_UNFLAGS[@]}" --local >`, // ^C keeps a cloud Trustant (#371)
 			`"$TRUMCP" -C -D ||`,
 			`trap 'restore_tty; mcp_down; proxy_down; stop_vm_end; exit 130' INT TERM`,
 			`env TRUSTANT_FROM_START="$MCP_FROM_START" bash ./run.sh`,
@@ -40,6 +40,7 @@ func TestStartScriptsOwnMCPRegistrationLifetime(t *testing.T) {
 			`@('--up') + $script:McpFlags + @('--port', '8910')`,
 			`} finally {`,
 			`& $script:McpBin @cleanFlags`,
+			`$_.ToUpper() }) + '--local'`,
 			`& $bin --clean`,
 			`env "TRUSTANT_FROM_START=$fromStart" bash ./run.sh`,
 			`TRUSTANT_SKIP_MCP=1 bash ./start.sh -m`,
@@ -202,9 +203,14 @@ func TestStartScriptAlwaysBuildsTrumcp(t *testing.T) {
 	}
 	s := string(data)
 	body := s[strings.Index(s, "ensure_mcp() {"):]
-	build, skip, none := strings.Index(body, "trumcp-build.sh"), strings.Index(body, `"$SKIP_MCP" == 1`), strings.Index(body, "no agent config found")
+	build, skip, none := strings.Index(body, "if ! install_trumcp;"), strings.Index(body, `"$SKIP_MCP" == 1`), strings.Index(body, "no agent config found")
 	if build < 0 || skip < build || none < build {
 		t.Errorf("ensure_mcp must build trumcp before the -v and no-agent returns (build=%d skip=%d none=%d)", build, skip, none)
+	}
+	_, install, _ := strings.Cut(s, "\ninstall_trumcp() {")
+	install, _, _ = strings.Cut(install, "\n}\n")
+	if !strings.Contains(install, "trumcp-build.sh") || !strings.Contains(install, `mv -f "$bin.tmp" "$bin"`) {
+		t.Error("install_trumcp must build trumcp and install it")
 	}
 }
 
@@ -230,5 +236,35 @@ func TestStartScriptWaitsForOpenServerlessPods(t *testing.T) {
 		if !strings.Contains(script, want) {
 			t.Errorf("start.sh lost %q", want)
 		}
+	}
+}
+
+// ./start.sh -i gets a server ready for setup-gateway.sh and starts nothing (issue #311).
+func TestStartScriptInstallOnly(t *testing.T) {
+	data, err := os.ReadFile("../start.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, block, ok := strings.Cut(string(data), "\nif [[ \"${1:-}\" == \"-i\" ]]; then\n")
+	if !ok {
+		t.Fatal("start.sh has no -i block")
+	}
+	block, rest, _ := strings.Cut(block, "\nfi\n")
+	var steps []string
+	for _, line := range strings.Split(block, "\n") {
+		if f := strings.Fields(line); len(f) > 0 && f[0] != "ok" {
+			steps = append(steps, f[0])
+		}
+	}
+	want := "preflight_native check_truserverless_version install_truserverless_native wait_for_local_k3s ensure_gateway_tools wait_for_openwhisk ensure_go_native install_trumcp [[ echo exit"
+	if got := strings.Join(steps, " "); got != want {
+		t.Errorf("-i runs %q, want %q", got, want)
+	}
+	_, install, _ := strings.Cut(string(data), "\ninstall_truserverless_native() {")
+	if nginx := strings.Index(install, "stop_nginx_native"); nginx < 0 || nginx > strings.Index(install, "install_package_native") {
+		t.Error("nginx must be stopped before the package is installed")
+	}
+	if !strings.Contains(rest, "\nensure_env_file\n") {
+		t.Error("-i must stop before the .env seeding")
 	}
 }

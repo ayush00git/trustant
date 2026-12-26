@@ -1,0 +1,2655 @@
+{
+  "milvus": [
+    {
+      "name": "milvus_text_search",
+      "description": "\n    Search for documents using full text search in a Milvus collection.\n\n    Args:\n        collection_name: Name of the collection to search\n        query_text: Text to search for\n        limit: Maximum number of results to return\n        output_fields: Fields to include in results\n        drop_ratio: Proportion of low-frequency terms to ignore (0.0-1.0)\n    ",
+      "inputSchema": {
+        "properties": {
+          "collection_name": {
+            "title": "Collection Name",
+            "type": "string"
+          },
+          "drop_ratio": {
+            "default": 0.2,
+            "title": "Drop Ratio",
+            "type": "number"
+          },
+          "limit": {
+            "default": 5,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "output_fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Fields"
+          },
+          "query_text": {
+            "title": "Query Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "collection_name",
+          "query_text"
+        ],
+        "title": "milvus_text_searchArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "milvus_list_collections",
+      "description": "List all collections in the database.",
+      "inputSchema": {
+        "properties": {},
+        "title": "milvus_list_collectionsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "milvus_query",
+      "description": "\n    Query collection using filter expressions.\n\n    Args:\n        collection_name: Name of the collection to query\n        filter_expr: Filter expression (e.g. 'age > 20')\n        output_fields: Fields to include in results\n        limit: Maximum number of results\n    ",
+      "inputSchema": {
+        "properties": {
+          "collection_name": {
+            "title": "Collection Name",
+            "type": "string"
+          },
+          "filter_expr": {
+            "title": "Filter Expr",
+            "type": "string"
+          },
+          "limit": {
+            "default": 10,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "output_fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Fields"
+          }
+        },
+        "required": [
+          "collection_name",
+          "filter_expr"
+        ],
+        "title": "milvus_queryArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "milvus_vector_search",
+      "description": "\n    Perform vector similarity search on a collection.\n\n    Args:\n        collection_name: Name of the collection to search\n        vector: Query vector\n        vector_field: Field containing vectors to search\n        limit: Maximum number of results\n        output_fields: Fields to include in results\n        metric_type: Distance metric (COSINE, L2, IP)\n        filter_expr: Optional filter expression\n        radius: Optional lower bound for range search\n        range_filter: Optional upper bound for range search\n    ",
+      "inputSchema": {
+        "properties": {
+          "collection_name": {
+            "title": "Collection Name",
+            "type": "string"
+          },
+          "filter_expr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Filter Expr"
+          },
+          "limit": {
+            "default": 5,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "metric_type": {
+            "default": "COSINE",
+            "title": "Metric Type",
+            "type": "string"
+          },
+          "output_fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Fields"
+          },
+          "radius": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Radius"
+          },
+          "range_filter": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Range Filter"
+          },
+          "vector": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Vector",
+            "type": "array"
+          },
+          "vector_field": {
+            "default": "vector",
+            "title": "Vector Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "collection_name",
+          "vector"
+        ],
+        "title": "milvus_vector_searchArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "milvus_hybrid_search",
+      "description": "\n    Perform hybrid search combining text and vector search.\n\n    Args:\n        collection_name: Name of collection to search\n        query_text: Text query for BM25 search\n        text_field: Field name for text search\n        vector: Query vector for dense vector search\n        vector_field: Field name for vector search\n        limit: Maximum number of results\n        output_fields: Fields to return in results\n        filter_expr: Optional filter expression\n        sparse_radius: Optional lower bound for sparse range search\n        sparse_range_filter: Optional upper bound for sparse range search\n        dense_radius: Optional lower bound for dense range search\n        dense_range_filter: Optional upper bound for dense range search\n    ",
+      "inputSchema": {
+        "properties": {
+          "collection_name": {
+            "title": "Collection Name",
+            "type": "string"
+          },
+          "dense_radius": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dense Radius"
+          },
+          "dense_range_filter": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dense Range Filter"
+          },
+          "filter_expr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Filter Expr"
+          },
+          "limit": {
+            "default": 5,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "output_fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Fields"
+          },
+          "query_text": {
+            "title": "Query Text",
+            "type": "string"
+          },
+          "sparse_radius": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Sparse Radius"
+          },
+          "sparse_range_filter": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Sparse Range Filter"
+          },
+          "text_field": {
+            "title": "Text Field",
+            "type": "string"
+          },
+          "vector": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Vector",
+            "type": "array"
+          },
+          "vector_field": {
+            "title": "Vector Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "collection_name",
+          "query_text",
+          "text_field",
+          "vector",
+          "vector_field"
+        ],
+        "title": "milvus_hybrid_searchArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "milvus_text_similarity_search",
+      "description": "\n    Perform text similarity search on a collection.\n\n    Args:\n        collection_name: Name of collection to search\n        query_text: Text query for similarity search\n        anns_field: Field name for text search\n        limit: Maximum number of results\n        output_fields: Fields to include in results\n        metric_type: Distance metric (COSINE, L2, IP)\n        filter_expr: Optional filter expression\n        radius: Optional lower bound for range search\n        range_filter: Optional upper bound for range search\n    ",
+      "inputSchema": {
+        "properties": {
+          "anns_field": {
+            "title": "Anns Field",
+            "type": "string"
+          },
+          "collection_name": {
+            "title": "Collection Name",
+            "type": "string"
+          },
+          "filter_expr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Filter Expr"
+          },
+          "limit": {
+            "default": 5,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "metric_type": {
+            "default": "COSINE",
+            "title": "Metric Type",
+            "type": "string"
+          },
+          "output_fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Fields"
+          },
+          "query_text": {
+            "title": "Query Text",
+            "type": "string"
+          },
+          "radius": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Radius"
+          },
+          "range_filter": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Range Filter"
+          }
+        },
+        "required": [
+          "collection_name",
+          "query_text",
+          "anns_field"
+        ],
+        "title": "milvus_text_similarity_searchArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "milvus_create_collection",
+      "description": "\n    Create a new collection with specified schema.\n\n    Args:\n        collection_name: Name for the new collection\n        auto_id: whether to auto generate id, default to True\n        dimension: vector dimension, default to 768; for quick setup and will be ignored if field_schema is provided\n        primary_field_name: name of the primary field, default to \"id\"; for quick setup and will be ignored if field_schema is provided\n        vector_field_name: name of the vector field, default to \"vector\"; for quick setup and will be ignored if field_schema is provided\n        metric_type: metric type, default to \"COSINE\"; for quick setup and will be ignored if field_schema is provided\n        field_schema: List of field schema, each element is a dictionary with the following keys:\n            - name: name of the field\n            - type: type of the field\n        index_params: Optional list of index parameters, each element is a dictionary with the following keys:\n            - field_name: name of the field to index\n            - index_type: index type\n            - **kwargs: other optional index parameters\n        other_kwargs: Additional keyword arguments for the collection creation\n    ",
+      "inputSchema": {
+        "properties": {
+          "auto_id": {
+            "default": true,
+            "title": "Auto Id",
+            "type": "boolean"
+          },
+          "collection_name": {
+            "title": "Collection Name",
+            "type": "string"
+          },
+          "dimension": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 768,
+            "title": "Dimension"
+          },
+          "field_schema": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Field Schema"
+          },
+          "index_params": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Index Params"
+          },
+          "metric_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "COSINE",
+            "title": "Metric Type"
+          },
+          "other_kwargs": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Other Kwargs"
+          },
+          "primary_field_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "id",
+            "title": "Primary Field Name"
+          },
+          "vector_field_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "vector",
+            "title": "Vector Field Name"
+          }
+        },
+        "required": [
+          "collection_name"
+        ],
+        "title": "milvus_create_collectionArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "milvus_insert_data",
+      "description": "\n    Insert data into a collection.\n\n    Args:\n        collection_name: Name of collection\n        data: List of dictionaries, each representing a record\n    ",
+      "inputSchema": {
+        "properties": {
+          "collection_name": {
+            "title": "Collection Name",
+            "type": "string"
+          },
+          "data": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Data",
+            "type": "array"
+          }
+        },
+        "required": [
+          "collection_name",
+          "data"
+        ],
+        "title": "milvus_insert_dataArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "milvus_delete_entities",
+      "description": "\n    Delete entities from a collection based on filter expression.\n\n    Args:\n        collection_name: Name of collection\n        filter_expr: Filter expression to select entities to delete\n    ",
+      "inputSchema": {
+        "properties": {
+          "collection_name": {
+            "title": "Collection Name",
+            "type": "string"
+          },
+          "filter_expr": {
+            "title": "Filter Expr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "collection_name",
+          "filter_expr"
+        ],
+        "title": "milvus_delete_entitiesArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "milvus_load_collection",
+      "description": "\n    Load a collection into memory for search and query.\n\n    Args:\n        collection_name: Name of collection to load\n        replica_number: Number of replicas\n    ",
+      "inputSchema": {
+        "properties": {
+          "collection_name": {
+            "title": "Collection Name",
+            "type": "string"
+          },
+          "replica_number": {
+            "default": 1,
+            "title": "Replica Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "collection_name"
+        ],
+        "title": "milvus_load_collectionArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "milvus_release_collection",
+      "description": "\n    Release a collection from memory.\n\n    Args:\n        collection_name: Name of collection to release\n    ",
+      "inputSchema": {
+        "properties": {
+          "collection_name": {
+            "title": "Collection Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "collection_name"
+        ],
+        "title": "milvus_release_collectionArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "milvus_list_databases",
+      "description": "List all databases in the Milvus instance.",
+      "inputSchema": {
+        "properties": {},
+        "title": "milvus_list_databasesArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "milvus_use_database",
+      "description": "\n    Switch to a different database.\n\n    Args:\n        db_name: Name of the database to use\n    ",
+      "inputSchema": {
+        "properties": {
+          "db_name": {
+            "title": "Db Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "db_name"
+        ],
+        "title": "milvus_use_databaseArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "milvus_get_collection_info",
+      "description": "\n    Lists detailed information about a specific collection\n\n    Args:\n        collection_name: Name of collection to load\n    ",
+      "inputSchema": {
+        "properties": {
+          "collection_name": {
+            "title": "Collection Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "collection_name"
+        ],
+        "title": "milvus_get_collection_infoArguments",
+        "type": "object"
+      }
+    }
+  ],
+  "openserverless": [
+    {
+      "name": "action_new",
+      "description": "Create a new API endpoint. Creates the action folder with __main__.py and module file.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "description": "The action endpoint. Use 'name' or 'package/name'. Each segment must start with a letter and contain only letters, numbers, and hyphens; underscores and spaces are invalid (example: 'v1/employees-photo').",
+            "pattern": "^(?:[a-zA-Z][a-zA-Z0-9-]*)(?:\\/[a-zA-Z][a-zA-Z0-9-]*)?$",
+            "type": "string"
+          },
+          "public": {
+            "description": "Whether the action is public (API endpoint). Defaults to true. Set false for private actions (e.g. init package).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "action_invoke",
+      "description": "Invoke an API action and return its JSON result. Executes `ops invoke` with the given endpoint and key=value parameters.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "description": "The endpoint path: 'package/action'",
+            "type": "string"
+          },
+          "params": {
+            "description": "Key=value pairs to pass as parameters (e.g. ['key1=value1', 'key2=value2'])",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "action_requirements",
+      "description": "Check that a Python library is available in the action runtime. Actions may use only the libraries the runtime ships; anything else is refused and must be implemented in code. Never writes requirements.txt.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "description": "The action endpoint. Use 'name' or 'package/name'. Each segment must start with a letter and contain only letters, numbers, and hyphens; underscores and spaces are invalid (example: 'v1/employees-photo').",
+            "pattern": "^(?:[a-zA-Z][a-zA-Z0-9-]*)(?:\\/[a-zA-Z][a-zA-Z0-9-]*)?$",
+            "type": "string"
+          },
+          "library": {
+            "description": "The Python library name to check",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint",
+          "library"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "action_add_secret",
+      "description": "Add a secret to an endpoint's context. The secret must exist in .env.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "description": "The action endpoint. Use 'name' or 'package/name'. Each segment must start with a letter and contain only letters, numbers, and hyphens; underscores and spaces are invalid (example: 'v1/employees-photo').",
+            "pattern": "^(?:[a-zA-Z][a-zA-Z0-9-]*)(?:\\/[a-zA-Z][a-zA-Z0-9-]*)?$",
+            "type": "string"
+          },
+          "secret": {
+            "description": "The secret name (e.g. MY_SECRET)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint",
+          "secret"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "action_add_s3",
+      "description": "Add a bucket-scoped S3 connection to an endpoint's context. Provides ctx.S3_CLIENT, ctx.S3_DATA, ctx.S3_WEB, ctx.S3_PUBLIC. Never call list_buckets; verify read/write with put_object, get_object plus content comparison, and delete_object in ctx.S3_DATA.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "description": "The action endpoint. Use 'name' or 'package/name'. Each segment must start with a letter and contain only letters, numbers, and hyphens; underscores and spaces are invalid (example: 'v1/employees-photo').",
+            "pattern": "^(?:[a-zA-Z][a-zA-Z0-9-]*)(?:\\/[a-zA-Z][a-zA-Z0-9-]*)?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "action_add_postgresql",
+      "description": "Add PostgreSQL connection to an endpoint's context. Provides ctx.POSTGRESQL.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "description": "The action endpoint. Use 'name' or 'package/name'. Each segment must start with a letter and contain only letters, numbers, and hyphens; underscores and spaces are invalid (example: 'v1/employees-photo').",
+            "pattern": "^(?:[a-zA-Z][a-zA-Z0-9-]*)(?:\\/[a-zA-Z][a-zA-Z0-9-]*)?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "action_add_redis",
+      "description": "Add Redis to one endpoint as ctx.REDIS and ctx.REDIS_PREFIX. For authenticated pages, every login/registration, me/session, protected-resource, and logout endpoint must be wired; use auth_setup to configure the complete set atomically. Authentication uses opaque random tokens stored server-side in prefix-safe Redis keys with a bounded TTL, never JWT or an application signing secret.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "description": "The action endpoint. Use 'name' or 'package/name'. Each segment must start with a letter and contain only letters, numbers, and hyphens; underscores and spaces are invalid (example: 'v1/employees-photo').",
+            "pattern": "^(?:[a-zA-Z][a-zA-Z0-9-]*)(?:\\/[a-zA-Z][a-zA-Z0-9-]*)?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "action_add_milvus",
+      "description": "Add Milvus vector DB connection to an endpoint's context. Provides ctx.MILVUS.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "description": "The action endpoint. Use 'name' or 'package/name'. Each segment must start with a letter and contain only letters, numbers, and hyphens; underscores and spaces are invalid (example: 'v1/employees-photo').",
+            "pattern": "^(?:[a-zA-Z][a-zA-Z0-9-]*)(?:\\/[a-zA-Z][a-zA-Z0-9-]*)?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "action_add_tika",
+      "description": "Add an Apache Tika text-extraction client to an endpoint's context. Provides ctx.TIKA with extract(data, content_type=None) -> str, metadata(data, content_type=None) -> dict and version() -> str. data is the raw document bytes (PDF, Office, HTML, email, ...), for example the Body of an S3 get_object.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "description": "The action endpoint. Use 'name' or 'package/name'. Each segment must start with a letter and contain only letters, numbers, and hyphens; underscores and spaces are invalid (example: 'v1/employees-photo').",
+            "pattern": "^(?:[a-zA-Z][a-zA-Z0-9-]*)(?:\\/[a-zA-Z][a-zA-Z0-9-]*)?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "secret_status",
+      "description": "Report whether a secret exists and is bound to selected endpoints without reading or returning its value.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "endpoints": {
+            "description": "Optional endpoints whose secret binding should be checked",
+            "items": {
+              "description": "The action endpoint. Use 'name' or 'package/name'. Each segment must start with a letter and contain only letters, numbers, and hyphens; underscores and spaces are invalid (example: 'v1/employees-photo').",
+              "pattern": "^(?:[a-zA-Z][a-zA-Z0-9-]*)(?:\\/[a-zA-Z][a-zA-Z0-9-]*)?$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "secret": {
+            "description": "The secret name (e.g. JWT_SECRET)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "secret_bind",
+      "description": "Atomically bind one existing .env secret to multiple OpenServerless endpoints as ctx.<SECRET>.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "endpoints": {
+            "description": "Every endpoint that must receive the same secret",
+            "items": {
+              "description": "The action endpoint. Use 'name' or 'package/name'. Each segment must start with a letter and contain only letters, numbers, and hyphens; underscores and spaces are invalid (example: 'v1/employees-photo').",
+              "pattern": "^(?:[a-zA-Z][a-zA-Z0-9-]*)(?:\\/[a-zA-Z][a-zA-Z0-9-]*)?$",
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "secret": {
+            "description": "The secret name (e.g. JWT_SECRET)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret",
+          "endpoints"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "secret_unbind",
+      "description": "Atomically remove one generated secret binding from multiple OpenServerless endpoints without deleting the secret value.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "endpoints": {
+            "description": "Every endpoint from which the generated binding must be removed",
+            "items": {
+              "description": "The action endpoint. Use 'name' or 'package/name'. Each segment must start with a letter and contain only letters, numbers, and hyphens; underscores and spaces are invalid (example: 'v1/employees-photo').",
+              "pattern": "^(?:[a-zA-Z][a-zA-Z0-9-]*)(?:\\/[a-zA-Z][a-zA-Z0-9-]*)?$",
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "secret": {
+            "description": "The bound parameter name to remove",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret",
+          "endpoints"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "auth_setup",
+      "description": "Atomically add Redis session wiring to the complete authentication surface: token issuers (login/registration), token validators (me/session and every protected resource), and logout. This tool never reads or writes .env. Generated auth must use bcrypt password verification plus a cryptographically random opaque token stored as a prefix-safe ctx.REDIS_PREFIX key with a bounded TTL; protected endpoints derive identity from Redis and logout deletes the record. JWT and application signing secrets are forbidden.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "logout_endpoints": {
+            "description": "All endpoints that revoke an authenticated session, normally v1/logout",
+            "items": {
+              "$ref": "#/properties/token_endpoints/items"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "protected_endpoints": {
+            "description": "The me/session endpoint and every endpoint that requires an authenticated identity",
+            "items": {
+              "$ref": "#/properties/token_endpoints/items"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "token_endpoints": {
+            "description": "All endpoints that issue an authenticated session, such as v1/login and v1/register",
+            "items": {
+              "description": "The action endpoint. Use 'name' or 'package/name'. Each segment must start with a letter and contain only letters, numbers, and hyphens; underscores and spaces are invalid (example: 'v1/employees-photo').",
+              "pattern": "^(?:[a-zA-Z][a-zA-Z0-9-]*)(?:\\/[a-zA-Z][a-zA-Z0-9-]*)?$",
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "token_endpoints",
+          "protected_endpoints",
+          "logout_endpoints"
+        ],
+        "type": "object"
+      }
+    }
+  ],
+  "postgres": [
+    {
+      "name": "list_schemas",
+      "description": "List all schemas in the database",
+      "inputSchema": {
+        "properties": {},
+        "title": "list_schemasArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "list_objects",
+      "description": "List objects in a schema",
+      "inputSchema": {
+        "properties": {
+          "object_type": {
+            "default": "table",
+            "description": "Object type: 'table', 'view', 'sequence', or 'extension'",
+            "title": "Object Type",
+            "type": "string"
+          },
+          "schema_name": {
+            "description": "Schema name",
+            "title": "Schema Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_name"
+        ],
+        "title": "list_objectsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_object_details",
+      "description": "Show detailed information about a database object",
+      "inputSchema": {
+        "properties": {
+          "object_name": {
+            "description": "Object name",
+            "title": "Object Name",
+            "type": "string"
+          },
+          "object_type": {
+            "default": "table",
+            "description": "Object type: 'table', 'view', 'sequence', or 'extension'",
+            "title": "Object Type",
+            "type": "string"
+          },
+          "schema_name": {
+            "description": "Schema name",
+            "title": "Schema Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_name",
+          "object_name"
+        ],
+        "title": "get_object_detailsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "explain_query",
+      "description": "Explains the execution plan for a SQL query, showing how the database will execute it and provides detailed cost estimates.",
+      "inputSchema": {
+        "properties": {
+          "analyze": {
+            "default": false,
+            "description": "When True, actually runs the query to show real execution statistics instead of estimates. Takes longer but provides more accurate information.",
+            "title": "Analyze",
+            "type": "boolean"
+          },
+          "hypothetical_indexes": {
+            "default": [],
+            "description": "A list of hypothetical indexes to simulate. Each index must be a dictionary with these keys:\n    - 'table': The table name to add the index to (e.g., 'users')\n    - 'columns': List of column names to include in the index (e.g., ['email'] or ['last_name', 'first_name'])\n    - 'using': Optional index method (default: 'btree', other options include 'hash', 'gist', etc.)\n\nExamples: [\n    {\"table\": \"users\", \"columns\": [\"email\"], \"using\": \"btree\"},\n    {\"table\": \"orders\", \"columns\": [\"user_id\", \"created_at\"]}\n]\nIf there is no hypothetical index, you can pass an empty list.",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Hypothetical Indexes",
+            "type": "array"
+          },
+          "sql": {
+            "description": "SQL query to explain",
+            "title": "Sql",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sql"
+        ],
+        "title": "explain_queryArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "analyze_workload_indexes",
+      "description": "Analyze frequently executed queries in the database and recommend optimal indexes",
+      "inputSchema": {
+        "properties": {
+          "max_index_size_mb": {
+            "default": 10000,
+            "description": "Max index size in MB",
+            "title": "Max Index Size Mb",
+            "type": "integer"
+          },
+          "method": {
+            "default": "dta",
+            "description": "Method to use for analysis",
+            "enum": [
+              "dta",
+              "llm"
+            ],
+            "title": "Method",
+            "type": "string"
+          }
+        },
+        "title": "analyze_workload_indexesArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "analyze_query_indexes",
+      "description": "Analyze a list of (up to 10) SQL queries and recommend optimal indexes",
+      "inputSchema": {
+        "properties": {
+          "max_index_size_mb": {
+            "default": 10000,
+            "description": "Max index size in MB",
+            "title": "Max Index Size Mb",
+            "type": "integer"
+          },
+          "method": {
+            "default": "dta",
+            "description": "Method to use for analysis",
+            "enum": [
+              "dta",
+              "llm"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "queries": {
+            "description": "List of Query strings to analyze",
+            "items": {
+              "type": "string"
+            },
+            "title": "Queries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "queries"
+        ],
+        "title": "analyze_query_indexesArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "analyze_db_health",
+      "description": "Analyzes database health. Here are the available health checks:\n- index - checks for invalid, duplicate, and bloated indexes\n- connection - checks the number of connection and their utilization\n- vacuum - checks vacuum health for transaction id wraparound\n- sequence - checks sequences at risk of exceeding their maximum value\n- replication - checks replication health including lag and slots\n- buffer - checks for buffer cache hit rates for indexes and tables\n- constraint - checks for invalid constraints\n- all - runs all checks\nYou can optionally specify a single health check or a comma-separated list of health checks. The default is 'all' checks.",
+      "inputSchema": {
+        "properties": {
+          "health_type": {
+            "default": "all",
+            "description": "Optional. Valid values are: all, buffer, connection, constraint, index, replication, sequence, vacuum.",
+            "title": "Health Type",
+            "type": "string"
+          }
+        },
+        "title": "analyze_db_healthArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_top_queries",
+      "description": "Reports the slowest or most resource-intensive queries using data from the 'pg_stat_statements' extension.",
+      "inputSchema": {
+        "properties": {
+          "limit": {
+            "default": 10,
+            "description": "Number of queries to return when ranking based on mean_time or total_time",
+            "title": "Limit",
+            "type": "integer"
+          },
+          "sort_by": {
+            "default": "resources",
+            "description": "Ranking criteria: 'total_time' for total execution time or 'mean_time' for mean execution time per call, or 'resources' for resource-intensive queries",
+            "title": "Sort By",
+            "type": "string"
+          }
+        },
+        "title": "get_top_queriesArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "execute_sql",
+      "description": "Execute any SQL query",
+      "inputSchema": {
+        "properties": {
+          "sql": {
+            "default": "all",
+            "description": "SQL to run",
+            "title": "Sql",
+            "type": "string"
+          }
+        },
+        "title": "execute_sqlArguments",
+        "type": "object"
+      }
+    }
+  ],
+  "react": [
+    {
+      "name": "react_project_inspect",
+      "description": "Inspect the current Trustant React/Vite project, router kind, source count, and declared scripts without modifying files.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {},
+        "type": "object"
+      }
+    },
+    {
+      "name": "react_validate_routes",
+      "description": "AST-validate React Router usage for the current Trustant app. In particular, HashRouter APIs must receive logical paths and internal anchors must not reload the document.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {},
+        "type": "object"
+      }
+    },
+    {
+      "name": "react_validate_auth_flow",
+      "description": "AST-validate observable authentication invariants: backend session bootstrap, protected-route state, and accessible form controls.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {},
+        "type": "object"
+      }
+    },
+    {
+      "name": "react_validate",
+      "description": "Run the bounded TypeScript, React route, and authentication validation suite for the current Trustant workbench. This is read-only and returns structured findings.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {},
+        "type": "object"
+      }
+    }
+  ],
+  "redis": [
+    {
+      "name": "hset",
+      "description": "Set a field in a hash stored at key with an optional expiration time.\n\n    Args:\n        name: The Redis hash key.\n        key: The field name inside the hash.\n        value: The value to set.\n        expire_seconds: Optional; time in seconds after which the key should expire.\n\n    Returns:\n        A success message or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "expire_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expire Seconds"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "name",
+          "key",
+          "value"
+        ],
+        "title": "hsetArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "hget",
+      "description": "Get the value of a field in a Redis hash.\n\n    Args:\n        name: The Redis hash key.\n        key: The field name inside the hash.\n\n    Returns:\n        The field value or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "key"
+        ],
+        "title": "hgetArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "hdel",
+      "description": "Delete a field from a Redis hash.\n\n    Args:\n        name: The Redis hash key.\n        key: The field name inside the hash.\n\n    Returns:\n        A success message or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "key"
+        ],
+        "title": "hdelArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "hgetall",
+      "description": "Get all fields and values from a Redis hash.\n\n    Args:\n        name: The Redis hash key.\n\n    Returns:\n        A dictionary of field-value pairs or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "hgetallArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "hexists",
+      "description": "Check if a field exists in a Redis hash.\n\n    Args:\n        name: The Redis hash key.\n        key: The field name inside the hash.\n\n    Returns:\n        True if the field exists, False otherwise.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "key"
+        ],
+        "title": "hexistsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "set_vector_in_hash",
+      "description": "Store a vector as a field in a Redis hash.\n\n    Args:\n        name: The Redis hash key.\n        vector_field: The field name inside the hash. Unless specifically required, use the default field name\n        vector: The vector (list of numbers) to store in the hash.\n\n    Returns:\n        True if the vector was successfully stored, False otherwise.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "vector": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Vector",
+            "type": "array"
+          },
+          "vector_field": {
+            "default": "vector",
+            "title": "Vector Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "vector"
+        ],
+        "title": "set_vector_in_hashArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_vector_from_hash",
+      "description": "Retrieve a vector from a Redis hash and convert it back from binary blob.\n\n    Args:\n        name: The Redis hash key.\n        vector_field: The field name inside the hash. Unless specifically required, use the default field name\n\n    Returns:\n        The vector as a list of floats, or an error message if retrieval fails.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "vector_field": {
+            "default": "vector",
+            "title": "Vector Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "get_vector_from_hashArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "json_set",
+      "description": "Set a JSON value in Redis at a given path with an optional expiration time.\n\n    Args:\n        name: The Redis key where the JSON document is stored.\n        path: The JSON path where the value should be set.\n        value: The JSON value to store (as JSON string, or will be auto-converted).\n        expire_seconds: Optional; time in seconds after which the key should expire.\n\n    Returns:\n        A success message or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "expire_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expire Seconds"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "value"
+        ],
+        "title": "json_setArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "json_get",
+      "description": "Retrieve a JSON value from Redis at a given path.\n\n    Args:\n        name: The Redis key where the JSON document is stored.\n        path: The JSON path to retrieve (default: root '$').\n\n    Returns:\n        The retrieved JSON value or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "default": "$",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "json_getArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "json_del",
+      "description": "Delete a JSON value from Redis at a given path.\n\n    Args:\n        name: The Redis key where the JSON document is stored.\n        path: The JSON path to delete (default: root '$').\n\n    Returns:\n        A success message or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "default": "$",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "json_delArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "lpush",
+      "description": "Push a value onto the left of a Redis list and optionally set an expiration time.\nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "expire": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expire"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "format": "binary",
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "lpushArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "rpush",
+      "description": "Push a value onto the right of a Redis list and optionally set an expiration time.\nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "expire": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expire"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "format": "binary",
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "rpushArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "lpop",
+      "description": "Remove and return the first element from a Redis list.\nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "lpopArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "rpop",
+      "description": "Remove and return the last element from a Redis list.\nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "rpopArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "lrange",
+      "description": "Get elements from a Redis list within a specific range.\n\n    Returns:\n    str: A JSON string containing the list of elements or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          },
+          "stop": {
+            "title": "Stop",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "start",
+          "stop"
+        ],
+        "title": "lrangeArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "llen",
+      "description": "Get the length of a Redis list.\nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "llenArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "lrem",
+      "description": "Remove elements from a Redis list.\n\n    Args:\n        name: The name of the list\n        count: Number of elements to remove (0 = all, positive = from head, negative = from tail)\n        element: The element value to remove\n\n    Returns:\n        A string indicating the number of elements removed.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "element": {
+            "anyOf": [
+              {
+                "format": "binary",
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Element"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "count",
+          "element"
+        ],
+        "title": "lremArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "delete",
+      "description": "Delete a Redis key.\n\n    Args:\n        key (str): The key to delete.\n\n    Returns:\n        str: Confirmation message or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "deleteArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "type",
+      "description": "Returns the string representation of the type of the value stored at key\n\n    Args:\n        key (str): The key to check.\n\n    Returns:\n        str: The type of key, or none when key doesn't exist\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "typeArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "expire",
+      "description": "Set an expiration time for a Redis key.\n\n    Args:\n        name: The Redis key.\n        expire_seconds: Time in seconds after which the key should expire.\n\n    Returns:\n        A success message or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "expire_seconds": {
+            "title": "Expire Seconds",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "expire_seconds"
+        ],
+        "title": "expireArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "rename",
+      "description": "\n    Renames a Redis key from old_key to new_key.\n\n    Args:\n        old_key (str): The current name of the Redis key to rename.\n        new_key (str): The new name to assign to the key.\n\n    Returns:\n        Dict[str, Any]: A dictionary containing the result of the operation.\n            On success: {\"status\": \"success\", \"message\": \"...\"}\n            On error: {\"error\": \"...\"}\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "new_key": {
+            "title": "New Key",
+            "type": "string"
+          },
+          "old_key": {
+            "title": "Old Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "old_key",
+          "new_key"
+        ],
+        "title": "renameArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "scan_keys",
+      "description": "\n    Scan keys in the Redis database using the SCAN command (non-blocking, production-safe).\n\n    ⚠️  IMPORTANT: This returns PARTIAL results from one iteration. Use scan_all_keys()\n    to get ALL matching keys, or call this function multiple times with the returned cursor\n    until cursor becomes 0.\n\n    The SCAN command iterates through the keyspace in small chunks, making it safe to use\n    on large databases without blocking other operations.\n\n    Args:\n        pattern: Pattern to match keys against (default is \"*\" for all keys).\n                Common patterns: \"user:*\", \"cache:*\", \"*:123\", etc.\n        count: Hint for the number of keys to return per iteration (default 100).\n               Redis may return more or fewer keys than this hint.\n        cursor: The cursor position to start scanning from (0 to start from beginning).\n                To continue scanning, use the cursor value returned from previous call.\n\n    Returns:\n        A dictionary containing:\n        - 'cursor': Next cursor position (0 means scan is complete)\n        - 'keys': List of keys found in this iteration (PARTIAL RESULTS)\n        - 'total_scanned': Number of keys returned in this batch\n        - 'scan_complete': Boolean indicating if scan is finished\n        Or an error message if something goes wrong.\n\n    Example usage:\n        First call: scan_keys(\"user:*\") -> returns cursor=1234, keys=[...], scan_complete=False\n        Next call: scan_keys(\"user:*\", cursor=1234) -> continues from where it left off\n        Final call: returns cursor=0, scan_complete=True when done\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "count": {
+            "default": 100,
+            "title": "Count",
+            "type": "integer"
+          },
+          "cursor": {
+            "default": 0,
+            "title": "Cursor",
+            "type": "integer"
+          },
+          "pattern": {
+            "default": "*",
+            "title": "Pattern",
+            "type": "string"
+          }
+        },
+        "title": "scan_keysArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "scan_all_keys",
+      "description": "\n    Scan and return ALL keys matching a pattern using multiple SCAN iterations.\n\n    This function automatically handles the SCAN cursor iteration to collect all matching keys.\n    It's safer than KEYS * for large databases but will still collect all results in memory.\n\n    ⚠️  WARNING: With very large datasets (millions of keys), this may consume significant memory.\n    For large-scale operations, consider using scan_keys() with manual iteration instead.\n\n    Args:\n        pattern: Pattern to match keys against (default is \"*\" for all keys).\n        batch_size: Number of keys to scan per iteration (default 100).\n\n    Returns:\n        A list of all keys matching the pattern or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "batch_size": {
+            "default": 100,
+            "title": "Batch Size",
+            "type": "integer"
+          },
+          "pattern": {
+            "default": "*",
+            "title": "Pattern",
+            "type": "string"
+          }
+        },
+        "title": "scan_all_keysArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "search_redis_documents",
+      "description": "Search Redis documentation and knowledge base to learn about Redis concepts and use cases.\n\n    This tool exposes updated and curated documentation, and must be invoked every time the user wants to learn more in areas including:\n\n    **Common Use Cases:**\n    - Session Management: User session storage and management\n    - Caching: Application-level and database query caching\n    - Rate Limiting: API throttling and request limiting\n    - Leaderboards: Gaming and ranking systems\n    - Semantic Search: AI-powered similarity search\n    - Agentic Workflows: AI agent state and memory management\n    - RAG (Retrieval-Augmented Generation): Vector storage for AI applications\n    - Real-time Analytics: Counters, metrics, and time-series data\n    - Message Queues: Task queues and job processing\n    - Geospatial: Location-based queries and proximity search\n\n    Args:\n        question: The question about Redis concepts, data structures, features, or use cases\n\n    Returns:\n        Union[List[Dict[str, Any]], Dict[str, Any]]: A list of documentation results from the API, or a dict with an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "search_redis_documentsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "publish",
+      "description": "Publish a message to a Redis channel.\n\n    Args:\n        channel: The Redis channel to publish to.\n        message: The message to send.\n\n    Returns:\n        A success message or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "message"
+        ],
+        "title": "publishArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "subscribe",
+      "description": "Subscribe to a Redis channel.\n\n    Args:\n        channel: The Redis channel to subscribe to.\n\n    Returns:\n        A success message or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "title": "subscribeArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "unsubscribe",
+      "description": "Unsubscribe from a Redis channel.\n\n    Args:\n        channel: The Redis channel to unsubscribe from.\n\n    Returns:\n        A success message or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "title": "unsubscribeArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_index_info",
+      "description": "Retrieve schema and information about a specific Redis index using FT.INFO.\n\n    Args:\n        index_name (str): The name of the index to retrieve information about.\n\n    Returns:\n        str: Information about the specified index or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "index_name": {
+            "title": "Index Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index_name"
+        ],
+        "title": "get_index_infoArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_indexed_keys_number",
+      "description": "Retrieve the number of indexed keys by the index\n\n    Args:\n        index_name (str): The name of the index to retrieve information about.\n\n    Returns:\n        str: Number of indexed keys as a string\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "index_name": {
+            "title": "Index Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index_name"
+        ],
+        "title": "get_indexed_keys_numberArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "create_vector_index_hash",
+      "description": "\n    Create a Redis 8 vector similarity index using HNSW on a Redis hash.\n\n    This function sets up a Redis index for approximate nearest neighbor (ANN)\n    search using the HNSW algorithm and float32 vector embeddings.\n\n    Args:\n        index_name: The name of the Redis index to create. Unless specifically required, use the default name for the index.\n        prefix: The key prefix used to identify documents to index (e.g., 'doc:'). Unless specifically required, use the default prefix.\n        vector_field: The name of the vector field to be indexed for similarity search. Unless specifically required, use the default field name\n        dim: The dimensionality of the vectors stored under the vector_field.\n        distance_metric: The distance function to use (e.g., 'COSINE', 'L2', 'IP').\n\n    Returns:\n        A string indicating whether the index was created successfully or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "dim": {
+            "default": 1536,
+            "title": "Dim",
+            "type": "integer"
+          },
+          "distance_metric": {
+            "default": "COSINE",
+            "title": "Distance Metric",
+            "type": "string"
+          },
+          "index_name": {
+            "default": "vector_index",
+            "title": "Index Name",
+            "type": "string"
+          },
+          "prefix": {
+            "default": "doc:",
+            "title": "Prefix",
+            "type": "string"
+          },
+          "vector_field": {
+            "default": "vector",
+            "title": "Vector Field",
+            "type": "string"
+          }
+        },
+        "title": "create_vector_index_hashArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "vector_search_hash",
+      "description": "\n    Perform a KNN vector similarity search using Redis 8 or later version on vectors stored in hash data structures.\n\n    Args:\n        query_vector: List of floats to use as the query vector.\n        index_name: Name of the Redis index. Unless specifically specified, use the default index name.\n        vector_field: Name of the indexed vector field. Unless specifically required, use the default field name\n        k: Number of nearest neighbors to return.\n        return_fields: List of fields to return (optional).\n\n    Returns:\n        A list of matched documents or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "index_name": {
+            "default": "vector_index",
+            "title": "Index Name",
+            "type": "string"
+          },
+          "k": {
+            "default": 5,
+            "title": "K",
+            "type": "integer"
+          },
+          "query_vector": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Query Vector",
+            "type": "array"
+          },
+          "return_fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Return Fields"
+          },
+          "vector_field": {
+            "default": "vector",
+            "title": "Vector Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query_vector"
+        ],
+        "title": "vector_search_hashArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "hybrid_search",
+      "description": "\n    Perform a hybrid search combining a Redis filter expression with KNN vector similarity.\n\n    Hybrid search pre-filters documents by metadata before ranking by vector similarity —\n    the standard pattern for production RAG and semantic search pipelines.\n\n    Filter expression examples:\n        \"*\"                              → no filter, pure vector search (same as vector_search_hash)\n        \"@category:{news}\"              → tag filter\n        \"@year:[2020 2024]\"             → numeric range\n        \"@lang:{en} @year:[2022 +inf]\"  → combined tag + range\n        \"@title:redis\"                  → full-text match on a text field\n\n    Full filter syntax: https://redis.io/docs/latest/develop/interact/search-and-query/query/\n\n    Args:\n        query_vector:       List of floats to use as the query vector.\n        filter_expression:  Redis filter expression to restrict candidates before KNN ranking.\n                            Defaults to '*' (no filter).\n        index_name:         Name of the Redis index (default: 'vector_index').\n        vector_field:       Name of the indexed vector field (default: 'vector').\n        k:                  Number of nearest neighbors to return.\n        return_fields:      Additional fields to include in results (optional).\n\n    Returns:\n        A list of matched documents with their similarity score, or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "filter_expression": {
+            "default": "*",
+            "title": "Filter Expression",
+            "type": "string"
+          },
+          "index_name": {
+            "default": "vector_index",
+            "title": "Index Name",
+            "type": "string"
+          },
+          "k": {
+            "default": 5,
+            "title": "K",
+            "type": "integer"
+          },
+          "query_vector": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Query Vector",
+            "type": "array"
+          },
+          "return_fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Return Fields"
+          },
+          "vector_field": {
+            "default": "vector",
+            "title": "Vector Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query_vector"
+        ],
+        "title": "hybrid_searchArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "sadd",
+      "description": "Add a value to a Redis set with an optional expiration time.\n\n    Args:\n        name: The Redis set key.\n        value: The value to add to the set.\n        expire_seconds: Optional; time in seconds after which the set should expire.\n\n    Returns:\n        A success message or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "expire_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expire Seconds"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "saddArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "srem",
+      "description": "Remove a value from a Redis set.\n\n    Args:\n        name: The Redis set key.\n        value: The value to remove from the set.\n\n    Returns:\n        A success message or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "sremArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "smembers",
+      "description": "Get all members of a Redis set.\n\n    Args:\n        name: The Redis set key.\n\n    Returns:\n        A list of values in the set or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "smembersArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "zadd",
+      "description": "Add a member to a Redis sorted set with an optional expiration time.\n\n    Args:\n        key (str): The sorted set key.\n        score (float): The score of the member.\n        member (str): The member to add.\n        expiration (int, optional): Expiration time in seconds.\n\n    Returns:\n        str: Confirmation message or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "expiration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expiration"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "member": {
+            "title": "Member",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "score",
+          "member"
+        ],
+        "title": "zaddArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "zrange",
+      "description": "Retrieve a range of members from a Redis sorted set.\n\n    Args:\n        key (str): The sorted set key.\n        start (int): The starting index.\n        end (int): The ending index.\n        with_scores (bool, optional): Whether to include scores in the result.\n\n    Returns:\n        str: The sorted set members in the given range or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          },
+          "with_scores": {
+            "default": false,
+            "title": "With Scores",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "start",
+          "end"
+        ],
+        "title": "zrangeArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "zrem",
+      "description": "Remove a member from a Redis sorted set.\n\n    Args:\n        key (str): The sorted set key.\n        member (str): The member to remove.\n\n    Returns:\n        str: Confirmation message or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "member": {
+            "title": "Member",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "member"
+        ],
+        "title": "zremArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "xadd",
+      "description": "Add an entry to a Redis stream with an optional expiration time.\n\n    Args:\n        key (str): The stream key.\n        fields (dict): The fields and values for the stream entry.\n        expiration (int, optional): Expiration time in seconds.\n\n    Returns:\n        str: The ID of the added entry or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "expiration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expiration"
+          },
+          "fields": {
+            "additionalProperties": true,
+            "title": "Fields",
+            "type": "object"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "fields"
+        ],
+        "title": "xaddArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "xrange",
+      "description": "Read entries from a Redis stream.\n\n    Args:\n        key (str): The stream key.\n        count (int, optional): Number of entries to retrieve.\n\n    Returns:\n        str: The retrieved stream entries or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "count": {
+            "default": 1,
+            "title": "Count",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "xrangeArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "xdel",
+      "description": "Delete an entry from a Redis stream.\n\n    Args:\n        key (str): The stream key.\n        entry_id (str): The ID of the entry to delete.\n\n    Returns:\n        str: Confirmation message or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "entry_id"
+        ],
+        "title": "xdelArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "set",
+      "description": "Set a Redis string value with an optional expiration time.\n\n    Args:\n        key (str): The key to set.\n        value (str, bytes, int, float, dict): The value to store.\n        expiration (int, optional): Expiration time in seconds.\n\n    Returns:\n        str: Confirmation message or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "expiration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expiration"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "binary",
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "setArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get",
+      "description": "Get a Redis string value.\n\n    Args:\n        key (str): The key to retrieve.\n\n    Returns:\n        str, bytes: The stored value or an error message.\n    \nTrustant enforces the current application's Redis namespace server-side.",
+      "inputSchema": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "getArguments",
+        "type": "object"
+      }
+    }
+  ],
+  "s3": [
+    {
+      "name": "s3_copy_object",
+      "title": "Copy Object",
+      "description": "Copy an object within S3, either within the same bucket or between different buckets. Can optionally update metadata during the copy. This operation may be blocked in read-only mode.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "type": "string"
+          },
+          "dest_bucket": {
+            "type": "string"
+          },
+          "dest_key": {
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "source_bucket": {
+            "type": "string"
+          },
+          "source_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_bucket",
+          "source_key",
+          "dest_bucket",
+          "dest_key"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "s3_delete_object",
+      "title": "Delete Object",
+      "description": "Delete an object from S3. This operation is irreversible unless versioning is enabled on the bucket. This operation may be blocked in read-only mode.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "bucket": {
+            "type": "string"
+          },
+          "connection": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket",
+          "key"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "s3_get_object",
+      "title": "Get Object",
+      "description": "Retrieve the content of an S3 object. For text content, returns the content directly. For binary content, returns base64-encoded data. Large objects may be truncated based on size limits.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "bucket": {
+            "type": "string"
+          },
+          "connection": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket",
+          "key"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "s3_get_object_metadata",
+      "title": "Get Object Metadata",
+      "description": "Get metadata for an S3 object without downloading its content. Returns size, content type, last modified date, ETag, and custom metadata.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "bucket": {
+            "type": "string"
+          },
+          "connection": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket",
+          "key"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "s3_list_connections",
+      "title": "List Connections",
+      "description": "List all configured S3 connections. Returns connection names, regions, and endpoints (if custom endpoints are configured).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "s3_list_objects",
+      "title": "List Objects",
+      "description": "List objects in an S3 bucket. Supports prefix filtering, delimiter for folder simulation, and pagination.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "bucket": {
+            "type": "string"
+          },
+          "connection": {
+            "type": "string"
+          },
+          "continuation_token": {
+            "type": "string"
+          },
+          "delimiter": {
+            "type": "string"
+          },
+          "max_keys": {
+            "maximum": 2147483647,
+            "minimum": -2147483648,
+            "type": "integer"
+          },
+          "prefix": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "s3_presign_url",
+      "title": "Generate Presigned URL",
+      "description": "Generate a presigned URL for temporary access to an S3 object. The URL allows temporary access without requiring AWS credentials. Supports both GET (download) and PUT (upload) operations.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "bucket": {
+            "type": "string"
+          },
+          "connection": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket",
+          "key"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "s3_put_object",
+      "title": "Put Object",
+      "description": "Upload an object to S3. For text content, provide the content directly. For binary content, provide base64-encoded content and set is_base64 to true. This operation may be blocked in read-only mode.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "bucket": {
+            "type": "string"
+          },
+          "connection": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "content_type": {
+            "type": "string"
+          },
+          "is_base64": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "bucket",
+          "key",
+          "content"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      }
+    }
+  ]
+}

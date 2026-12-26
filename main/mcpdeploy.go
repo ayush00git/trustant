@@ -196,7 +196,13 @@ func (d *mcpDeployer) asMCPApp(fn func() (string, error)) (string, error) {
 	if job := mcpPublish.runningJob(); job != "" {
 		return "", fmt.Errorf("a %s is running: functions cannot be deployed until publish_status reports it finished", job)
 	}
-	unlock := lockRuntimeLifecycle("MCP deploy")
+	return d.loggedIn("MCP deploy", fn)
+}
+
+// loggedIn is asMCPApp without the publish check, for the hosted publish job
+// itself (hosted.go).
+func (d *mcpDeployer) loggedIn(operation string, fn func() (string, error)) (string, error) {
+	unlock := lockRuntimeLifecycle(operation)
 	defer unlock()
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -383,7 +389,7 @@ func opsHostFor(app string) (string, error) {
 func actionURL(action string) string { return actionURLFor(mcpApp(), action) }
 
 func actionURLFor(app, action string) string {
-	host, err := opsHostFor(app)
+	host, err := publicAppHost(app)
 	if err != nil {
 		return "/api/my/" + actionName(action)
 	}

@@ -29,6 +29,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -61,6 +62,18 @@ var mcpViewTabs = []struct{ ID, Title, Tool string }{
 	{"data", "Data", "bucket_data"},
 	{"code", "Code", "app_code"},
 	{"publish", "Publish", "app_publish"},
+}
+
+// mcpHiddenTabsMark is where the shell page lists the tabs it must not show.
+const mcpHiddenTabsMark = "window.TRUSTANT_HIDDEN_TABS = [];"
+
+// workbenchPage is the shell page. In hosted mode it has no PUBLISH tab:
+// app_publish publishes by itself and the tab's tools are not registered.
+func workbenchPage() string {
+	if hosted.Enabled {
+		return strings.Replace(mcpViewWorkbench, mcpHiddenTabsMark, `window.TRUSTANT_HIDDEN_TABS = ["publish"];`, 1)
+	}
+	return mcpViewWorkbench
 }
 
 // withView marks a view tool's result with the tab the workbench opens on.
@@ -108,6 +121,9 @@ func viewPage(ctx context.Context, id string) (string, error) {
 		}
 		return string(placeholderPage("Building " + app + "…")), nil
 	case "publish":
+		if hosted.Enabled {
+			break // no such tab
+		}
 		return renderView(mcpViewPublish), nil
 	case "code":
 		return renderView(mcpViewCode), nil
@@ -199,5 +215,5 @@ func registerMCPWorkbenchView(s *mcp.Server) {
 
 	s.AddResource(viewResource(mcpWorkbenchURI, "workbench-view", "Trustant",
 		"The current app in tabs: the app itself, publishing, its PostgreSQL, Redis and Milvus data, its environment variables, its web and data buckets, its functions and its code (MCP App view of app_show, app_env, app_publish, db_*, bucket_*, app_api and app_code).",
-		mcpViewWorkbench))
+		workbenchPage()))
 }

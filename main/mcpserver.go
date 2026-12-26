@@ -87,6 +87,9 @@ func (s *mcpTokenStore) filePath() string {
 // With no file (or an empty one) a random token is generated and stored, so
 // /mcp is never open: it stays unusable until a client PUTs its own value.
 func (s *mcpTokenStore) current() (string, error) {
+	if hosted.Enabled {
+		return hosted.Token, nil // the gateway owns it
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.filePath()
@@ -311,23 +314,40 @@ func currentMCPBase() string {
 // Server definition
 // ---------------------------------------------------------------------------
 
-const mcpInstructions = `Trustant hosts full-stack OpenServerless apps. Through this server you build one app at a time, the
+const mcpIntro = `Trustant hosts full-stack OpenServerless apps. Through this server you build one app at a time, the
 current app, in its Trustant workbench: mcpapp (created the first time) unless the user chose another one.
 app_status shows it. To work on another app, call apps_list: it shows the user a view where they pick an app
 or create a new one from a starter or a template (app_select / app_create do the same directly). The app is
 prepared when the agent starts and when it changes (checked out, logged in, tools installed): the first
 tool call waits for that.
+`
 
+const mcpIntroHosted = `Trustant hosts full-stack OpenServerless apps. Through this server you build the user's one app, in its
+Trustant workbench. app_status shows it. There are no other apps and none can be created. The app is prepared
+when the agent starts (checked out, logged in, tools installed): the first tool call waits for that.
+`
+
+const mcpBody = `
 Layout: packages/<pkg>/<name>.<ext> or packages/<pkg>/<name>/ are the functions (OpenServerless actions),
 src/ is the React frontend.
+
+Every app that keeps data MUST have a backend; never build it as a frontend alone:
+- First create the backend API functions (public actions in package v1, openserverless__action_new), then the
+  frontend that calls them with fetch("/api/my/v1/<name>").
+- Use PostgreSQL (openserverless__action_add_postgresql), never the browser's internal database (IndexedDB),
+  for everything the user creates or edits: tasks, notes, orders. Create the tables in a setup action.
+- Use Redis (openserverless__action_add_redis) through a function, never localStorage or sessionStorage, for
+  preferences, drafts, cached values and sessions. Only the opaque login token stays in the browser.
+- Data that belongs to one user needs a login: without it all visitors share the same data.
+- Skip the backend only when the user explicitly asks for an app without one.
 
 - Edit with files_list / files_read / files_write / files_delete / files_search.
 - Writing a function deploys it at once (ops ide deploy packages/<pkg>/<name>) and the result gives its URL
   $OPS_HOST/api/my/<pkg>/<name>; a failed deploy is an error with the output. Use deploy:false while writing
   several files of one function, then action_deploy. action_list shows the functions, action_invoke tests one.
-- The user sees the app in one Trustant view with the tabs APP ENV API SQL CACHE VECTORDB WEB DATA CODE PUBLISH;
-  each view tool opens it on its own tab: app_show (APP), app_publish (PUBLISH), db_postgres, db_redis,
-  db_milvus, bucket_web, bucket_data (the data tabs), app_api (API, where the user calls the functions),
+- The user sees the app in one Trustant view with the tabs APP ENV API SQL CACHE VECTORDB WEB DATA CODE;
+  each view tool opens it on its own tab: app_show (APP), db_postgres, db_redis, db_milvus,
+  bucket_web, bucket_data (the data tabs), app_api (API, where the user calls the functions),
   app_code (CODE, the app's files) and app_env (ENV, where the user edits the environment variables: you
   get their names, never their values; saving there redeploys the functions).
 - Call app_show after every change to the frontend (src/, package.json, ...): it bundles the frontend into one
@@ -338,13 +358,37 @@ src/ is the React frontend.
   them), and use app_show to inspect the result visually and refine it (see "Frontend Design And Quality" in
   trustant://instructions/openserverless).
 - The app's own MCP servers are proxied as <server>__<tool> (postgres__*, redis__*, s3__*, ...).
+- Create a function with openserverless__action_new, then connect it to a service with
+  openserverless__action_add_postgresql, openserverless__action_add_redis, openserverless__action_add_s3,
+  openserverless__action_add_milvus or openserverless__action_add_secret. The instructions and skills call
+  them action-new, action-add-postgresql, ...: they are the same tools.
 - db_postgres, db_redis, db_milvus, bucket_web and bucket_data show the user an interactive browser of the
   app's data (database, keys, collections, the web and data buckets); call one when the user wants to look at
   or check their data.
-- app_save commits the work. app_publish opens the PUBLISH tab, where the user installs the license,
+`
+
+const mcpPublishing = `- app_save commits the work. app_publish opens the PUBLISH tab of the view, where the user installs the license,
   creates the app on the licensed host or enters a production apihost, and publishes; never ask the user
   for a license, token or password in the conversation. publish_status reports the outcome.
+`
 
+const mcpPublishingHosted = `- app_save commits the work. app_publish puts the app online and returns its public URL; until then the
+  frontend is visible only through app_show. It makes the app public: call it when the user asks to publish.
+  If it answers state "running", call publish_status for the URL.
+`
+
+// mcpWalkthrough answers the first question Claude proposes once the
+// connector is added ("I have the Trustant plugin. Please walk me through
+// what it can do."): show the app, then invite the user to build theirs.
+const mcpWalkthrough = `
+When the user asks what Trustant can do, or to be walked through it: first call app_show, so they see the
+live preview of the current app in the APP tab. Then explain in a few lines what you can do with it: build
+the React frontend and the backend functions, store data (PostgreSQL, Redis, vector search, files), show
+every change live, browse the data in the other tabs, save and publish. End by inviting them to build the
+app they want: "Describe the app you want, and I will build it here, step by step."
+`
+
+const mcpReadFirst = `
 Before writing code read the resources trustant://instructions/openserverless and
 trustant://instructions/contract (or use the build_fullstack_app prompt): they are the rules
 every Trustant app must follow. trustant://app/agents is the current app's AGENTS.md.`
@@ -359,21 +403,33 @@ func mcpServerIcons() []mcp.Icon {
 	return []mcp.Icon{{Source: "data:image/png;base64," + base64.StdEncoding.EncodeToString(png), MIMEType: "image/png", Sizes: []string{"50x50"}}}
 }
 
+// mcpInstructions is the server's instructions, in the mode it runs in.
+func mcpInstructions() string {
+	if hosted.Enabled {
+		return mcpIntroHosted + hostedRemovalText() + "\n" + mcpBody + mcpPublishingHosted + mcpWalkthrough + mcpReadFirst
+	}
+	return mcpIntro + mcpBody + mcpPublishing + mcpWalkthrough + mcpReadFirst
+}
+
 func newTrustantMCPServer() *mcp.Server {
 	version := appVersion
 	if version == "" {
 		version = "dev"
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "trustant", Title: "Trustant", Version: version, Icons: mcpServerIcons()},
-		&mcp.ServerOptions{Instructions: mcpInstructions, SubscribeHandler: mcpAppSubscribe, UnsubscribeHandler: mcpAppUnsubscribe})
+		&mcp.ServerOptions{Instructions: mcpInstructions(), SubscribeHandler: mcpAppSubscribe, UnsubscribeHandler: mcpAppUnsubscribe})
 	registerMCPLifecycleTools(s)
 	registerMCPFileTools(s)
 	registerMCPActionTools(s)
 	registerMCPResources(s)
 	registerMCPAppTools(s)
-	registerMCPAppsTools(s)
-	registerMCPPublishTools(s)
-	registerMCPPushTools(s)
+	if hosted.Enabled {
+		registerHostedPublishTools(s)
+	} else {
+		registerMCPAppsTools(s)
+		registerMCPPublishTools(s)
+		registerMCPPushTools(s)
+	}
 	registerMCPBrowseTools(s)
 	registerMCPWorkbenchView(s)
 	registerMCPEnvTools(s)
@@ -653,12 +709,15 @@ func registerMCPLifecycleTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{Name: "app_status", Description: "Status of the current app: init state, apihost and OPS_HOST, its functions with their deploy state, the frontend bundle, its proxied MCP servers and git status."},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
 			status := map[string]any{"app": mcpApp(), "init": mcpInit.snapshot()}
+			if hosted.Enabled {
+				status["removal"] = hostedRemovalText()
+			}
 			if mcpInit.snapshot().State != "ready" {
 				return mcpText(status), nil, nil
 			}
 			env := mcpAppEnv()
 			status["apihost"] = env["OPS_APIHOST"]
-			if host, err := opsHost(); err == nil {
+			if host, err := publicAppHost(mcpApp()); err == nil {
 				status["ops_host"] = host
 			}
 			status["actions"] = actionStatus()
@@ -1127,7 +1186,7 @@ func registerMCPResources(s *mcp.Server) {
 				goal = req.Params.Arguments["goal"]
 			}
 			var b strings.Builder
-			b.WriteString(mcpInstructions)
+			b.WriteString(mcpInstructions())
 			b.WriteString("\n\n# OpenServerless instructions\n\n")
 			b.WriteString(openserverlessInstructionsMd)
 			b.WriteString("\n\n# Source contract\n\n")

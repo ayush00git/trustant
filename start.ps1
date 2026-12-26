@@ -740,7 +740,7 @@ function Register-Mcp {
     else { $missing += 'Codex' }
     if ($flags.Count -eq 0) {
         Write-Host ''
-        Write-Host '=== MCP server "trustant-desktop" ===' -ForegroundColor Green
+        Write-Host '=== MCP server "trustant" ===' -ForegroundColor Green
         Write-Warn 'no agent config found (Claude Code, Claude Desktop, Codex): MCP server not registered'
         return
     }
@@ -764,7 +764,7 @@ function Register-Mcp {
     }
     # The report, right before the final step (run.sh prints how to connect).
     Write-Host ''
-    Write-Host '=== MCP server "trustant-desktop" ===' -ForegroundColor Green
+    Write-Host '=== MCP server "trustant" ===' -ForegroundColor Green
     Write-Host "  binary:  $bin --port 8910  (talks to the dev server)"
     $done = @()
     for ($i = 0; $i -lt $flags.Count; $i++) {
@@ -848,7 +848,7 @@ try {
     if ($up) {
         $registered = $up.HasExited -and ($up.ExitCode -eq 0)
         if (-not $up.HasExited) { try { $up.Kill() } catch { } }
-        $cleanFlags = @($script:McpFlags | ForEach-Object { $_.ToUpper() })  # -c -> -C ...
+        $cleanFlags = @($script:McpFlags | ForEach-Object { $_.ToUpper() }) + '--local'  # -c -> -C ...; a cloud Trustant stays
         # `| Out-Null`, never `*> $null` or `2>&1`: Windows PowerShell 5.1 turns a
         # redirected stderr line of a native command into a terminating error
         # under $ErrorActionPreference = 'Stop', and this is a finally block.

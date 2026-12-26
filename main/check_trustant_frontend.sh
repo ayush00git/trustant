@@ -91,6 +91,27 @@ if [ "${#frontend_files[@]}" -gt 0 ]; then
     warn "authentication bootstrap" "A persisted token and an initially false auth state were found, but no obvious application-level auth bootstrap was detected. Verify persistence after a full page reload."
   fi
 
+  # Same patterns as browserStorageWarnings (mcpapp.go) and validateReactStorage (react-mcp).
+  while IFS= read -r hit; do
+    error "$hit" "Do not keep app data in the browser. Create actions that use PostgreSQL for what the user creates or edits and Redis for preferences, drafts and cached values, and call them with fetch(). Only the login token stays in the browser, unless the user asked for an app without a backend."
+  done < <(python3 - "${frontend_files[@]}" <<'PY'
+import pathlib
+import re
+import sys
+
+write = re.compile(r"\b(?:local|session)Storage\s*(?:\??\.\s*setItem\s*\(([^()]*)|\.\s*(\w+)\s*=[^=>]|\[([^\]]*)\]\s*=[^=>])")
+login = re.compile(r"token|session|auth|jwt|[\"'`](?:current_?)?(?:user|profile)[\"'`]", re.I)
+database = re.compile(r"\bindexedDB\s*\.\s*open\s*\(|from\s+[\"'](?:idb|idb-keyval|dexie|localforage)[\"']")
+for name in sys.argv[1:]:
+    text = pathlib.Path(name).read_text(encoding="utf-8", errors="replace")
+    hits = [m.start() for m in write.finditer(text) if not login.search(next((g for g in m.groups() if g is not None), ""))]
+    hits += [m.start() for m in database.finditer(text)]
+    for at in sorted(hits):
+        line = text.count("\n", 0, at) + 1
+        print(f"{name}:{line}: {text.splitlines()[line - 1].strip()[:160]}")
+PY
+  )
+
   while IFS= read -r hit; do
     error "$hit" "An asynchronously loaded auth/user state redirects while its initial value is still null. Keep an explicit loading state until the protected identity request completes, then decide whether to redirect."
   done < <(python3 - "${frontend_files[@]}" <<'PY'

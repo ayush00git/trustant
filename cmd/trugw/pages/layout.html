@@ -1,0 +1,76 @@
+<!--
+  ~ Copyright 2025-2026 Nuvolaris Inc
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU Affero General Public License as published
+  ~ by the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU Affero General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU Affero General Public License
+  ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} – Trustant</title>
+<link rel="preload" href="/static/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+/* The trustant.ai look (website/static/css/trustant.css, "Terracotta theme"):
+   dark only, the mascot's burnt orange as the accent, sage second, Inter. */
+@font-face{font-family:"Inter Variable";font-style:normal;font-weight:100 900;font-display:swap;src:url("/static/InterVariable.woff2") format("woff2")}
+:root{--bg:#100c0a;--card:#1c1512;--hover:#241b17;--ink:#f0e9e4;--text:#c2b3a8;--soft:#a6968b;--line:#30241f;--line2:#453630;--act:#e2703a;--act-hover:#ef7f49;--on-act:#17100c;--sage:#8fb996;--bad:#ff6b5c;--badbg:#ff6b5c1a;--note:#e2703a1f;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg) radial-gradient(60rem 30rem at 50% -10rem,#e2703a1f,#e2703a00) no-repeat;color:var(--text);font:16px/1.6 "Inter Variable",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:30rem;margin:0 auto;padding:3rem 1rem}
+main.wide{max-width:44rem}
+.brand{display:block;margin:0 0 2rem}
+.brand img{display:block;height:28px;width:auto;filter:invert(1) brightness(1.08)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:1.75rem}
+h1{color:var(--ink);font-size:1.6rem;font-weight:600;line-height:1.2;letter-spacing:-.02em;margin:0 0 .75rem;text-wrap:balance}
+p{margin:0 0 1rem}.soft{color:var(--soft);font-size:.925rem}
+strong,b{color:var(--ink)}
+label{display:block;color:var(--ink);font-weight:500;margin:0 0 1rem}
+input:not([type=hidden]){display:block;width:100%;margin-top:.3rem;padding:.6rem .75rem;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line2);border-radius:8px}
+input:not([type=hidden]):focus{border-color:var(--act);outline:none;box-shadow:0 0 0 3px #e2703a3d}
+label small{display:block;font-weight:400;color:var(--soft);margin-top:.25rem}
+button,.button{display:inline-block;font:inherit;font-weight:500;color:var(--on-act);background:var(--act);border:0;border-radius:12px;padding:.65rem 1.25rem;cursor:pointer;text-decoration:none;transition:background-color .15s ease}
+button:hover,.button:hover{background:var(--act-hover)}
+button.plain{background:none;color:var(--ink);border:1px solid var(--line2);border-radius:8px}
+button.plain:hover{background:var(--hover)}
+button:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+a{color:var(--act)}a:hover{color:var(--act-hover)}a.button,a.button:hover{color:var(--on-act)}
+.error{color:var(--bad);background:var(--badbg);border:1px solid #ff6b5c40;border-radius:8px;padding:.6rem .8rem}
+.note{color:var(--text);background:var(--note);border:1px solid #e2703a33;border-radius:8px;padding:.6rem .8rem;font-size:.925rem}
+code{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.9em;color:var(--ink)}
+.copy{display:flex;gap:.5rem;align-items:stretch;margin:0 0 1rem}
+.copy code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;background:var(--bg);border:1px solid var(--line2);border-radius:8px;padding:.6rem .75rem}
+.tabs{display:flex;gap:.25rem;border-bottom:1px solid var(--line);margin:0 0 1.25rem}
+.tabs button{background:none;color:var(--soft);border-radius:0;padding:.6rem .8rem;border-bottom:2px solid transparent}
+.tabs button:hover{background:none;color:var(--ink)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--act)}
+[hidden]{display:none!important}
+li{margin-bottom:.4rem}
+li::marker{color:var(--act)}
+</style>
+</head>
+<body>{{end}}
+{{define "brand"}}<a class="brand" href="https://trustant.ai"><img src="/static/logo-trustant.png" width="106" height="28" alt="Trustant"></a>{{end}}
+{{define "foot"}}</body>
+</html>{{end}}
+{{define "auth"}}<input type="hidden" name="response_type" value="code">
+<input type="hidden" name="client_id" value="{{.ClientID}}">
+<input type="hidden" name="redirect_uri" value="{{.Redirect}}">
+<input type="hidden" name="state" value="{{.State}}">
+<input type="hidden" name="code_challenge" value="{{.Challenge}}">
+<input type="hidden" name="code_challenge_method" value="S256">
+<input type="hidden" name="resource" value="{{.Resource}}">{{end}}
+{{define "oneday"}}<p class="note">Applications on this server are for testing only and are removed after one day. For unlimited apps, get your own local Trustant at <a href="https://trustant.ai">trustant.ai</a>.</p>{{end}}

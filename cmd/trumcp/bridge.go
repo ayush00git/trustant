@@ -46,15 +46,16 @@ const (
 	statusTool     = "trustant_status"
 
 	offlineInstructions = `Trustant hosts full-stack OpenServerless apps and controls them for you.
-Its VM was not available when this session started: call trustant_status to see why and what to
-do. Once it is up, read the resources trustant://instructions/openserverless and
+Its VM was NOT ACTIVE when this session started. Before anything else call trustant_status; if it is
+still not available, warn the user and recommend to start the VM with the command it gives. This
+server stays active and reconnects by itself. Once it is up, read the resources trustant://instructions/openserverless and
 trustant://instructions/contract before writing code.`
 )
 
 // localNote opens the instructions so the model can tell this server from the
 // Trustant cloud connector (try.trustant.ai), which exposes the same tools.
 const localNote = `This is trumcp, the user's LOCAL Trustant: their own Trustant VM on this machine, not
-the Trustant cloud connector (try.trustant.ai). When the user says "local", "trustant-desktop" or "trumcp", use these tools.
+the Trustant cloud connector (try.trustant.ai). When the user says "local" or "trumcp", use these tools.
 
 `
 
@@ -67,7 +68,10 @@ const progressGrace = 2 * time.Second
 type bridge struct {
 	v *vm
 
-	initialized bool // only maintain touches it
+	initialized bool        // only maintain touches it
+	failing     int         // only maintain: its failed attempts in a row
+	told        bool        // only maintain: the client was told the VM is away
+	logs        atomic.Bool // the client asked for log notifications
 
 	server *mcp.Server
 
@@ -146,10 +150,20 @@ func (b *bridge) newServer(instructions string) {
 		Tools:     &mcp.ToolCapabilities{ListChanged: true},
 		Prompts:   &mcp.PromptCapabilities{ListChanged: true},
 		Resources: &mcp.ResourceCapabilities{ListChanged: true, Subscribe: true},
+		Logging:   &mcp.LoggingCapabilities{},
 	}
 	b.server = mcp.NewServer(&mcp.Implementation{Name: serverName, Title: "Trustant Local", Version: "1.0.0", Icons: serverIcons()},
 		&mcp.ServerOptions{Instructions: localNote + instructions, Capabilities: caps, Logger: quietLogger(),
 			SubscribeHandler: b.subscribe, UnsubscribeHandler: b.unsubscribe})
+	b.server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			res, err := next(ctx, method, req)
+			if method == "logging/setLevel" && err == nil {
+				b.logs.Store(true)
+			}
+			return res, err
+		}
+	})
 	b.server.AddTool(&mcp.Tool{
 		Name:        statusTool,
 		Description: "Whether the Trustant VM is available (and what to do if not), and the state of the current app's initialization.",
@@ -171,6 +185,10 @@ func (b *bridge) status(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.CallT
 	}
 	if err != nil {
 		out["available"], out["error"] = false, err.Error()
+		var u *unavailable
+		if errors.As(err, &u) && u.action != "" {
+			out["error"], out["action"] = u.msg, u.action
+		}
 	}
 	data, _ := json.MarshalIndent(out, "", "  ")
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}, nil
@@ -330,13 +348,38 @@ func (b *bridge) maintain(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			b.session(ctx)
+			_, err := b.session(ctx)
+			b.tell(ctx, err)
 			b.startInit(ctx)
 		case <-b.refresh:
 			if s := b.live(); s != nil {
 				b.mirror(ctx, s)
 			}
 		}
+	}
+}
+
+// tell warns the client once when the VM goes away, and once when it is back
+// (issue #371). One failure may be a restart of the server: two in a row count.
+// Log notifications reach only a client that set a level, and it may not show
+// them: the error of a tool call remains the warning that always arrives.
+func (b *bridge) tell(ctx context.Context, err error) {
+	if err == nil {
+		b.failing = 0
+	} else {
+		b.failing++
+	}
+	away := b.failing >= 2
+	if ctx.Err() != nil || !b.logs.Load() || away == b.told || (err != nil && !away) {
+		return
+	}
+	b.told = away
+	p := &mcp.LoggingMessageParams{Logger: "trumcp", Level: "info", Data: "Trustant is available again"}
+	if away {
+		p.Level, p.Data = "warning", err.Error()
+	}
+	for s := range b.server.Sessions() {
+		s.Log(ctx, p)
 	}
 }
 
@@ -520,7 +563,7 @@ func (b *bridge) callTool(ctx context.Context, req *mcp.CallToolRequest) (*mcp.C
 	})
 	var u *unavailable
 	if errors.As(err, &u) {
-		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: u.msg}}}, nil
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: u.Error()}}}, nil
 	}
 	return res, err
 }

@@ -1,0 +1,189 @@
+# Copyright 2025-2026 Nuvolaris Inc
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+# The gateway (namespace trustant-gateway) and the place of the user pods
+# (trustant-users), which the gateway fills. util/setup-gateway.sh replaces the
+# __NAMES__. The gateway has its own namespace so that its secrets are out of
+# reach of the role it has on the user pods.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: trustant-gateway
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: trustant-users
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: trugw
+  namespace: trustant-gateway
+---
+# The objects of the user pods: exactly the verbs cluster.go uses.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: trugw
+  namespace: trustant-users
+rules:
+  - apiGroups: [""]
+    resources: [secrets, services]
+    verbs: [create, delete]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [create, get, delete]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [create, get, list, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: trugw
+  namespace: trustant-users
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: trugw}
+subjects:
+  - {kind: ServiceAccount, name: trugw, namespace: trustant-gateway}
+---
+# The provisioning API creates OpenServerless users but cannot delete them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: trugw
+  namespace: openserverless
+rules:
+  - apiGroups: [openserverless.org]
+    resources: [whisksusers]
+    verbs: [get, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: trugw
+  namespace: openserverless
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: trugw}
+subjects:
+  - {kind: ServiceAccount, name: trugw, namespace: trustant-gateway}
+---
+# User pods run the code of strangers. In: only the gateway. Out: DNS, the
+# OpenServerless front door and data services, and the internet; not the
+# Kubernetes API, the node, other user pods or private addresses.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: user-pods
+  namespace: trustant-users
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: trustant-gateway}}
+          podSelector: {matchLabels: {app: trugw}}
+      ports: [{port: 8910}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: openserverless}}
+      ports: [{port: 5432}, {port: 6379}, {port: 19530}, {port: 9000}]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10, __NODE_CIDRS__]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: trugw
+  namespace: trustant-gateway
+spec:
+  podSelector: {matchLabels: {app: trugw}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: trugw-proxy}}
+      ports: [{port: 8080}]
+---
+# The accounts. One writer only, hence one replica and Recreate below.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: trugw
+  namespace: trustant-gateway
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trugw
+  namespace: trustant-gateway
+spec:
+  selector: {app: trugw}
+  ports: [{port: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trugw
+  namespace: trustant-gateway
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  revisionHistoryLimit: 2
+  selector: {matchLabels: {app: trugw}}
+  template:
+    metadata:
+      labels: {app: trugw}
+      annotations: {trustant.ai/settings: "__SETTINGS_SUM__"}
+    spec:
+      serviceAccountName: trugw
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: trugw
+          image: __GATEWAY_IMAGE__
+          imagePullPolicy: IfNotPresent
+          envFrom: [{secretRef: {name: trugw}}]
+          env:
+            - {name: DOMAIN, value: "__DOMAIN__"}
+            - {name: USER_IMAGE, value: "__USER_IMAGE__"}
+          ports: [{containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 2}
+          livenessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 20, failureThreshold: 5}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 512Mi}
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes: [{name: data, persistentVolumeClaim: {claimName: trugw}}]

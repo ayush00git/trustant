@@ -54,7 +54,7 @@
   #zone { position:absolute; background:var(--drop); border:2px dashed var(--accent); border-radius:6px; pointer-events:none; transition:all .08s; }
   .hidden { display:none !important; }
 </style>
-<script>window.TV_MODES = ["inline", "fullscreen"];</script>
+<script>window.TV_MODES = ["inline", "fullscreen"]; window.TRUSTANT_HIDDEN_TABS = [];</script>
 <!--TRUSTANT-BRIDGE-->
 </head>
 <body>
@@ -85,6 +85,9 @@
     { id: "code", title: "Code", tool: "app_code" },
     { id: "publish", title: "Publish", tool: "app_publish" }
   ];
+  // Tabs the server does not offer (PUBLISH in hosted mode, mcpview.go).
+  var HIDDEN = window.TRUSTANT_HIDDEN_TABS || [];
+  TABS = TABS.filter(function (t) { return HIDDEN.indexOf(t.id) < 0; });
   // The last tab sits at the right edge, after Reload.
   var LAST = "publish";
   // Tab icons, drawn over the title.
@@ -153,7 +156,7 @@
   var reloadBtn = reloadButton();
   reloadBtn.onclick = function () { reload(); };
   strip.appendChild(reloadBtn);
-  strip.appendChild(buttons[LAST]);
+  if (buttons[LAST]) strip.appendChild(buttons[LAST]);
 
   // reload drops the shown tab's frame and loads its page again (view_page),
   // so a rebuilt app or a changed page shows up without reopening the view.

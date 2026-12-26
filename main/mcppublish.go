@@ -208,7 +208,7 @@ func mcpViewApp() (string, *mcp.CallToolResult) {
 	app := mcpApp()
 	if app == "" {
 		mcpInit.start() // it selects or creates mcpapp
-		return "", mcpError("Trustant is preparing %s: try again in a moment", mcpDefaultApp)
+		return "", mcpError("Trustant is preparing %s: try again in a moment", defaultMCPApp())
 	}
 	return app, nil
 }

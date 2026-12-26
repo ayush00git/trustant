@@ -337,6 +337,34 @@ export function validateReactAuthFlow(root: string): ReactFinding[] {
   return findings
 }
 
+// The same patterns as check_trustant_frontend.sh and browserStorageWarnings
+// in mcpapp.go: a write that does not name the login, or a browser database.
+const STORAGE_WRITE = /\b(?:local|session)Storage\s*(?:\??\.\s*setItem\s*\(([^()]*)|\.\s*(\w+)\s*=[^=>]|\[([^\]]*)\]\s*=[^=>])/g
+const LOGIN_DATA = /token|session|auth|jwt|["'`](?:current_?)?(?:user|profile)["'`]/i
+const BROWSER_DATABASE = /\bindexedDB\s*\.\s*open\s*\(|from\s+["'](?:idb|idb-keyval|dexie|localforage)["']/g
+
+export function validateReactStorage(root: string): ReactFinding[] {
+  const canonical = canonicalDirectory(root)
+  const findings: ReactFinding[] = []
+  for (const path of collectSourceFiles(canonical)) {
+    const text = readFileSync(path, "utf8")
+    const hits = [
+      ...[...text.matchAll(STORAGE_WRITE)].filter((match) => !LOGIN_DATA.test(match[1] ?? match[2] ?? match[3] ?? "")),
+      ...text.matchAll(BROWSER_DATABASE),
+    ].map((match) => match.index ?? 0).sort((a, b) => a - b)
+    for (const index of hits) {
+      findings.push({
+        severity: "error",
+        rule: "browser-storage",
+        file: fileLabel(canonical, path),
+        line: text.slice(0, index).split("\n").length,
+        message: "Do not keep app data in the browser. Create actions that use PostgreSQL for what the user creates or edits and Redis for preferences, drafts and cached values, and call them with fetch(). Only the login token stays in the browser, unless the user asked for an app without a backend.",
+      })
+    }
+  }
+  return findings
+}
+
 function typescriptDiagnostics(root: string): ReactFinding[] {
   const configPath = ts.findConfigFile(root, ts.sys.fileExists, "tsconfig.json")
   let fileNames: string[]
@@ -397,6 +425,7 @@ export function validateReactProject(root: string): {
     ...typescriptDiagnostics(inspection.root),
     ...validateReactRoutes(inspection.root),
     ...validateReactAuthFlow(inspection.root),
+    ...validateReactStorage(inspection.root),
   ]
   return {
     ok: !findings.some((finding) => finding.severity === "error"),

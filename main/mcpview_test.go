@@ -72,6 +72,9 @@ func TestMCPWorkbenchViewTools(t *testing.T) {
 	if !strings.Contains(page, "window.TV") || strings.Contains(page, mcpViewBridgeMark) {
 		t.Error("workbench view without the bridge")
 	}
+	if !strings.Contains(page, mcpHiddenTabsMark) {
+		t.Error("the normal view must hide no tab")
+	}
 	// The shell's tab list is mcpViewTabs, in order.
 	var got []string
 	for _, m := range regexp.MustCompile(`\{ id: "(\w+)", title: "[^"]+", tool: "(\w+)" \}`).FindAllStringSubmatch(page, -1) {

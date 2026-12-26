@@ -92,6 +92,12 @@ func mcpAppExists(name string) bool {
 }
 
 func loadMCPCurrentApp() string {
+	if hosted.Enabled {
+		if mcpAppExists(hosted.App) {
+			return hosted.App
+		}
+		return ""
+	}
 	if cfg, err := loadWorkspaceConfig(); err == nil && cfg.MCP != nil && mcpAppExists(cfg.MCP.CurrentApp) {
 		return cfg.MCP.CurrentApp
 	}
@@ -142,42 +148,50 @@ func ensureMCPCurrentApp(ctx context.Context, progress func(state, msg string), 
 	if app := mcpApp(); app != "" && mcpAppExists(app) {
 		return app, nil
 	}
-	if !mcpAppExists(mcpDefaultApp) {
+	def := defaultMCPApp()
+	if hosted.Enabled {
+		if !mcpAppExists(def) {
+			progress("creating", "creating "+def+" from "+mcpDefaultStarter)
+			if err := createHostedApp(ctx); err != nil {
+				return "", fmt.Errorf("cannot create %s: %w", def, err)
+			}
+		}
+	} else if !mcpAppExists(def) {
 		// A user left behind by an mcpapp that is gone (a wiped workspace, a
 		// rebuilt VM on the same cluster) would make the creation refuse the
 		// name: nothing owns it any more, so it is removed first (issue #331).
-		if whiskUserExists(mcpDefaultApp) {
-			progress("creating", "removing the leftover "+mcpDefaultApp+" user")
-			if err := deleteWhiskUser(ctx, mcpDefaultApp); err != nil {
-				return "", fmt.Errorf("cannot remove the leftover %s user: %w", mcpDefaultApp, err)
+		if whiskUserExists(def) {
+			progress("creating", "removing the leftover "+def+" user")
+			if err := deleteWhiskUser(ctx, def); err != nil {
+				return "", fmt.Errorf("cannot remove the leftover %s user: %w", def, err)
 			}
 		}
-		progress("creating", "creating "+mcpDefaultApp+" from "+mcpDefaultStarter)
-		body, err := mcpCreateBody(mcpDefaultApp, "", "")
+		progress("creating", "creating "+def+" from "+mcpDefaultStarter)
+		body, err := mcpCreateBody(def, "", "")
 		if err != nil {
 			return "", err
 		}
 		r, err := callAPI(ctx, nil, http.MethodPost, "/api/repo", body, false)
 		if err != nil {
-			return "", fmt.Errorf("cannot create %s: %w", mcpDefaultApp, err)
+			return "", fmt.Errorf("cannot create %s: %w", def, err)
 		}
-		if r.failed() || !mcpAppExists(mcpDefaultApp) {
-			return "", fmt.Errorf("cannot create %s: %s", mcpDefaultApp, apiErrorText(r))
+		if r.failed() || !mcpAppExists(def) {
+			return "", fmt.Errorf("cannot create %s: %s", def, apiErrorText(r))
 		}
 	}
 	if !current() {
 		return "", nil
 	}
-	prev, err := setMCPCurrentApp(mcpDefaultApp)
+	prev, err := setMCPCurrentApp(def)
 	if err != nil {
 		return "", err
 	}
-	if prev != mcpDefaultApp {
-		log.Printf("MCP: the current app is now %s", mcpDefaultApp)
+	if prev != def {
+		log.Printf("MCP: the current app is now %s", def)
 		mcpDeploys.setAuth("")
 		notifyAppBundle(ctx)
 	}
-	return mcpDefaultApp, nil
+	return def, nil
 }
 
 // selectMCPApp makes name the current app: persisted, then the previous app's
