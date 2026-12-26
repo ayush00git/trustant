@@ -1849,7 +1849,7 @@ ensure_mcp() {
   else missing+=("Claude Desktop"); fi
   if [[ ${#flags[@]} -eq 0 ]]; then
     echo
-    echo -e "${GREEN}=== MCP server \"trustant-desktop\" ===${NC}"
+    echo -e "${GREEN}=== MCP server \"trustant\" ===${NC}"
     warn "no agent config found (Claude Code, Claude Desktop): MCP server not registered"
     return 0
   fi
@@ -1864,7 +1864,7 @@ ensure_mcp() {
 
   # The report, right before the final step (run.sh prints how to connect).
   echo
-  echo -e "${GREEN}=== MCP server \"trustant-desktop\" ===${NC}"
+  echo -e "${GREEN}=== MCP server \"trustant\" ===${NC}"
   echo "  binary:  $bin --port 8910  (talks to the dev server)"
   local i done_names=() m
   for i in "${!flags[@]}"; do

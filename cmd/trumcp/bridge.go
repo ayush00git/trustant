@@ -54,7 +54,7 @@ trustant://instructions/contract before writing code.`
 // localNote opens the instructions so the model can tell this server from the
 // Trustant cloud connector (try.trustant.ai), which exposes the same tools.
 const localNote = `This is trumcp, the user's LOCAL Trustant: their own Trustant VM on this machine, not
-the Trustant cloud connector (try.trustant.ai). When the user says "local", "trustant-desktop" or "trumcp", use these tools.
+the Trustant cloud connector (try.trustant.ai). When the user says "local" or "trumcp", use these tools.
 
 `
 

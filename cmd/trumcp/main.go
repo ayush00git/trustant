@@ -31,10 +31,10 @@ import (
 	"syscall"
 )
 
-// legacyNames are the names trumcp registered under before (trustant, then
-// trumcp of issue #320): registering and deregistering remove them whatever
-// they run, so an agent never lists the server twice.
-var legacyNames = []string{"trustant", "trumcp"}
+// legacyNames are the names trumcp registered under before (trumcp of issue
+// #320, trustant-desktop of #322): registering and deregistering remove them
+// whatever they run, so an agent never lists the server twice.
+var legacyNames = []string{"trumcp", "trustant-desktop"}
 
 // cloudNames is the cloud gateway of issue #311. It has the same tools as
 // this server, so registering removes it (issue #341): with both, an agent
@@ -42,7 +42,7 @@ var legacyNames = []string{"trustant", "trumcp"}
 var cloudNames = []string{"trustant-cloud"}
 
 const (
-	serverName  = "trustant-desktop"
+	serverName  = "trustant" // issue #369; a cloud Trustant may use it too, see entry.cloud
 	defaultPort = 80
 )
 
@@ -65,8 +65,9 @@ func usage(w io.Writer) {
 	fmt.Fprintf(w, `Usage: trumcp [--port N] [-c] [-d] [-x] [-C] [-D] [-X] [-l] [--all] [--clean] [--up] [--proxy]
 
 Without flags it is the Trustant MCP server on stdin/stdout, launched by an
-agent. It registers as "trustant-desktop" and removes any "trustant", "trumcp" or
-(when registering) cloud "trustant-cloud" entry.
+agent. It registers as "trustant", replacing an entry of that name (also the
+cloud one), and removes any "trumcp", "trustant-desktop" or (when registering)
+"trustant-cloud" entry. Deregistering keeps a cloud "trustant".
 Registering needs the agent's config file to exist already.
 
   -c, --claude-code     register in Claude Code (user scope, ~/.claude.json)

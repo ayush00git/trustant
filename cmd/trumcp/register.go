@@ -121,14 +121,53 @@ func jsonServers(path string) (map[string]json.RawMessage, error) {
 	return cfg.Servers, nil
 }
 
-// stdioEntry is the command and args of an mcpServers entry.
-func stdioEntry(raw json.RawMessage) (string, []string) {
-	var e struct {
-		Command string   `json:"command"`
-		Args    []string `json:"args"`
-	}
+// entry is what an agent runs for one MCP server.
+type entry struct {
+	Command string   `json:"command"`
+	Args    []string `json:"args"`
+	URL     string   `json:"url"`
+}
+
+func jsonEntry(raw json.RawMessage) entry {
+	var e entry
 	json.Unmarshal(raw, &e)
-	return e.Command, e.Args
+	return e
+}
+
+// cloud tells a cloud Trustant registered as serverName from ours (issue
+// #369): it has a url, or runs a bridge to one (npx mcp-remote <url>).
+func (e entry) cloud() bool {
+	if e.URL != "" {
+		return true
+	}
+	for _, a := range e.Args {
+		if strings.HasPrefix(a, "http://") || strings.HasPrefix(a, "https://") {
+			return true
+		}
+	}
+	return false
+}
+
+func (e entry) String() string {
+	if e.URL != "" {
+		return e.URL
+	}
+	return strings.Join(append([]string{e.Command}, e.Args...), " ")
+}
+
+// replaced says that registering overwrote a different serverName entry.
+func replaced(agent string, old entry, exe string, args []string) {
+	switch {
+	case old.cloud():
+		done("%s: %s replaced (was the cloud version: %s)", agent, serverName, old)
+	case old.String() != (entry{Command: exe, Args: args}).String():
+		done("%s: %s replaced (was: %s)", agent, serverName, old)
+	}
+}
+
+// kept says that deregistering left a cloud serverName entry alone.
+func kept(agent string, e entry) {
+	done("%s: %s is the cloud version (%s), kept", agent, serverName, e)
 }
 
 // staleNames are the entries removed besides serverName: the legacy names
@@ -158,6 +197,8 @@ func claudeCode(clean bool, exe string, args []string) error {
 	}
 	// Legacy entries are removed whatever they run (see legacyNames), and the
 	// cloud one too when registering (see cloudNames).
+	var old entry
+	had := false
 	if servers, err := jsonServers(path); err == nil {
 		for _, name := range staleNames(clean) {
 			if _, ok := servers[name]; ok {
@@ -166,6 +207,13 @@ func claudeCode(clean bool, exe string, args []string) error {
 				}
 			}
 		}
+		if raw, ok := servers[serverName]; ok {
+			old, had = jsonEntry(raw), true
+		}
+	}
+	if clean && had && old.cloud() {
+		kept("Claude Code", old)
+		return nil
 	}
 	out, err := exec.Command(bin, "mcp", "remove", "--scope", "user", serverName).CombinedOutput()
 	if clean {
@@ -179,6 +227,9 @@ func claudeCode(clean bool, exe string, args []string) error {
 	cmd := append([]string{"mcp", "add", "--scope", "user", serverName, "--", exe}, args...)
 	if out, err := exec.Command(bin, cmd...).CombinedOutput(); err != nil {
 		return fmt.Errorf("Claude Code: claude mcp add failed: %s", strings.TrimSpace(string(out)))
+	}
+	if had {
+		replaced("Claude Code", old, exe, args)
 	}
 	done("Claude Code: %s -> %s (%s mcp, user scope)", serverName, strings.Join(append([]string{exe}, args...), " "), bin)
 	return nil
@@ -221,11 +272,19 @@ func desktop(clean bool, exe string, args []string) error {
 			}
 		}
 	}
+	raw, had := servers[serverName]
+	prev := jsonEntry(raw)
+	ours := had && !prev.cloud() // what deregistering removes
 	if clean {
-		if _, ok := servers[serverName]; !ok && !legacy {
+		if had && !ours {
+			kept("Claude Desktop", prev)
+		}
+		if !ours && !legacy {
 			return nil
 		}
-		delete(servers, serverName)
+		if ours {
+			delete(servers, serverName)
+		}
 	} else {
 		servers[serverName], _ = json.Marshal(map[string]any{"command": exe, "args": args})
 	}
@@ -240,61 +299,64 @@ func desktop(clean bool, exe string, args []string) error {
 	if err := writeAtomic(path, append(data, '\n'), 0600); err != nil {
 		return fmt.Errorf("Claude Desktop: %w", err)
 	}
-	if clean {
-		done("Claude Desktop: %s removed (%s)", serverName, path)
-	} else {
+	switch {
+	case !clean:
+		if had {
+			replaced("Claude Desktop", prev, exe, args)
+		}
 		done("Claude Desktop: %s -> %s (%s)", serverName, strings.Join(append([]string{exe}, args...), " "), path)
+	case ours:
+		done("Claude Desktop: %s removed (%s)", serverName, path)
+	default:
+		done("Claude Desktop: legacy entries removed (%s)", path)
 	}
 	return nil
 }
 
 // listRegistrations prints, for each agent, where trumcp is registered (-l).
 func listRegistrations(w io.Writer) {
-	show := func(agent, path string, entry func() (string, bool, error)) {
+	show := func(agent, path string, find func() (entry, bool, error)) {
 		if _, err := os.Stat(path); err != nil {
 			fmt.Fprintf(w, "%-15s no config (%s)\n", agent, path)
 			return
 		}
-		line, ok, err := entry()
+		e, ok, err := find()
 		switch {
 		case err != nil:
 			fmt.Fprintf(w, "%-15s %s: %v\n", agent, path, err)
 		case !ok:
 			fmt.Fprintf(w, "%-15s not registered (%s)\n", agent, path)
+		case e.cloud(): // the name is taken by a cloud Trustant, not by trumcp
+			fmt.Fprintf(w, "%-15s not registered: %s is the cloud version, %s (%s)\n", agent, serverName, e, path)
 		default:
-			fmt.Fprintf(w, "%-15s %s -> %s (%s)\n", agent, serverName, line, path)
+			fmt.Fprintf(w, "%-15s %s -> %s (%s)\n", agent, serverName, e, path)
 		}
 	}
-	fromJSON := func(path string) func() (string, bool, error) {
-		return func() (string, bool, error) {
+	fromJSON := func(path string) func() (entry, bool, error) {
+		return func() (entry, bool, error) {
 			servers, err := jsonServers(path)
 			if err != nil {
-				return "", false, err
+				return entry{}, false, err
 			}
 			raw, ok := servers[serverName]
-			if !ok {
-				return "", false, nil
-			}
-			cmd, args := stdioEntry(raw)
-			return strings.Join(append([]string{cmd}, args...), " "), true, nil
+			return jsonEntry(raw), ok, nil
 		}
 	}
 	show("Claude Code", claudeCodeConfig(), fromJSON(claudeCodeConfig()))
 	show("Claude Desktop", desktopConfig(), fromJSON(desktopConfig()))
-	show("Codex", codexConfig(), func() (string, bool, error) {
+	show("Codex", codexConfig(), func() (entry, bool, error) {
 		data, err := os.ReadFile(codexConfig())
 		if err != nil {
-			return "", false, err
+			return entry{}, false, err
 		}
-		cmd, args, ok := codexEntry(string(data))
-		return strings.Join(append([]string{cmd}, args...), " "), ok, nil
+		e, ok := codexEntry(string(data))
+		return e, ok, nil
 	})
 }
 
-// codexEntry finds command and args of the [mcp_servers.trumcp] table.
-func codexEntry(text string) (string, []string, bool) {
-	var cmd string
-	var args []string
+// codexEntry reads the [mcp_servers.<serverName>] table.
+func codexEntry(text string) (entry, bool) {
+	var e entry
 	in, found := false, false
 	for _, line := range strings.Split(text, "\n") {
 		s := strings.TrimSpace(line)
@@ -312,12 +374,14 @@ func codexEntry(text string) (string, []string, bool) {
 		}
 		switch strings.TrimSpace(k) {
 		case "command":
-			json.Unmarshal([]byte(strings.TrimSpace(v)), &cmd)
+			json.Unmarshal([]byte(strings.TrimSpace(v)), &e.Command)
 		case "args":
-			json.Unmarshal([]byte(strings.TrimSpace(v)), &args)
+			json.Unmarshal([]byte(strings.TrimSpace(v)), &e.Args)
+		case "url":
+			json.Unmarshal([]byte(strings.TrimSpace(v)), &e.URL)
 		}
 	}
-	return cmd, args, found
+	return e, found
 }
 
 func backup(path string, old []byte) error {
@@ -339,12 +403,23 @@ func codex(clean bool, exe string, args []string) error {
 	if err != nil {
 		return fmt.Errorf("Codex: %w", err)
 	}
-	text := codexStrip(string(old), staleNames(clean)...)
+	prev, had := codexEntry(string(old))
+	names := staleNames(clean)
+	ours := !clean || !had || !prev.cloud() // false: a cloud entry deregistering keeps
+	if ours {
+		names = append(names, serverName)
+	} else {
+		kept("Codex", prev)
+	}
+	text := codexStrip(string(old), names...)
 	if clean {
 		if text == string(old) {
 			return nil
 		}
 	} else {
+		if had {
+			replaced("Codex", prev, exe, args)
+		}
 		if strings.TrimSpace(text) != "" {
 			text += "\n"
 		}
@@ -361,10 +436,13 @@ func codex(clean bool, exe string, args []string) error {
 	if err := writeAtomic(path, []byte(text), 0600); err != nil {
 		return fmt.Errorf("Codex: %w", err)
 	}
-	if clean {
-		done("Codex: %s removed (%s)", serverName, path)
-	} else {
+	switch {
+	case !clean:
 		done("Codex: %s -> %s (%s)", serverName, strings.Join(append([]string{exe}, args...), " "), path)
+	case ours:
+		done("Codex: %s removed (%s)", serverName, path)
+	default:
+		done("Codex: legacy entries removed (%s)", path)
 	}
 	return nil
 }
@@ -377,8 +455,8 @@ func codexBlock(exe string, args []string) string {
 }
 
 // codexStrip drops the managed block (whatever table it holds) and any other
-// [mcp_servers.<name>] table of serverName and of the stale names.
-func codexStrip(text string, stale ...string) string {
+// [mcp_servers.<name>] table of the given names.
+func codexStrip(text string, names ...string) string {
 	lines := strings.Split(text, "\n")
 	hasEnd := func(from int) bool {
 		for _, l := range lines[from:] {
@@ -404,7 +482,7 @@ func codexStrip(text string, stale ...string) string {
 		}
 		if strings.HasPrefix(s, "[") {
 			table = false
-			for _, name := range append([]string{serverName}, stale...) {
+			for _, name := range names {
 				prefix := "[mcp_servers." + name
 				table = table || strings.HasPrefix(s, prefix+"]") || strings.HasPrefix(s, prefix+".")
 			}
