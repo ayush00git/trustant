@@ -73,6 +73,8 @@ case "$*" in
   *"get services"*) echo "{\"items\":[{\"metadata\":{\"namespace\":\"a\",\"name\":\"${SVC:-x}\"},\"spec\":{\"type\":\"ClusterIP\"}}]}" ;;
   *"get ingress"*) echo "{\"items\":[{\"metadata\":{\"namespace\":\"openserverless\",\"name\":\"trulicense-proxy\"},\"spec\":{\"rules\":[{\"host\":\"${TAKEN:-other.org}\"}]}}]}" ;;
   *helmchartconfig*) [ -z "$HELM" ] || echo "$HELM" ;;
+  "get nodes") exit ${NO_K3S:-0} ;;
+  *"get service openserverless-system-api"*) exit ${NO_API:-0} ;;
   *"get nodes -o json"*) echo '{"items":[{"status":{"addresses":[{"type":"InternalIP","address":"1.2.3.4"},{"type":"Hostname","address":"n"}]}}]}' ;;
   *"get deployments"*) echo '{"items":[{"spec":{"template":{"spec":{"containers":[{"image":"ghcr.io/trustant/trustant:k3s_inuse"}]}}}}]}' ;;
   *"apply"*) cat >>"$BOX/applied"; echo --- >>"$BOX/applied" ;;
@@ -188,6 +190,8 @@ func TestSetupGatewayStops(t *testing.T) {
 		"missing <fastmail-token> and <sender>":      {args: gwArgs[:1]}, // no terminal
 		"invalid <domain>":                           {args: []string{"a b"}},
 		"invalid <sender>":                           {args: []string{gwArgs[0], gwToken, "nobody"}},
+		"with ./start.sh -i":                         {env: "NO_K3S=1", args: gwArgs},
+		"OpenServerless is not installed":            {env: "NO_API=1", args: gwArgs},
 		"no certificate":                             {args: []string{"other.trustant.ai", gwToken, gwArgs[2]}},
 		"has expired":                                {env: "CERT_EXPIRED=1", args: gwArgs},
 		"the Trustant UI is installed":               {env: "SVC=trustant-svc", args: gwArgs},

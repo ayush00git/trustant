@@ -232,3 +232,29 @@ func TestStartScriptWaitsForOpenServerlessPods(t *testing.T) {
 		}
 	}
 }
+
+// ./start.sh -i installs the cluster and nothing else (issue #311).
+func TestStartScriptInstallOnly(t *testing.T) {
+	data, err := os.ReadFile("../start.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, block, ok := strings.Cut(string(data), "\nif [[ \"${1:-}\" == \"-i\" ]]; then\n")
+	if !ok {
+		t.Fatal("start.sh has no -i block")
+	}
+	block, rest, _ := strings.Cut(block, "\nfi\n")
+	var steps []string
+	for _, line := range strings.Split(block, "\n") {
+		if f := strings.Fields(line); len(f) > 0 && f[0] != "ok" {
+			steps = append(steps, f[0])
+		}
+	}
+	want := "preflight_native check_truserverless_version install_truserverless_native ensure_jq wait_for_openwhisk exit"
+	if got := strings.Join(steps, " "); got != want {
+		t.Errorf("-i runs %q, want %q", got, want)
+	}
+	if !strings.Contains(rest, "\nensure_env_file\n") {
+		t.Error("-i must stop before the .env seeding")
+	}
+}

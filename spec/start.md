@@ -282,9 +282,8 @@ rewrites hosts for the host any more.
 ## The host proxy is `trumcp --proxy`
 
 `start.sh` deploys no reverse proxy: not the nginx Deployment `apihost-proxy`
-on `:8080` in k3s, and not `util/proxy.sh` (nginx on `:8911`, see
-[17-proxy.md](17-proxy.md), now a manual tool). Both are gone on both hosts
-(issue #361).
+on `:8080` in k3s, and not nginx on `:8911`. Both are gone on both hosts
+(issue #361), and the script that installed nginx, `util/proxy.sh`, is deleted.
 
 On macOS a plain start (the one that ends with `run.sh`) runs
 `~/.local/bin/trumcp --proxy --port 8910` in the background on the host
@@ -796,6 +795,13 @@ directly (not through `limactl shell`), and verify the pinned `gh` runtime versi
 
 ## Flags
 
+- `-i` installs only the Trustant Serverless package and stops: sudo check,
+  preflight, version check (with its purge prompt), package, `jq`, then the waits
+  for k3s and OpenWhisk. No `.env`, submodules, `gh`, ollama, `kubefwd`, support
+  files, `setup.sh`, `trumcp` or `run.sh`. It is the first step on a gateway server,
+  before `util/setup-gateway.sh`. `jq` is there because the OpenWhisk wait uses it,
+  and that wait also drops the stale host-port rules (issue #294). On macOS `-i`
+  is refused, because the package lives in the VM there.
 - `-s` and `-k` are VM lifecycle operations with no native equivalent. They must
   exit non-zero with an explanatory message and must never be reinterpreted as
   "stop or destroy this machine's k3s".

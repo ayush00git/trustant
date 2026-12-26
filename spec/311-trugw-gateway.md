@@ -266,7 +266,11 @@ The token and the sender are saved in `/etc/trustant/gateway.env` (root, mode 06
 runs need only the domain; giving them again replaces them. When they are neither given nor
 saved, the script asks for them, without showing the token; without a terminal it stops.
 
-1. **Check**: k3s is running; `/etc/letsencrypt/live/<domain>/` exists (otherwise it
+The cluster comes first, with `./start.sh -i`: it installs only the `truserverless` package and
+waits for OpenWhisk (see [start.md](start.md)). The help of `setup-gateway.sh` recommends it, and
+so do its errors when k3s or OpenServerless is missing.
+
+1. **Check**: k3s and OpenServerless are running; `/etc/letsencrypt/live/<domain>/` exists (otherwise it
    says to run `util/setup-ssl.sh`); Fastmail accepts the token, the token can
    write and send mail, and the sender is one of the account's identities (checked before
    saving, with the token passed to `curl` through stdin); the Trustant UI is not

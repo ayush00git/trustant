@@ -15,7 +15,8 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 # setup-gateway.sh — install the public MCP gateway on this k3s server (see
-# spec/311-trugw-gateway.md):
+# spec/311-trugw-gateway.md). First install the cluster with ./start.sh -i and
+# get the certificate with util/setup-ssl.sh. Then this script does:
 #   1. check k3s, the certificate, Fastmail and that nothing is in the way
 #   2. build the Trustant and trugw images and load them in k3s
 #   3. close the cluster's ports to the outside
@@ -46,6 +47,10 @@ Example: ./util/setup-gateway.sh try.trustant.ai xxxx noreply@trustant.ai
   <fastmail-token>  Fastmail API token with Email and Email submission
   <sender>          address the mail is sent from, an identity of that account
   --skip-build      use the images of the last build
+
+Before it, on this server:
+  ./start.sh -i           installs Trustant Serverless (k3s and OpenServerless) only
+  ./util/setup-ssl.sh     creates the DNS records and the certificate
 
 The token and the sender are saved in /etc/trustant/gateway.env and asked for
 when they are neither given nor saved.
@@ -89,9 +94,9 @@ fi
 for tool in curl jq openssl iptables crontab; do
   sudo sh -c "command -v $tool" >/dev/null || fail "$tool is not installed"
 done
-kube get nodes >/dev/null 2>&1 || fail "k3s is not running on this machine"
+kube get nodes >/dev/null 2>&1 || fail "k3s is not running on this machine: install Trustant Serverless with ./start.sh -i"
 kube -n openserverless get service openserverless-system-api >/dev/null 2>&1 \
-  || fail "OpenServerless is not installed in this cluster"
+  || fail "OpenServerless is not installed in this cluster: install Trustant Serverless with ./start.sh -i"
 LIVE="$ROOT/etc/letsencrypt/live/$DOMAIN"
 sudo test -s "$LIVE/fullchain.pem" && sudo test -s "$LIVE/privkey.pem" \
   || fail "no certificate for $DOMAIN: run ./util/setup-ssl.sh first"

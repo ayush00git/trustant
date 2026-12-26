@@ -52,6 +52,11 @@
 #              registers the MCP server in the agents found (kept until -c).
 #   ./start.sh -m
 #
+# Serverless:  installs only the truserverless package on this host, waits for
+#              the cluster and stops: no .env, toolchain, trumcp or run.sh.
+#              For the gateway server (util/setup-gateway.sh). Linux only.
+#   ./start.sh -i
+#
 # Stop:        stops the VM without deleting it, so a later ./start.sh restarts
 #              it (no reinstall). macOS only.
 #   ./start.sh -s
@@ -104,7 +109,7 @@ SIZE_DEFAULT="8:4"
 
 usage() {
   cat <<USAGE
-Usage: ./start.sh [-h | -m | -M | -v | -s | -k | -c<mem>[:<cpu>]]
+Usage: ./start.sh [-h | -i | -m | -M | -v | -s | -k | -c<mem>[:<cpu>]]
 
   (none)  provision (or start) the dev environment, run ./run.sh, then check the
           MCP server and register it in Claude Code and Claude Desktop; Ctrl-C
@@ -118,6 +123,9 @@ Usage: ./start.sh [-h | -m | -M | -v | -s | -k | -c<mem>[:<cpu>]]
   -v      provision and open VS Code on the VM over Remote-SSH instead of
           ./run.sh, without registering the MCP server (macOS; on Linux it only
           provisions)
+  -i      install only the Trustant Serverless package on this host and wait for
+          its cluster, then stop: nothing else is set up (Linux only; use it
+          before ./util/setup-gateway.sh)
   -s      stop the VM, keeping it; ./start.sh restarts it (macOS only)
   -k      stop and DELETE the VM (macOS only)
   -c<mem>[:<cpu>]
@@ -150,6 +158,7 @@ read_vm_size() {
 
 case "${1:-}" in
   ''|-m|-v|-s|-k) ;;
+  -i) $NATIVE_LINUX || fail "-i installs Trustant Serverless on this host and needs Linux; here use ./start.sh" ;;
   -h|--help)
     usage
     read_vm_size
@@ -210,7 +219,7 @@ esac
 # A provisioning run (not -s/-k, which would wipe the log you want to read) is
 # copied to ./start.log, truncated at each start. tee ignores INT/TERM so the
 # cleanup after a Ctrl-C can still write.
-case "${1:-}" in ''|-m|-v) exec > >(trap '' INT TERM; tee start.log) 2>&1 ;; esac
+case "${1:-}" in ''|-i|-m|-v) exec > >(trap '' INT TERM; tee start.log) 2>&1 ;; esac
 
 VM_NAME="trudev"
 # The VM lives in this checkout, under data/lima, not in ~/.lima: LIMA_HOME
@@ -1205,17 +1214,7 @@ finish_native() {
   # provisioning script should call them once, where the ordering is visible.
   ensure_source_submodules
 
-  # Install the cluster only when it is absent; otherwise just confirm it runs.
-  # A mismatched version was already purged by check_truserverless_version.
-  local installed
-  installed="$(installed_truserverless_version)"
-  if [[ -n "$installed" ]]; then
-    ok "Trustant Serverless package $installed already installed"
-  else
-    ensure_deb   # sets DEB_FILE
-    install_package_native
-  fi
-  wait_for_local_k3s
+  install_truserverless_native
 
   refresh_support_files_native
   local IP APIHOST
@@ -1274,6 +1273,20 @@ finish_native() {
   else
     echo "  next:         ./run.sh"
   fi
+}
+
+# Install the cluster only when it is absent; otherwise just confirm it runs.
+# A mismatched version was already purged by check_truserverless_version.
+install_truserverless_native() {
+  local installed
+  installed="$(installed_truserverless_version)"
+  if [[ -n "$installed" ]]; then
+    ok "Trustant Serverless package $installed already installed"
+  else
+    ensure_deb   # sets DEB_FILE
+    install_package_native
+  fi
+  wait_for_local_k3s
 }
 
 # Resolve + cache the .deb for the host arch into dist/, downloading if absent.
@@ -2064,6 +2077,18 @@ fi
 # host the sudo check comes first of all; macOS needs no host sudo (everything
 # privileged runs inside the VM).
 if $NATIVE_LINUX; then require_sudo; fi
+
+# --- only the cluster: ./start.sh -i (native Linux, checked above) -----------
+if [[ "${1:-}" == "-i" ]]; then
+  preflight_native
+  check_truserverless_version
+  install_truserverless_native
+  ensure_jq   # wait_for_openwhisk reads /api/info with it
+  wait_for_openwhisk
+  ok "Trustant Serverless is ready — nothing else was installed"
+  exit 0
+fi
+
 ensure_env_file
 # On a native Linux host (the path WSL takes) the host IS the target, so `gh`
 # is installed here, up front. preflight_native comes first because
